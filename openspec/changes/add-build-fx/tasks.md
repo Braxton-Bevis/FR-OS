@@ -16,4 +16,4 @@
 
 ## 4. Signed beats
 
-- [ ] 4.1 beat values −64 to +64 on Flanger, Phaser and Shepard, the sign setting the sweep direction; FX bar and controller mapping
+- [x] 4.1 beat values −64 to +64 on Flanger, Phaser and Shepard, the sign setting the sweep direction; FX bar and controller mapping

@@ -441,6 +441,13 @@ impl Kind {
     }
 
     /// Whether it has the echoes' Low Cut, Hi Cut and Freeze switches.
+    /// Effects whose beat switch takes a sign, from −64 to +64 beats: the
+    /// sign sets the direction of the sweep (Flanger and Phaser sweep
+    /// downwards first, Shepard falls).
+    fn signed_beats(self) -> bool {
+        matches!(self, Kind::Flanger | Kind::Phaser | Kind::Shepard)
+    }
+
     fn has_switches(self) -> bool {
         matches!(
             self,
@@ -922,7 +929,7 @@ impl SlotControls {
                 Behavior::Linear,
             ),
             band: reg.create(g, "band", 0.0, 0.0, 7.0, Behavior::Linear),
-            beats: reg.create(g, "beats", 1.0, 0.0, 64.0, Behavior::Linear),
+            beats: reg.create(g, "beats", 1.0, -64.0, 64.0, Behavior::Linear),
             halve: reg.push(g, "beats_halve"),
             double: reg.push(g, "beats_double"),
             beats_seen: f64::NAN,
@@ -1008,7 +1015,8 @@ impl SlotControls {
         if kind != self.kind || (kind.is_none() && plugin.is_none() && self.loaded.get_bool()) {
             // Switching between effects that both have a length keeps it, as
             // near as the new effect allows.
-            let had_length = self.kind.and_then(time_parameter).is_some() && self.beats.get() > 0.0;
+            let had_length =
+                self.kind.and_then(time_parameter).is_some() && self.beats.get() != 0.0;
             self.kind = kind;
             // A newly loaded effect starts from its defaults, then follows meta.
             let defaults = kind.map_or(&[][..], |k| MANIFESTS[k as usize].defaults);
@@ -1060,13 +1068,17 @@ impl SlotControls {
         let halve = self.edges[3].pressed(&self.halve);
         let double = self.edges[4].pressed(&self.double);
         let now = self.beats.get();
-        if now > 0.0 && halve != double {
+        if now != 0.0 && halve != double {
             self.beats.set(if double { now * 2.0 } else { now / 2.0 });
         }
         let wanted = self.beats.get();
         if wanted != self.beats_seen {
             match kind.and_then(time_parameter) {
                 Some((i, lo, hi, inverted)) => {
+                    // A sign only for the sweeps; the others take its size.
+                    let signed = kind.is_some_and(Kind::signed_beats);
+                    let sign = if signed && wanted < 0.0 { -1.0 } else { 1.0 };
+                    let wanted = wanted.abs();
                     // The nearest power of two the effect and the switch both allow.
                     let power = if wanted > 0.0 {
                         wanted.log2().round() as i32
@@ -1079,11 +1091,24 @@ impl SlotControls {
                     );
                     let p = (power - lo) as f64 / (hi - lo) as f64;
                     self.params[i].set(if inverted { 1.0 - p } else { p });
-                    self.beats.set(2f64.powi(power));
+                    self.beats.set(sign * 2f64.powi(power));
+                    if kind == Some(Kind::Shepard) {
+                        // Shepard's Direction: down at 1.
+                        self.params[1].set(if sign < 0.0 { 1.0 } else { 0.0 });
+                    }
                 }
                 None => self.beats.set(0.0),
             }
             self.beats_seen = self.beats.get();
+        }
+        if kind == Some(Kind::Shepard) {
+            // Its Direction slider turns the beat switch's sign with it.
+            let down = self.params[1].get() >= 0.5;
+            let now = self.beats.get();
+            if now != 0.0 && (now < 0.0) != down {
+                self.beats.set(-now);
+                self.beats_seen = -now;
+            }
         }
         kind
     }
@@ -1567,6 +1592,13 @@ impl Instance {
             Some(Kind::Solo) => {}
             None => {}
         }
+    }
+
+    /// Negative beats, before `prepare`: Flanger and Phaser sweep the other
+    /// way. (Shepard's direction is its Direction parameter.)
+    fn set_reverse(&mut self, reverse: bool) {
+        self.flanger.reverse = reverse;
+        self.phaser.reverse = reverse;
     }
 
     /// The echoes' switches, before `prepare`: Low Cut and Hi Cut filter
@@ -2713,6 +2745,7 @@ impl EffectRack {
                 let band = band_mask(slot.band.get());
                 let params = slot.params.each_ref().map(|p| p.get() as f32);
                 let switches = slot.buttons.each_ref().map(ControlHandle::get_bool);
+                let reverse = slot.beats.get() < 0.0;
                 for (t, &routed) in routed.iter().enumerate() {
                     let Some(i) = self.index[u][s][t] else {
                         continue;
@@ -2786,6 +2819,7 @@ impl EffectRack {
                                 tonic: self.tonics[t],
                             };
                             inst.set_switches(switches);
+                            inst.set_reverse(reverse);
                             inst.prepare(&params, ctx);
                             if let Some(a) = self.attached[i as usize].as_deref_mut() {
                                 a.send_params(&params);
@@ -3575,6 +3609,8 @@ struct Flanger {
     fresh: bool,
     /// The LFO hasn't locked to the beat since the reset.
     unlocked: bool,
+    /// Sweeps the other way (negative beats).
+    reverse: bool,
 }
 
 impl Flanger {
@@ -3591,6 +3627,7 @@ impl Flanger {
             targets: [1.0, 0.0, 0.0, 1.0],
             fresh: true,
             unlocked: true,
+            reverse: false,
         }
     }
 
@@ -3638,7 +3675,7 @@ impl Flanger {
         glide(&mut self.depth, depth);
         glide(&mut self.feedback, feedback);
         glide(&mut self.makeup, makeup);
-        let lfo = (self.phase * TAU).sin_cos();
+        let lfo = (sweep_phase(self.phase, self.reverse) * TAU).sin_cos();
         let (l, r) = mem[..2 * self.len].split_at_mut(self.len);
         let mut y = [0.0; 2];
         for (c, (buf, sweep)) in [(l, lfo.0), (r, lfo.1)].into_iter().enumerate() {
@@ -3651,6 +3688,16 @@ impl Flanger {
             self.write = 0;
         }
         y
+    }
+}
+
+/// Where a sweep is in its cycle: run backwards, it goes down where it went
+/// up, still landing on the same beats.
+fn sweep_phase(phase: f32, reverse: bool) -> f32 {
+    if reverse {
+        1.0 - phase
+    } else {
+        phase
     }
 }
 
@@ -3731,6 +3778,8 @@ struct Phaser {
     /// The sweep has locked to the beat since the reset.
     locked: bool,
     sample_rate: f32,
+    /// Sweeps the other way (negative beats).
+    reverse: bool,
     coef: [f32; 2],
     state: [[f32; PHASER_MAX_STAGES]; 2],
     last: [f32; 2],
@@ -3786,7 +3835,7 @@ impl Phaser {
         }
         if self.countdown == 0 {
             self.countdown = PHASER_UPDATE;
-            let (s, c) = (self.phase * TAU).sin_cos();
+            let (s, c) = (sweep_phase(self.phase, self.reverse) * TAU).sin_cos();
             for (coef, lfo) in self.coef.iter_mut().zip([s, c]) {
                 // Notches sweep 200 Hz..3 kHz.
                 let f = 200.0 * 15f32.powf((1.0 + lfo) * 0.5);
@@ -5346,6 +5395,76 @@ mod tests {
 
     fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn negative_beats_turn_the_sweeps_around() {
+        let reg = ControlRegistry::new();
+        let mut slot = SlotControls::create(&reg, 0, 0);
+        let c = |k: &str| reg.get("[EffectRack1_EffectUnit1_Effect1]", k).unwrap();
+        // Flanger keeps the sign, and its size sets the speed as before.
+        c("loaded_effect").set(4.0);
+        slot.update();
+        c("beats").set(-8.0);
+        slot.update();
+        assert_eq!(c("beats").get(), -8.0);
+        assert_eq!(beats(1.0 - c("parameter1").get() as f32, -1, 6), 8.0);
+        // Halving keeps the direction.
+        c("beats_halve").set_bool(true);
+        slot.update();
+        c("beats_halve").set_bool(false);
+        slot.update();
+        assert_eq!(c("beats").get(), -4.0);
+        // Echo has no direction: it takes the size.
+        c("loaded_effect").set(1.0);
+        slot.update();
+        assert_eq!(c("beats").get(), 4.0);
+        // Shepard: the sign is its Direction, both ways.
+        c("loaded_effect").set(25.0);
+        slot.update();
+        assert_eq!(c("parameter2").get(), 0.0);
+        c("beats").set(-2.0);
+        slot.update();
+        assert_eq!(c("parameter2").get(), 1.0);
+        c("parameter2").set(0.0);
+        slot.update();
+        assert_eq!(c("beats").get(), 2.0);
+    }
+
+    #[test]
+    fn a_reversed_sweep_mirrors_the_forward_one() {
+        // The same flanger, one sweeping each way: the delays are mirror
+        // images in time, so the outputs differ, and each reversed frame
+        // matches the forward sweep at the mirrored phase.
+        assert_eq!(sweep_phase(0.25, true), 0.75);
+        assert_eq!(sweep_phase(0.25, false), 0.25);
+        let run = |reverse: bool| {
+            let mut inst = Instance::with_memory(SR);
+            inst.kind = Some(Kind::Flanger);
+            inst.reset();
+            let mut p = [0.0; MAX_PARAMETERS];
+            for (v, d) in p.iter_mut().zip(MANIFESTS[Kind::Flanger as usize].defaults) {
+                *v = *d as f32;
+            }
+            inst.set_reverse(reverse);
+            let ctx = Ctx {
+                sample_rate: SR,
+                beat_seconds: 0.5,
+                beat: Some(0.0),
+                tonic: None,
+            };
+            inst.prepare(&p, ctx);
+            (0..SR as usize / 2)
+                .map(|i| inst.process_kind([tone(i), tone(i)])[0])
+                .collect::<Vec<_>>()
+        };
+        let (fwd, rev) = (run(false), run(true));
+        let diff: Vec<f32> = fwd.iter().zip(&rev).map(|(a, b)| a - b).collect();
+        assert!(
+            rms(&diff) > 0.01,
+            "the same sweep both ways: {}",
+            rms(&diff)
+        );
     }
 
     #[test]

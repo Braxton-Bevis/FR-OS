@@ -32,6 +32,10 @@ Each effect has:
   beats. Some effects have their own range: flanger and phaser 1/2 to 64
   beats, gate 1/16 to 16. Echo and filter echo go up to 4 beats on a deck
   and 16 on the Beat FX; rolls up to a beat on a deck and 16 on the Beat FX.
+  On the sweeps (Flanger, Phaser and Shepard) a click on the length turns
+  the sweep around, shown with a minus: **−4** sweeps down first, and on
+  Shepard it falls instead of rising. Controllers set this with a negative
+  `beats` value, −64 to +64.
   Switching to another effect with a
   length keeps it as near as that effect allows. Effects
   that have no length show a slider instead, for their main setting:

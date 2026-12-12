@@ -41,3 +41,7 @@ Flanger, Phaser and Shepard SHALL take beat values from −64 to +64, the sign s
 #### Scenario: Sweep down
 - **WHEN** Shepard is set to −4 beats
 - **THEN** its sweep falls, an octave every 4 beats
+
+#### Scenario: Effects without a direction
+- **WHEN** a negative beat value reaches an effect that is not a sweep
+- **THEN** it takes the value's size and the beat switch shows it as positive
