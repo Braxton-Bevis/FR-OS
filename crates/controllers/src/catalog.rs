@@ -302,6 +302,7 @@ fn deck_function(key: &str, target: &str) -> Function {
         "rate_search" => ("Transport", "Fast search"),
         "LoadSelectedTrack" => ("Browser", "Load selected track"),
         "LoadSelectedTrackAndPlay" => ("Browser", "Load and play"),
+        "CloneFromDeck" => ("Browser", "Instant double"),
         "jog" => ("Jog & scratch", "Jog nudge"),
         "jog_bend" => ("Jog & scratch", "Jog rim bend"),
         "jog_search" => ("Jog & scratch", "Jog search"),

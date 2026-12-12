@@ -228,6 +228,7 @@
 [Browse],step_prev
 [Browse],target
 [Browse],target_next
+[Channel1],CloneFromDeck
 [Channel1],LoadSelectedTrack
 [Channel1],LoadSelectedTrackAndPlay
 [Channel1],PeakIndicator
@@ -649,6 +650,7 @@
 [Channel1_Stem5],color
 [Channel1_Stem5],mute
 [Channel1_Stem5],volume
+[Channel2],CloneFromDeck
 [Channel2],LoadSelectedTrack
 [Channel2],LoadSelectedTrackAndPlay
 [Channel2],PeakIndicator
@@ -1070,6 +1072,7 @@
 [Channel2_Stem5],color
 [Channel2_Stem5],mute
 [Channel2_Stem5],volume
+[Channel3],CloneFromDeck
 [Channel3],LoadSelectedTrack
 [Channel3],LoadSelectedTrackAndPlay
 [Channel3],PeakIndicator
@@ -1491,6 +1494,7 @@
 [Channel3_Stem5],color
 [Channel3_Stem5],mute
 [Channel3_Stem5],volume
+[Channel4],CloneFromDeck
 [Channel4],LoadSelectedTrack
 [Channel4],LoadSelectedTrackAndPlay
 [Channel4],PeakIndicator

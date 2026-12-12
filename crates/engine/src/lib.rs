@@ -42,6 +42,7 @@ pub mod guitar_loop;
 pub mod hardware_synth;
 pub mod import;
 pub mod inputs;
+pub mod instant_double;
 pub mod key;
 pub mod key_changes;
 pub mod keynet;

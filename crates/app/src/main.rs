@@ -2216,6 +2216,9 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     // Prep's metronome, on while its grid is open.
     let prep_click = RefCell::new(prep_click::PrepClick::new(&registry, "[Channel1]"));
     let put_back = Rc::new(RefCell::new(put_back::PutBack::new(&registry)));
+    let instant_doubles = RefCell::new(opendj_engine::instant_double::InstantDoubles::new(
+        &registry,
+    ));
     {
         let put_back = put_back.clone();
         let engine = engine.clone();
@@ -2268,6 +2271,7 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     let rec_error_seen: RefCell<Option<String>> = RefCell::new(None);
     let rec_error_engine = engine.clone();
     let quitting_engine = engine.clone();
+    let doubles_engine = engine.clone();
     let quitting_controllers = controllers.clone();
     {
         let app_weak = app.as_weak();
@@ -2536,6 +2540,7 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
             ui_load::lap("controllers status");
             let tracks = loaded.read().unwrap().clone();
             put_back.borrow_mut().tick(&app, &tracks);
+            instant_doubles.borrow_mut().tick(&doubles_engine, &tracks);
             ui_load::lap("put_back.tick");
             let camelot = app.global::<KeyNotation>().get_camelot();
             let mut b = browser.borrow_mut();
@@ -2997,6 +3002,7 @@ fn list_controls() {
 fn control_list() -> String {
     let registry = ControlRegistry::new();
     opendj_engine::create_controls(&registry);
+    opendj_engine::instant_double::InstantDoubles::new(&registry);
     broadcast::create_controls(&registry);
     browser::LibraryControls::create(&registry);
     automix::AutoMix::new(&registry);

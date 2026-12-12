@@ -2,6 +2,7 @@
  "about": "The controllers openDJ looks after itself, beyond running Mixxx's mappings. beta: works on paper, waiting for someone to try it on the hardware. supported: tried on the hardware and its mapping settled. planned: no mapping yet. HID mappings (.hid.xml) are all script: their picture says what each control does, and they can't be remapped. Read by src/support.rs and website/tools/controllers.py.",
  "controllers": [
   {"name": "Pioneer DDJ-FLX4", "file": "Pioneer-DDJ-FLX4.opendj-mapping", "status": "supported", "note": "Tried on the hardware; the mapping is still settling."},
+  {"name": "Pioneer DDJ-FLX4 (Stems & Pad FX)", "file": "Pioneer-DDJ-FLX4-Stems.opendj-mapping", "status": "beta", "note": "ElHanko's community mapping (MIT), an alternative to the default FLX4 mapping: stem mute, isolate and solo on SHIFT + HOT CUE, stem volume on SHIFT + EQ, Pad FX, Instant Doubles (double-press LOAD), four hot cue banks. Pick it under the controller's mapping in Settings."},
   {"name": "Pioneer DDJ-400", "file": "Pioneer-DDJ-400.opendj-mapping", "status": "supported", "note": ""},
   {"name": "Pioneer DDJ-200", "file": "Pioneer DDJ-200.opendj-mapping", "status": "supported", "note": ""},
   {"name": "Pioneer DDJ-SB3", "file": "Pioneer-DDJ-SB3.opendj-mapping", "status": "supported", "note": ""},
