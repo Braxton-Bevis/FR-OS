@@ -83,6 +83,12 @@ that deck.
 | Shepard | An endless filter sweep that seems to rise (or fall) for ever, for build-ups. Rate is how long each octave takes; Resonance narrows the bands |
 | Reverse Echo | An echo whose repeats play backwards, swelling into the beat |
 | Multi Tap | Repeats on every quarter of its time, thrown left and right, then the whole pattern repeats |
+| Reverb Up | A build-up on one knob: turning it up thins the track out from the bottom while a bright reverb grows over it |
+| Reverb Down | The same, falling: the track darkens while a dark reverb grows over it |
+| Spiral Up | A build-up on one knob: echoes that come faster and faster, rising, over a thinning track |
+| Spiral Down | Echoes that come slower and slower, falling, over a darkening track |
+| Echo Up | A build-up on one knob: each echo comes back a little higher, over a thinning track. Turning further adds more repeats and a bigger step |
+| Echo Down | Each echo comes back a little lower, over a darkening track |
 
 ## Release
 

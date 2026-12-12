@@ -28,7 +28,7 @@ use crate::inputs::{input_group, MICROPHONE, NUM_INPUTS};
 use crate::tap_tempo::{tap_time, TapTempo};
 
 /// Mixxx's built-in effects that this engine implements, in `loaded_effect` order.
-pub const AVAILABLE_EFFECTS: [&str; 27] = [
+pub const AVAILABLE_EFFECTS: [&str; 33] = [
     "Echo",
     "Reverb",
     "Filter",
@@ -56,6 +56,12 @@ pub const AVAILABLE_EFFECTS: [&str; 27] = [
     "Shepard",
     "Reverse Echo",
     "Multi Tap",
+    "Reverb Up",
+    "Reverb Down",
+    "Spiral Up",
+    "Spiral Down",
+    "Echo Up",
+    "Echo Down",
 ];
 
 /// The built-in effects' `loaded_effect` numbers in the order the effect
@@ -63,9 +69,9 @@ pub const AVAILABLE_EFFECTS: [&str; 27] = [
 /// distortion, rhythm), then A to Z. `next_effect`, `prev_effect` and
 /// `effect_selector` step through them in this order, then through the
 /// plugins; the numbers themselves never change.
-pub const EFFECT_MENU_ORDER: [usize; 27] = [
-    1, 9, 18, 27, 26, 12, 19, 16, 23, 17, 2, 3, 15, 25, 22, 14, 4, 6, 5, 13, 11, 20, 10, 7, 21, 8,
-    24,
+pub const EFFECT_MENU_ORDER: [usize; 33] = [
+    1, 33, 9, 32, 18, 27, 26, 12, 31, 30, 19, 16, 23, 17, 2, 29, 28, 3, 15, 25, 22, 14, 4, 6, 5,
+    13, 11, 20, 10, 7, 21, 8, 24,
 ];
 
 /// The effect `step` places from `current` in list order, over the built-in
@@ -364,9 +370,15 @@ enum Kind {
     Shepard,
     ReverseEcho,
     MultiTap,
+    ReverbUp,
+    ReverbDown,
+    SpiralUp,
+    SpiralDown,
+    EchoUp,
+    EchoDown,
 }
 
-const KINDS: [Kind; 27] = [
+const KINDS: [Kind; 33] = [
     Kind::Echo,
     Kind::Reverb,
     Kind::Filter,
@@ -394,6 +406,12 @@ const KINDS: [Kind; 27] = [
     Kind::Shepard,
     Kind::ReverseEcho,
     Kind::MultiTap,
+    Kind::ReverbUp,
+    Kind::ReverbDown,
+    Kind::SpiralUp,
+    Kind::SpiralDown,
+    Kind::EchoUp,
+    Kind::EchoDown,
 ];
 
 impl Kind {
@@ -402,7 +420,6 @@ impl Kind {
         (i >= 1.0 && i <= KINDS.len() as f64).then(|| KINDS[i as usize - 1])
     }
 
-    /// The delay memory the effect needs from the pool.
     /// Whether the Beat FX lets this effect ring out when switched off, as
     /// rekordbox and Pioneer mixers do with echoes, reverbs and Spiral.
     fn trails(self) -> bool {
@@ -414,9 +431,18 @@ impl Kind {
                 | Kind::Spiral
                 | Kind::Reverb
                 | Kind::Hall
+                | Kind::ReverseEcho
+                | Kind::MultiTap
+                | Kind::ReverbUp
+                | Kind::ReverbDown
+                | Kind::SpiralUp
+                | Kind::SpiralDown
+                | Kind::EchoUp
+                | Kind::EchoDown
         )
     }
 
+    /// The delay memory the effect needs from the pool.
     fn memory(self) -> Memory {
         match self {
             Kind::Echo
@@ -431,8 +457,14 @@ impl Kind {
             | Kind::Rhythm
             | Kind::Stretch
             | Kind::ReverseEcho
-            | Kind::MultiTap => Memory::Long,
-            Kind::Reverb | Kind::Flanger | Kind::Chorus => Memory::Short,
+            | Kind::MultiTap
+            | Kind::SpiralUp
+            | Kind::SpiralDown
+            | Kind::EchoUp
+            | Kind::EchoDown => Memory::Long,
+            Kind::Reverb | Kind::Flanger | Kind::Chorus | Kind::ReverbUp | Kind::ReverbDown => {
+                Memory::Short
+            }
             Kind::Filter
             | Kind::Bitcrusher
             | Kind::Phaser
@@ -454,7 +486,7 @@ struct Manifest {
     defaults: &'static [f64],
 }
 
-const MANIFESTS: [Manifest; 27] = [
+const MANIFESTS: [Manifest; 33] = [
     Manifest {
         names: &["Time", "Feedback", "Ping Pong", "Send"],
         // Time: 1/2 beat.
@@ -574,6 +606,33 @@ const MANIFESTS: [Manifest; 27] = [
         // Time: 1 beat for the whole pattern.
         defaults: &[0.5, 0.4, 0.7, 1.0],
     },
+    // The Build family: the meta knob is Build.
+    Manifest {
+        names: &["Build"],
+        defaults: &[0.0],
+    },
+    Manifest {
+        names: &["Build"],
+        defaults: &[0.0],
+    },
+    Manifest {
+        names: &["Time", "Build"],
+        // Time: 1/2 beat to start from.
+        defaults: &[0.5, 0.0],
+    },
+    Manifest {
+        names: &["Time", "Build"],
+        defaults: &[0.5, 0.0],
+    },
+    Manifest {
+        names: &["Time", "Build"],
+        // Time: 1/2 beat.
+        defaults: &[1.0 / 3.0, 0.0],
+    },
+    Manifest {
+        names: &["Time", "Build"],
+        defaults: &[1.0 / 3.0, 0.0],
+    },
 ];
 
 /// The beat switch's range: 1/16 to 64 beats, as powers of two. Each effect
@@ -600,6 +659,8 @@ fn time_parameter(kind: Kind) -> Option<(usize, i32, i32, bool)> {
         Kind::Stretch | Kind::ReverseEcho => Some((0, -2, 1, false)),
         Kind::Shepard => Some((0, -1, 3, false)),
         Kind::MultiTap => Some((0, -2, 2, false)),
+        Kind::SpiralUp | Kind::SpiralDown => Some((0, -2, 0, false)),
+        Kind::EchoUp | Kind::EchoDown => Some((0, -2, 1, false)),
         Kind::Reverb
         | Kind::Filter
         | Kind::Bitcrusher
@@ -608,7 +669,9 @@ fn time_parameter(kind: Kind) -> Option<(usize, i32, i32, bool)> {
         | Kind::Ladder
         | Kind::Hall
         | Kind::Solo
-        | Kind::Resonator => None,
+        | Kind::Resonator
+        | Kind::ReverbUp
+        | Kind::ReverbDown => None,
     }
 }
 
@@ -640,6 +703,11 @@ fn link(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
         // Turning up narrows the bands; Direction is the FX bar's slider.
         Kind::Shepard => [None, None, Some(meta), None],
         Kind::ReverseEcho => [None, None, Some(meta), None],
+        // The Build family: the knob is the build.
+        Kind::ReverbUp | Kind::ReverbDown => [Some(meta), None, None, None],
+        Kind::SpiralUp | Kind::SpiralDown | Kind::EchoUp | Kind::EchoDown => {
+            [None, Some(meta), None, None]
+        }
         Kind::Ducker => [Some(meta), None, None, None],
         // Its pattern is the FX bar's slider; Solo has nothing to turn.
         Kind::Rhythm | Kind::Solo => [None; MAX_PARAMETERS],
@@ -1178,6 +1246,8 @@ struct Instance {
     /// Stretch, Shepard, Reverse Echo and Multi Tap, boxed: decks hold
     /// instances inline, and debug builds keep them on the stack.
     more: Box<more_fx::MoreFx>,
+    /// The Build family, boxed for the same reason.
+    build: Box<build_fx::BuildFx>,
 }
 
 impl Instance {
@@ -1219,6 +1289,7 @@ impl Instance {
             rhythm: remix_fx::Rhythm::new(sample_rate),
             resonator: resonator::Resonator::new(sample_rate),
             more: Box::new(more_fx::MoreFx::new(sample_rate)),
+            build: Box::new(build_fx::BuildFx::new(sample_rate)),
         }
     }
 
@@ -1324,6 +1395,9 @@ impl Instance {
             Some(Kind::Shepard) => self.more.shepard.reset(),
             Some(Kind::ReverseEcho) => self.more.reverse_echo.reset(&mut self.mem),
             Some(Kind::MultiTap) => self.more.multi_tap.reset(&mut self.mem),
+            Some(Kind::ReverbUp | Kind::ReverbDown) => self.build.reverb.reset(&mut self.mem),
+            Some(Kind::SpiralUp | Kind::SpiralDown) => self.build.spiral.reset(&mut self.mem),
+            Some(Kind::EchoUp | Kind::EchoDown) => self.build.echo.reset(&mut self.mem),
             Some(Kind::Solo) => {}
             None => {}
         }
@@ -1363,6 +1437,15 @@ impl Instance {
             Some(Kind::Shepard) => self.more.shepard.prepare(p, ctx),
             Some(Kind::ReverseEcho) => self.more.reverse_echo.prepare(p, ctx),
             Some(Kind::MultiTap) => self.more.multi_tap.prepare(p, ctx),
+            Some(k @ (Kind::ReverbUp | Kind::ReverbDown)) => {
+                self.build.reverb.prepare(k == Kind::ReverbUp, p)
+            }
+            Some(k @ (Kind::SpiralUp | Kind::SpiralDown)) => {
+                self.build.spiral.prepare(k == Kind::SpiralUp, p, ctx)
+            }
+            Some(k @ (Kind::EchoUp | Kind::EchoDown)) => {
+                self.build.echo.prepare(k == Kind::EchoUp, p, ctx)
+            }
             Some(Kind::Solo) => {}
             None => {}
         }
@@ -1396,6 +1479,9 @@ impl Instance {
             Some(Kind::Shepard) => self.more.shepard.process(x),
             Some(Kind::ReverseEcho) => self.more.reverse_echo.process(&mut self.mem, x),
             Some(Kind::MultiTap) => self.more.multi_tap.process(&mut self.mem, x),
+            Some(Kind::ReverbUp | Kind::ReverbDown) => self.build.reverb.process(&mut self.mem, x),
+            Some(Kind::SpiralUp | Kind::SpiralDown) => self.build.spiral.process(&mut self.mem, x),
+            Some(Kind::EchoUp | Kind::EchoDown) => self.build.echo.process(&mut self.mem, x),
             // Solo keeps its bands and drops the rest (see `process_bands`).
             Some(Kind::Solo) => x,
             None => x,
@@ -4620,6 +4706,7 @@ impl ReleaseStage {
     }
 }
 
+mod build_fx;
 mod extra;
 mod more_fx;
 pub(crate) mod remix;
@@ -5147,6 +5234,49 @@ mod tests {
             end = buffer(&mut rack, 0.0, 6.0 + i as f64 * 0.01);
         }
         assert!(rms(&end) < 1e-6, "the tail ends: {}", rms(&end));
+    }
+
+    #[test]
+    fn the_newer_echoes_and_the_build_effects_trail_too() {
+        for kind in [
+            Kind::ReverseEcho,
+            Kind::MultiTap,
+            Kind::ReverbUp,
+            Kind::ReverbDown,
+            Kind::SpiralUp,
+            Kind::SpiralDown,
+            Kind::EchoUp,
+            Kind::EchoDown,
+        ] {
+            let reg = ControlRegistry::new();
+            let mut rack = EffectRack::new(&reg, SR as f64);
+            let slot = |k: &str| reg.get("[EffectRack1_EffectUnit5_Effect1]", k).unwrap();
+            slot("loaded_effect").set(kind as usize as f64 + 1.0);
+            let buffer = |rack: &mut EffectRack, input: f32, now: f64| {
+                rack.prepare([0.5; TARGETS], now);
+                let out: Vec<f32> = (0..480)
+                    .map(|i| {
+                        let v = input * tone(i);
+                        rack.process(0, [v, v], i, 480)[0]
+                    })
+                    .collect();
+                rack.finish(480);
+                out
+            };
+            slot("meta").set(0.7);
+            slot("enabled").set_bool(true);
+            let mut on = Vec::new();
+            for i in 0..200 {
+                on = buffer(&mut rack, 1.0, i as f64 * 0.01);
+            }
+            slot("enabled").set_bool(false);
+            let mut later = Vec::new();
+            for i in 0..30 {
+                later = buffer(&mut rack, 0.0, 2.0 + i as f64 * 0.01);
+            }
+            let (on, later) = (rms(&on), rms(&later));
+            assert!(later > 0.02 * on, "{kind:?} trails: {later} after {on}");
+        }
     }
 
     #[test]

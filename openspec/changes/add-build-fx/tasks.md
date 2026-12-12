@@ -1,0 +1,19 @@
+# Tasks
+
+## 1. Build family
+
+- [x] 1.1 engine `effects/build_fx.rs`: Reverb Up/Down, Spiral Up/Down, Echo Up/Down on one Build knob (the meta knob and the Beat FX's LEVEL/DEPTH), in every slot and the Beat FX; effect list kinds; FX docs; tests; an ignored test rendering each with the knob turned up over 16 beats
+- [x] 1.2 Build effects trail when the Beat FX is switched off, as the other echoes and reverbs do (after the Beat FX trails change merges)
+
+## 2. Missing effects
+
+- [ ] 2.1 Helix, Pan, Slip Roll, Pitch Echo and Robot in every slot and the Beat FX
+- [ ] 2.2 Jet Color FX (add-more-fx 1.3's Jet)
+
+## 3. Echo switches
+
+- [ ] 3.1 Low Cut, Hi Cut and Freeze on Echo, Tape Echo, Filter Echo, Multi Tap and Reverse Echo, in the FX bar and for controllers
+
+## 4. Signed beats
+
+- [ ] 4.1 beat values −64 to +64 on Flanger, Phaser and Shepard, the sign setting the sweep direction; FX bar and controller mapping
