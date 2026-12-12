@@ -29,6 +29,7 @@ show = ["jog", "deck-art"]             # never the top bar, splash or About
 
 - SVG (checked like icons) or PNG up to 1024 px. The top bar, the splash screen and any About screen always show openDJ's logo; skins can't change them. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
 - The window title stays "openDJ". Gallery skins can't use openDJ's logo files as their own logo (checked by file hash) to avoid looking official.
+- Without a skin logo, an empty jog centre shows openDJ's ring mark (no wordmark) in dark gray (about #4a464f to #35323a), a quiet watermark; a skin logo or the DJ's own replaces it.
 - The DJ's own logo: `skin_logo` {"<skin id>": {image?, show}}.
 
 ## Gallery
