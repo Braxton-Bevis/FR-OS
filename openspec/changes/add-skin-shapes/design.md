@@ -5,17 +5,18 @@
 ```toml
 [background]
 image = "backgrounds/blossom.jpg"     # or per scheme: [background.schemes] "sakura-night" = "..."
-where = "window"                      # window | decks | library
+where = "decks"                       # decks (default) | window | library
 fit = "fill"                          # fill | tile | center
 dim = 0.35                            # 0-1, darkens (dark side) or lightens (light side)
 blur = 0.2                            # 0-1
-solid-waveforms = true
 ```
 
 - PNG or JPG, at most 3840×2160 and 8 MB each; the skin's 20 MB limit still holds. Decoded once on load and scaled once per window size, so playback costs nothing.
-- Over a picture, `background`, `panel` and `raised` draw at a skin-set opacity (default 0.55) over the dimmed, blurred picture; text, controls, waveforms and meters draw as usual. Slint has no backdrop blur, so the blur is applied to the picture itself (a pre-blurred copy per size), not live.
+- The picture sits behind the decks band by default (decks, mixer, FX bar). Over it only `background` and `panel` draw see-through (default opacity 0.4); buttons, pills, pads and other `raised` fills stay solid so their labels read. Text drawn straight on the picture gets a soft shadow.
+- The deck overviews and the big waveforms always keep their solid background (at most a 10% tint), whatever the skin says.
+- In the library the picture is dimmed hard: at least 0.85 dim, so rows read as on a plain panel. `where = "window"` uses that for the library part too. Slint has no backdrop blur, so the blur is applied to the picture itself (a pre-blurred copy per size), not live.
 - The contrast check samples the picture (after dim and blur) under each text role's usual places and warns, with file, when body text falls under 4.5:1. The Dim slider is the DJ's fix.
-- The DJ's settings: `skin_picture` {"<skin id>": {image?, where, fit, dim, blur, solid_waveforms}}; `image` is a path on their computer, copied into the config folder so it survives the original moving. A skin without a picture can still take the DJ's own.
+- The DJ's settings: `skin_picture` {"<skin id>": {image?, where, fit, dim, blur}}; `image` is a path on their computer, copied into the config folder so it survives the original moving. A skin without a picture can still take the DJ's own.
 
 ## Logos
 

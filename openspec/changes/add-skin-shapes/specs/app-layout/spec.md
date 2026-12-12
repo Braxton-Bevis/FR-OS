@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Skin pictures
-A skin SHALL be able to bring a background picture (PNG or JPG, per scheme or for all) for the whole window, the decks or the library, and a logo shown in the top bar, in empty jog centres and cover boxes, and on the splash screen. Panels over a picture SHALL draw see-through so it shows, while text, controls and (by default) waveforms stay readable. The DJ SHALL be able to dim and blur the picture, choose where it shows and how it fits, and use a picture or logo of their own with any skin; their own files SHALL stay on their computer. The window title SHALL stay "openDJ".
+A skin SHALL be able to bring a background picture (PNG or JPG, per scheme or for all) behind the decks by default (the library only heavily dimmed), and a logo shown in the top bar, in empty jog centres and cover boxes, and on the splash screen. Panels over a picture SHALL draw see-through so it shows; buttons, pills and pads SHALL stay solid, and deck overviews and waveforms SHALL keep their dark background. The DJ SHALL be able to dim and blur the picture, choose where it shows and how it fits, and use a picture or logo of their own with any skin; their own files SHALL stay on their computer. The window title SHALL stay "openDJ".
 
 #### Scenario: A blossom background
-- **WHEN** a skin's `[background]` names `backgrounds/blossom.jpg` for the whole window
-- **THEN** the picture fills the window behind see-through panels, the waveforms keep their solid background, and the Dim slider darkens the picture without changing the text
+- **WHEN** a skin's `[background]` names `backgrounds/blossom.jpg`
+- **THEN** the picture shows behind the decks, mixer and FX bar, the buttons and pads stay solid, the overviews and waveforms keep their dark background, the library shows it only faintly, and the Dim slider darkens the picture without changing the text
 
 #### Scenario: The DJ's own logo on empty decks
 - **WHEN** the DJ picks Use my own… under Logo and chooses a PNG, with Empty jogs on
