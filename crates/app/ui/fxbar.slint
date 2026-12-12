@@ -449,6 +449,50 @@ component ViewButton inherits Rectangle {
     }
 }
 
+// LC · HC · FRZ: an echo's Low Cut and Hi Cut on its repeats, and Freeze,
+// which loops what it holds and takes in nothing (`button_parameter1..3`).
+// Shown only for effects that have them (`num_button_parameters`).
+component FxSwitch inherits Rectangle {
+    in property <string> fx;
+    in property <int> number;
+    in property <string> label;
+    in property <string> tip;
+    in property <color> tint;
+    property <int> index: Controls.resolve(fx, "button_parameter" + number);
+    property <bool> lit: Controls.value(index, Controls.tick) > 0;
+    width: 30px;
+    height: 23px;
+    border-radius: Theme.radius;
+    background: stouch.pressed ? Theme.control-pressed : stouch.has-hover ? Theme.n-1d1d20 : Theme.control;
+    border-width: lit ? 2px : 1px;
+    border-color: lit ? root.tint : Theme.border;
+    Text {
+        text: root.label;
+        font-size: 10px;
+        font-weight: 700;
+        color: root.lit ? root.tint : Theme.text;
+    }
+    stouch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Controls.toggle(root.index); }
+    }
+    TipWatch { hovered: stouch.has-hover; pressed: stouch.pressed; title: root.tip; }
+    MapMark { key: root.fx + ",button_parameter" + root.number; }
+}
+
+component FxSwitches inherits HorizontalLayout {
+    in property <string> fx;
+    in property <color> tint;
+    property <int> count: Controls.value(Controls.resolve(fx, "num_button_parameters"), Controls.tick);
+    visible: count > 0;
+    width: count > 0 ? 98px : 0px;
+    spacing: 4px;
+    alignment: end;
+    FxSwitch { fx: root.fx; tint: root.tint; number: 1; label: "LC"; tip: "Low Cut on echoes"; }
+    FxSwitch { fx: root.fx; tint: root.tint; number: 2; label: "HC"; tip: "Hi Cut on echoes"; }
+    FxSwitch { fx: root.fx; tint: root.tint; number: 3; label: "FRZ"; tip: "Freeze echoes"; }
+}
+
 // An effect's second row: its bands under the power button, its beats or
 // slider, then D/W (anything placed in it goes just before D/W). With
 // `with-name` (4-Deck's one-line rows) the power button and name come
@@ -570,6 +614,7 @@ component FxCell inherits Rectangle {
             spacing: 8px;
             VerticalLayout { alignment: center; FxPower { fx: root.fx; } }
             VerticalLayout { alignment: center; NamePill { fx: root.fx; title: "Deck " + (root.unit + 1) + " · FX " + (root.slot + 1); tint: root.tint; } }
+            VerticalLayout { alignment: center; FxSwitches { fx: root.fx; tint: root.tint; } }
         }
         FxControls { height: 31px; fx: fx; tint: tint; }
     }

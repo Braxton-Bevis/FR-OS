@@ -95,6 +95,19 @@ that deck.
 | Pitch Echo | An echo whose repeats each come back shifted by Pitch, up to an octave up or down |
 | Robot | A metallic, talking-machine voice: ring modulation at Pitch, with a ringing comb set by Mod |
 
+The echoes (Echo, Tape Echo, Filter Echo, Multi Tap, Reverse Echo and Pitch
+Echo) have three small buttons beside their name in the FX bar:
+
+- **LC** (Low Cut) takes the bass out of the repeats, so they don't muddy the
+  next track's kick.
+- **HC** (Hi Cut) takes the top off the repeats, for darker, softer echoes.
+- **FRZ** (Freeze) stops the echo taking in the track and keeps what it holds
+  repeating, without fading, until you turn it off.
+
+Both cuts touch only the repeats: the track itself plays on untouched.
+Controllers reach them as `button_parameter1` to `button_parameter3` of the
+effect slot.
+
 ## Release
 
 The Beat FX has a red **Release** button beside D/W. Hold it, and every effect on every deck and the Beat FX stops at

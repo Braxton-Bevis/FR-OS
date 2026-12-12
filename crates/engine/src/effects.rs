@@ -100,9 +100,14 @@ pub fn step_effect(current: usize, step: i32, plugins: usize) -> usize {
     }
 }
 
+/// The echoes' Low Cut and Hi Cut: a high-pass and a low-pass on the
+/// repeats, as on club mixers' echoes.
+const ECHO_LOW_CUT_HZ: f32 = 500.0;
+const ECHO_HI_CUT_HZ: f32 = 2_500.0;
+
 /// Parameter knobs (`parameterK`) and buttons (`button_parameterK`) per slot.
 pub const MAX_PARAMETERS: usize = 4;
-pub const MAX_BUTTON_PARAMETERS: usize = 2;
+pub const MAX_BUTTON_PARAMETERS: usize = 3;
 
 /// The effects each slot starts with, as `loaded_effect` values.
 /// Each deck's own unit starts with Reverb, Echo and Gate (a beat-synced cut).
@@ -433,6 +438,19 @@ impl Kind {
     fn from_loaded(v: f64) -> Option<Kind> {
         let i = v.round();
         (i >= 1.0 && i <= KINDS.len() as f64).then(|| KINDS[i as usize - 1])
+    }
+
+    /// Whether it has the echoes' Low Cut, Hi Cut and Freeze switches.
+    fn has_switches(self) -> bool {
+        matches!(
+            self,
+            Kind::Echo
+                | Kind::TapeEcho
+                | Kind::FilterEcho
+                | Kind::MultiTap
+                | Kind::ReverseEcho
+                | Kind::PitchEcho
+        )
     }
 
     /// Whether the Beat FX lets this effect ring out when switched off, as
@@ -870,6 +888,10 @@ struct SlotControls {
     /// `[Master],num_plugins`: how many plugins the selector steps through.
     num_plugins: ControlHandle,
     meta_seen: f64,
+    /// `button_parameterK`: the echoes' Low Cut, Hi Cut and Freeze; and
+    /// `num_button_parameters`, how many the loaded effect has.
+    buttons: [ControlHandle; MAX_BUTTON_PARAMETERS],
+    num_buttons: ControlHandle,
 }
 
 impl SlotControls {
@@ -877,11 +899,12 @@ impl SlotControls {
         let g = effect_group(unit, slot);
         let g = g.as_str();
         let n = (KINDS.len() + MAX_PLUGINS) as f64;
-        for k in 1..=MAX_BUTTON_PARAMETERS {
-            reg.toggle(g, &format!("button_parameter{k}"));
-        }
-        reg.indicator(g, "num_button_parameters", MAX_BUTTON_PARAMETERS as f64);
+        let buttons = std::array::from_fn(|k| reg.toggle(g, &format!("button_parameter{}", k + 1)));
+        let num_buttons = reg.indicator(g, "num_button_parameters", MAX_BUTTON_PARAMETERS as f64);
+        num_buttons.set(0.0);
         let mut s = Self {
+            buttons,
+            num_buttons,
             beat_fx: unit == BEAT_FX_UNIT,
             enabled: reg.toggle(g, "enabled"),
             // The Beat FX and the mic's effects start half way, so turning
@@ -993,6 +1016,16 @@ impl SlotControls {
                 p.set(defaults.get(k).copied().unwrap_or(0.5));
             }
             self.loaded.set_bool(kind.is_some() || plugin.is_some());
+            // A new effect starts with its switches off.
+            for b in &self.buttons {
+                b.set_bool(false);
+            }
+            let switches = kind.is_some_and(Kind::has_switches);
+            self.num_buttons.set(if switches {
+                MAX_BUTTON_PARAMETERS as f64
+            } else {
+                0.0
+            });
             if plugin.is_none() {
                 self.num_parameters.set(defaults.len() as f64);
                 // The beat switch starts at 1/4 beat (or keeps the last
@@ -1307,6 +1340,12 @@ struct Instance {
     build: Box<build_fx::BuildFx>,
     /// Pan, Helix, Slip Roll, Pitch Echo and Robot, boxed too.
     missing: Box<missing_fx::MissingFx>,
+    /// The echoes' Low Cut, Hi Cut and Freeze switches (the slot's
+    /// `button_parameter1..3`), and the cuts on the repeats: a high-pass and
+    /// a low-pass, each faded in and out (see [`Instance::set_switches`]).
+    switches: [bool; MAX_BUTTON_PARAMETERS],
+    cuts: [Svf; 2],
+    cut_mix: [f32; 2],
 }
 
 impl Instance {
@@ -1350,6 +1389,15 @@ impl Instance {
             more: Box::new(more_fx::MoreFx::new(sample_rate)),
             build: Box::new(build_fx::BuildFx::new(sample_rate)),
             missing: Box::new(missing_fx::MissingFx::new(sample_rate, echo_len)),
+            switches: [false; MAX_BUTTON_PARAMETERS],
+            cuts: {
+                let mut low_cut = Svf::default();
+                low_cut.set(sample_rate, ECHO_LOW_CUT_HZ, 0.7);
+                let mut hi_cut = Svf::default();
+                hi_cut.set(sample_rate, ECHO_HI_CUT_HZ, 0.7);
+                [low_cut, hi_cut]
+            },
+            cut_mix: [0.0; 2],
         }
     }
 
@@ -1521,8 +1569,52 @@ impl Instance {
         }
     }
 
+    /// The echoes' switches, before `prepare`: Low Cut and Hi Cut filter
+    /// the repeats, Freeze stops taking in the track and loops what the
+    /// echo holds. Effects without them ignore them.
+    fn set_switches(&mut self, switches: [bool; MAX_BUTTON_PARAMETERS]) {
+        let has = self.kind.is_some_and(Kind::has_switches);
+        self.switches = if has {
+            switches
+        } else {
+            [false; MAX_BUTTON_PARAMETERS]
+        };
+        let freeze = self.switches[2];
+        match self.kind {
+            Some(Kind::Echo) => self.echo.freeze = freeze,
+            Some(Kind::FilterEcho) => self.filter_echo.echo.freeze = freeze,
+            Some(Kind::TapeEcho) => self.tape_echo.echo.freeze = freeze,
+            Some(Kind::MultiTap) => self.more.multi_tap.freeze = freeze,
+            Some(Kind::ReverseEcho) => self.more.reverse_echo.freeze = freeze,
+            Some(Kind::PitchEcho) => self.missing.pitch_echo.echo.freeze = freeze,
+            _ => {}
+        }
+    }
+
+    /// The effect, with the echoes' cuts on its repeats.
     #[inline]
     fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let y = self.process_kind(x);
+        let on = [self.switches[0], self.switches[1]];
+        if !on[0] && !on[1] && self.cut_mix == [0.0; 2] {
+            return y;
+        }
+        let mut wet = [y[0] - x[0], y[1] - x[1]];
+        for (k, on) in on.into_iter().enumerate() {
+            glide(&mut self.cut_mix[k], if on { 1.0 } else { 0.0 });
+            let bands = self.cuts[k].process(wet);
+            // The low cut keeps the high-pass, the hi cut the low-pass.
+            let cut = if k == 0 { bands[2] } else { bands[0] };
+            let m = self.cut_mix[k];
+            for c in 0..2 {
+                wet[c] += (cut[c] - wet[c]) * m;
+            }
+        }
+        [x[0] + wet[0], x[1] + wet[1]]
+    }
+
+    #[inline]
+    fn process_kind(&mut self, x: [f32; 2]) -> [f32; 2] {
         match self.kind {
             Some(Kind::Echo) => self.echo.process(&mut self.mem, x),
             Some(Kind::Reverb) => self.reverb.process(&mut self.mem, x),
@@ -2620,6 +2712,7 @@ impl EffectRack {
                 let enabled = on && slot.enabled.get_bool();
                 let band = band_mask(slot.band.get());
                 let params = slot.params.each_ref().map(|p| p.get() as f32);
+                let switches = slot.buttons.each_ref().map(ControlHandle::get_bool);
                 for (t, &routed) in routed.iter().enumerate() {
                     let Some(i) = self.index[u][s][t] else {
                         continue;
@@ -2692,6 +2785,7 @@ impl EffectRack {
                                 beat: if bpm > 0.0 { None } else { self.beats[t] },
                                 tonic: self.tonics[t],
                             };
+                            inst.set_switches(switches);
                             inst.prepare(&params, ctx);
                             if let Some(a) = self.attached[i as usize].as_deref_mut() {
                                 a.send_params(&params);
@@ -3088,6 +3182,9 @@ struct Echo {
     tone_coef: f32,
     /// Reset since the last `prepare`: the glides start at their targets.
     fresh: bool,
+    /// Freeze: takes in nothing and loops what the line holds, one delay
+    /// long (see [`Instance::set_switches`]).
+    freeze: bool,
 }
 
 impl Echo {
@@ -3106,6 +3203,7 @@ impl Echo {
             tone: [0.0; 2],
             tone_coef: 1.0 - (-TAU * 6_000.0 / sample_rate).exp(),
             fresh: true,
+            freeze: false,
         }
     }
 
@@ -3185,8 +3283,15 @@ impl Echo {
             *t += (f - *t) * self.tone_coef;
         }
         let back = filter(self.tone);
-        l[self.write] = x[0] * self.send + soft(back[0] * self.feedback);
-        r[self.write] = x[1] * self.send + soft(back[1] * self.feedback);
+        if self.freeze {
+            // Whole frames, so the loop doesn't dull a little each time round.
+            let d = self.delay.round().max(1.0);
+            l[self.write] = tap(l, self.write, d);
+            r[self.write] = tap(r, self.write, d);
+        } else {
+            l[self.write] = x[0] * self.send + soft(back[0] * self.feedback);
+            r[self.write] = x[1] * self.send + soft(back[1] * self.feedback);
+        }
         self.write += 1;
         if self.write == self.len {
             self.write = 0;
@@ -5139,6 +5244,95 @@ mod tests {
             .map(|w| (w[1] - w[0]).abs())
             .fold(0.0, f32::max);
         assert!(jump < 0.1, "a jump of {jump}");
+    }
+
+    /// An instance of `kind` at 120 BPM with its default parameters.
+    fn echo_instance(kind: Kind, switches: [bool; MAX_BUTTON_PARAMETERS]) -> Instance {
+        let mut inst = Instance::with_memory(SR);
+        inst.kind = Some(kind);
+        inst.reset();
+        let mut p = [0.0; MAX_PARAMETERS];
+        for (v, d) in p.iter_mut().zip(MANIFESTS[kind as usize].defaults) {
+            *v = *d as f32;
+        }
+        inst.set_switches(switches);
+        let ctx = Ctx {
+            sample_rate: SR,
+            beat_seconds: 0.5,
+            beat: None,
+            tonic: None,
+        };
+        inst.prepare(&p, ctx);
+        inst
+    }
+
+    #[test]
+    fn freeze_keeps_the_echoes_going_without_taking_in_the_track() {
+        for kind in [
+            Kind::Echo,
+            Kind::TapeEcho,
+            Kind::MultiTap,
+            Kind::ReverseEcho,
+        ] {
+            let mut inst = echo_instance(kind, [false; 3]);
+            // A second of tone, then freeze and silence.
+            for i in 0..SR as usize {
+                inst.process([tone(i), tone(i)]);
+            }
+            inst.set_switches([false, false, true]);
+            let (mut early, mut later) = (Vec::new(), Vec::new());
+            for i in 0..(3 * SR as usize) {
+                let y = inst.process([0.0; 2])[0];
+                if i < SR as usize {
+                    early.push(y);
+                } else if i >= 2 * SR as usize {
+                    later.push(y);
+                }
+            }
+            // Two seconds on, the loop is as loud as in its first second.
+            let (early, later) = (rms(&early), rms(&later));
+            assert!(early > 0.01, "{kind:?}: {early}");
+            assert!(later > 0.7 * early, "{kind:?}: {early} -> {later}");
+            // And without freeze it has died away.
+            let mut inst = echo_instance(kind, [false; 3]);
+            for i in 0..SR as usize {
+                inst.process([tone(i), tone(i)]);
+            }
+            let mut later = Vec::new();
+            for i in 0..(6 * SR as usize) {
+                let y = inst.process([0.0; 2])[0];
+                if i >= 5 * SR as usize {
+                    later.push(y);
+                }
+            }
+            assert!(rms(&later) < 0.01, "{kind:?} unfrozen: {}", rms(&later));
+        }
+    }
+
+    #[test]
+    fn low_and_hi_cut_thin_the_repeats_only() {
+        let wet = |switches: [bool; 3], hz: f32| {
+            let mut inst = echo_instance(Kind::Echo, switches);
+            let x = |i: usize| 0.5 * (TAU * hz * i as f32 / SR).sin();
+            let mut wet = Vec::new();
+            for i in 0..SR as usize {
+                let y = inst.process([x(i), x(i)])[0];
+                if i > SR as usize / 2 {
+                    wet.push(y - x(i));
+                }
+            }
+            rms(&wet)
+        };
+        // Low Cut: little of a 100 Hz tone is echoed; Hi Cut: little of 8 kHz.
+        assert!(wet([true, false, false], 100.0) < 0.15 * wet([false; 3], 100.0));
+        assert!(wet([false, true, false], 8_000.0) < 0.15 * wet([false; 3], 8_000.0));
+        // Each leaves the other end alone.
+        assert!(wet([true, false, false], 5_000.0) > 0.7 * wet([false; 3], 5_000.0));
+        assert!(wet([false, true, false], 300.0) > 0.7 * wet([false; 3], 300.0));
+        // Effects without switches ignore them.
+        let mut gate = echo_instance(Kind::Gate, [true, true, true]);
+        assert_eq!(gate.switches, [false; 3]);
+        gate.process([0.1, 0.1]);
     }
 
     #[test]

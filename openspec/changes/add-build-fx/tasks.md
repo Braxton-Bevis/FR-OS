@@ -12,7 +12,7 @@
 
 ## 3. Echo switches
 
-- [ ] 3.1 Low Cut, Hi Cut and Freeze on Echo, Tape Echo, Filter Echo, Multi Tap and Reverse Echo, in the FX bar and for controllers
+- [x] 3.1 Low Cut, Hi Cut and Freeze on Echo, Tape Echo, Filter Echo, Multi Tap, Reverse Echo and Pitch Echo, in the FX bar and for controllers
 
 ## 4. Signed beats
 

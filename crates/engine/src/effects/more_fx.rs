@@ -293,6 +293,9 @@ pub(super) struct ReverseEcho {
     tone_coef: f32,
     /// Reset since the last `prepare`: the glides start at their targets.
     settle: bool,
+    /// Freeze: takes in nothing and loops what it holds (see
+    /// [`super::Instance::set_switches`]).
+    pub(super) freeze: bool,
 }
 
 impl ReverseEcho {
@@ -310,6 +313,7 @@ impl ReverseEcho {
             tone: [0.0; 2],
             tone_coef: 1.0 - (-TAU * 7_000.0 / sample_rate).exp(),
             settle: true,
+            freeze: false,
         }
     }
 
@@ -358,8 +362,15 @@ impl ReverseEcho {
         for (t, v) in self.tone.iter_mut().zip(e) {
             *t += (v - *t) * self.tone_coef;
         }
-        l[self.write] = x[0] * self.send + soft(self.tone[0] * self.feedback);
-        r[self.write] = x[1] * self.send + soft(self.tone[1] * self.feedback);
+        if self.freeze {
+            // Loops what is in the line, one stretch long, as it is.
+            let back = d.round().max(1.0);
+            l[self.write] = tap(l, self.write, back);
+            r[self.write] = tap(r, self.write, back);
+        } else {
+            l[self.write] = x[0] * self.send + soft(self.tone[0] * self.feedback);
+            r[self.write] = x[1] * self.send + soft(self.tone[1] * self.feedback);
+        }
         self.write += 1;
         if self.write == self.len {
             self.write = 0;
@@ -404,6 +415,8 @@ pub(super) struct MultiTap {
     tone_coef: f32,
     /// Reset since the last `prepare`: the glides start at their targets.
     settle: bool,
+    /// Freeze: takes in nothing and loops the pattern it holds.
+    pub(super) freeze: bool,
 }
 
 impl MultiTap {
@@ -422,6 +435,7 @@ impl MultiTap {
             tone: [0.0; 2],
             tone_coef: 1.0 - (-TAU * 6_000.0 / sample_rate).exp(),
             settle: true,
+            freeze: false,
         }
     }
 
@@ -483,8 +497,15 @@ impl MultiTap {
         for (t, v) in self.tone.iter_mut().zip(last) {
             *t += (v - *t) * self.tone_coef;
         }
-        l[self.write] = x[0] * self.send + soft(self.tone[0] * self.feedback);
-        r[self.write] = x[1] * self.send + soft(self.tone[1] * self.feedback);
+        if self.freeze {
+            // Loops the whole pattern as it is.
+            let back = self.delay.round().max(1.0);
+            l[self.write] = tap(l, self.write, back);
+            r[self.write] = tap(r, self.write, back);
+        } else {
+            l[self.write] = x[0] * self.send + soft(self.tone[0] * self.feedback);
+            r[self.write] = x[1] * self.send + soft(self.tone[1] * self.feedback);
+        }
         self.write += 1;
         if self.write == self.len {
             self.write = 0;

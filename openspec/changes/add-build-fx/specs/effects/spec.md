@@ -25,11 +25,15 @@ Every effect slot and the Beat FX SHALL offer Helix, Pan, Slip Roll, Pitch Echo 
 - **THEN** the track plays on from where it would have been, not from where the roll began
 
 ### Requirement: Echo switches
-Echo, Tape Echo, Filter Echo, Multi Tap and Reverse Echo SHALL have Low Cut, Hi Cut and Freeze switches. Freeze SHALL stop taking in the track and keep the repeats going.
+Echo, Tape Echo, Filter Echo, Multi Tap, Reverse Echo and Pitch Echo SHALL have Low Cut, Hi Cut and Freeze switches. The cuts SHALL filter only the repeats. Freeze SHALL stop taking in the track and keep the repeats going.
 
 #### Scenario: Freeze
 - **WHEN** Freeze is on and the track goes quiet
 - **THEN** the frozen repeats keep playing without fading
+
+#### Scenario: Cuts touch only the repeats
+- **WHEN** Low Cut is on
+- **THEN** the bass of the repeats drops and the track itself plays unchanged
 
 ### Requirement: Signed beats on sweeps
 Flanger, Phaser and Shepard SHALL take beat values from −64 to +64, the sign setting the direction of the sweep.
