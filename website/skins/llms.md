@@ -398,6 +398,8 @@ logos:
 
 The sample skins that come with openDJ are complete, working examples:
 <https://github.com/openwave-studio/opendj/tree/main/crates/skin/samples>.
-Ember, Paper and Nocturne are colours only. Circuit also has its own
-icons, a knob face and a numbers font. The full guide for people is at
+Ember, Paper, Nocturne and Mono are colours only. Circuit also has its own
+icons, a knob face and a numbers font. openDJ's gallery-only skins are at
+<https://github.com/openwave-studio/opendj/tree/main/website/skins/starter>:
+Moss and Tape have knob faces, Phosphor a numbers font and a layout. The full guide for people is at
 <https://opendj.app/docs/guide/skins/>.

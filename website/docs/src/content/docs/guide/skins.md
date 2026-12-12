@@ -50,7 +50,7 @@ skin when it restarts.
 
 **Uninstall** moves a skin you added to the Trash; if it is in use, openDJ
 loads **openDJ** first. The samples that come with openDJ can't be
-uninstalled. Four come with it:
+uninstalled. Five come with it:
 
 - **Ember**: warm charcoal with an orange glow and squarer corners, and
   Ember Light.
@@ -61,6 +61,11 @@ uninstalled. Four come with it:
 - **Circuit**: graphite and lime with its own squared-off icons, notched
   knobs and Share Tech Mono readouts, to show what a skin's icons, faces and
   fonts can do.
+- **Mono**: plain greys with a white accent and flat corners, Mono Light,
+  and **Mono High Contrast**.
+
+More of openDJ's own skins (Moss, Glacier, Tape, Phosphor and Sakura) are
+in the gallery, to install from there.
 
 To install a skin by hand, put its folder or its `.opendjskin` file in the
 Skins folder (**Make your own skin › Skins folder**). openDJ looks again
