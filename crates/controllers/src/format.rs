@@ -1489,16 +1489,41 @@ impl OpenDjMapping {
                         }
                     }
                 }
-                Action::Js { function, group } => push(
-                    &mut m,
-                    row.midi.key(),
-                    Input {
+                Action::Js { function, group } => {
+                    let input = Input {
                         group: group.clone(),
                         key: function.clone(),
                         options: Options::new(Options::SCRIPT),
                         ..base_input
-                    },
-                ),
+                    };
+                    match row.midi.lsb {
+                        // A 14-bit pair: the handler hears both halves,
+                        // as in Mixxx, and joins them itself.
+                        Some(lsb) => {
+                            push(
+                                &mut m,
+                                row.midi.key(),
+                                Input {
+                                    options: Options::new(
+                                        Options::SCRIPT | Options::FOURTEEN_BIT_MSB,
+                                    ),
+                                    ..input.clone()
+                                },
+                            );
+                            push(
+                                &mut m,
+                                lsb,
+                                Input {
+                                    options: Options::new(
+                                        Options::SCRIPT | Options::FOURTEEN_BIT_LSB,
+                                    ),
+                                    ..input
+                                },
+                            );
+                        }
+                        None => push(&mut m, row.midi.key(), input),
+                    }
+                }
                 Action::Script(line) => {
                     let input = Input {
                         action: Some(line.clone()),
@@ -1699,6 +1724,34 @@ mod tests {
         assert_eq!(out[2], [0xB6, 0x45, 0x7F]);
         c.shutdown();
         assert_eq!(c.take_output().last().unwrap(), &vec![0x9F, 0x0C, 0x00]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_script_knob_on_a_14_bit_pair_hears_both_halves() {
+        let dir = std::env::temp_dir().join(format!("opendj-v2-js14-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("devices")).unwrap();
+        std::fs::write(
+            dir.join("devices/Knob.opendj-device"),
+            r#"{ "format": "opendj-device", "version": 2, "name": "Knob Box",
+                 "controls": { "filter": { "kind": "knob", "midi": "B6 17+B6 37" } } }"#,
+        )
+        .unwrap();
+        let path = dir.join("Knob.opendj-mapping");
+        std::fs::write(
+            &path,
+            r#"{ "format": "opendj-mapping", "version": 2, "name": "Knob",
+                 "device": "Knob Box",
+                 "rows": [ { "control": "filter", "js": "Box.filter", "group": "[Channel1]" } ] }"#,
+        )
+        .unwrap();
+        let built = crate::mapping::Mapping::load(&path).unwrap();
+        let msb = &built.inputs[&(0xB6, 0x17)][0];
+        let lsb = &built.inputs[&(0xB6, 0x37)][0];
+        assert_eq!(msb.key, "Box.filter");
+        assert_eq!(lsb.key, "Box.filter");
+        assert!(msb.options.has(Options::SCRIPT) && msb.options.has(Options::FOURTEEN_BIT_MSB));
+        assert!(lsb.options.has(Options::SCRIPT) && lsb.options.has(Options::FOURTEEN_BIT_LSB));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
