@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Skin pictures
-A skin SHALL be able to bring a background picture (PNG or JPG, per scheme or for all) behind the decks by default (the library only heavily dimmed), and a logo shown in empty jog centres and cover boxes and on the splash screen; the top bar SHALL always show openDJ's logo. The picture SHALL show in the deck header, around the jog and in gaps, while pads, transport, mixer and FX slots sit on near-solid plates so controls stay easy to find; deck overviews and waveforms SHALL keep their dark background. The DJ SHALL be able to dim and blur the picture, choose where it shows and how it fits, and use a picture or logo of their own with any skin; their own files SHALL stay on their computer. The window title SHALL stay "openDJ".
+A skin SHALL be able to bring a background picture (PNG or JPG, per scheme or for all) behind the decks by default (the library only heavily dimmed), and a logo shown in empty jog centres and empty cover boxes only; the top bar, the splash screen and any About screen SHALL always show openDJ's own logo. The picture SHALL show in the deck header, around the jog and in gaps, while pads, transport, mixer and FX slots sit on near-solid plates so controls stay easy to find; deck overviews and waveforms SHALL keep their dark background. The DJ SHALL be able to dim and blur the picture, choose where it shows and how it fits, and use a picture or logo of their own with any skin; their own files SHALL stay on their computer. The window title SHALL stay "openDJ".
 
 #### Scenario: A blossom background
 - **WHEN** a skin's `[background]` names `backgrounds/blossom.jpg`

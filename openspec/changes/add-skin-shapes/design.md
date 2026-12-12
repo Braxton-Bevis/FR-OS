@@ -24,11 +24,11 @@ blur = 0.2                            # 0-1
 ```toml
 [logo]
 image = "logo.svg"                    # or logo-dark / logo-light per side
-show = ["jog", "deck-art", "splash"]     # never the top bar
+show = ["jog", "deck-art"]             # never the top bar, splash or About
 ```
 
-- SVG (checked like icons) or PNG up to 1024 px. The top bar always shows openDJ's logo. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
-- The window title stays "openDJ", and the splash screen keeps a small "openDJ" line under a skin's logo. Gallery skins can't use openDJ's logo files as their own logo (checked by file hash) to avoid looking official.
+- SVG (checked like icons) or PNG up to 1024 px. The top bar, the splash screen and any About screen always show openDJ's logo; skins can't change them. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
+- The window title stays "openDJ". Gallery skins can't use openDJ's logo files as their own logo (checked by file hash) to avoid looking official.
 - The DJ's own logo: `skin_logo` {"<skin id>": {image?, show}}.
 
 ## Gallery
