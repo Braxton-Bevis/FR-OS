@@ -13,6 +13,7 @@ blur = 0.2                            # 0-1
 
 - PNG or JPG, at most 3840×2160 and 8 MB each; the skin's 20 MB limit still holds. Decoded once on load and scaled once per window size, so playback costs nothing.
 - The picture sits behind the decks band by default (decks, mixer, FX bar). Over it only `background` and `panel` draw see-through (default opacity 0.4); buttons, pills, pads and other `raised` fills stay solid so their labels read. Text drawn straight on the picture gets a soft shadow.
+- Control plates: the pad block, the transport row, the mixer and each FX slot sit on a plate of `panel` at 90% with a 1 px edge in `line` (or the deck colour at 30%) and the usual corner radius. The picture shows in the deck header, around the jog and in the gaps between plates. A skin can't turn plates off; the DJ's Dim slider still applies to the gaps.
 - The deck overviews and the big waveforms always keep their solid background (at most a 10% tint), whatever the skin says.
 - In the library the picture is dimmed hard: at least 0.85 dim, so rows read as on a plain panel. `where = "window"` uses that for the library part too. Slint has no backdrop blur, so the blur is applied to the picture itself (a pre-blurred copy per size), not live.
 - The contrast check samples the picture (after dim and blur) under each text role's usual places and warns, with file, when body text falls under 4.5:1. The Dim slider is the DJ's fix.
@@ -23,10 +24,10 @@ blur = 0.2                            # 0-1
 ```toml
 [logo]
 image = "logo.svg"                    # or logo-dark / logo-light per side
-show = ["top-bar", "jog", "deck-art", "splash"]
+show = ["jog", "deck-art", "splash"]     # never the top bar
 ```
 
-- SVG (checked like icons) or PNG up to 1024 px. The top bar keeps its height; the logo fits its height with the width it needs up to 200 px. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
+- SVG (checked like icons) or PNG up to 1024 px. The top bar always shows openDJ's logo. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
 - The window title stays "openDJ", and the splash screen keeps a small "openDJ" line under a skin's logo. Gallery skins can't use openDJ's logo files as their own logo (checked by file hash) to avoid looking official.
 - The DJ's own logo: `skin_logo` {"<skin id>": {image?, show}}.
 

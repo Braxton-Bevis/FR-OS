@@ -3,8 +3,8 @@
 ## 1. Background pictures and logos
 
 - [ ] 1.1 `[background]` and `[logo]` in skin.toml: parse, size limits, schema, `opendj skin validate` (contrast of text over the picture, openDJ's own logo refused)
-- [ ] 1.2 Backgrounds behind the decks band (library heavily dimmed; fill, tile, center; dim, blur; see-through panels, solid buttons, dark overviews and waveforms)
-- [ ] 1.3 Logos in the top bar, empty jog centres, empty cover-art boxes and the splash screen
+- [ ] 1.2 Backgrounds behind the decks band (library heavily dimmed; fill, tile, center; dim, blur; see-through panels, near-solid control plates with a thin edge, solid buttons, dark overviews and waveforms)
+- [ ] 1.3 Logos in empty jog centres, empty cover-art boxes and the splash screen (the top bar keeps openDJ's)
 - [ ] 1.4 Adjust skin panel: Background and Logo sections with Use my own… (`skin_picture`, `skin_logo`)
 - [ ] 1.5 Gallery: rights checkbox on upload, flag reason, previews show the picture; a sample skin with a picture and a logo
 
