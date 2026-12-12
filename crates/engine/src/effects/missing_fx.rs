@@ -295,8 +295,13 @@ impl Robot {
             self.phase -= 1.0;
         }
         let period = (self.sample_rate / self.freq).clamp(2.0, (ROBOT_COMB - 2) as f32);
+        // Read between samples, so a moving pitch slides instead of
+        // stepping a whole sample at a time.
         let d = period as usize;
-        let back = self.comb[(self.write + ROBOT_COMB - d) % ROBOT_COMB];
+        let frac = period - d as f32;
+        let a = self.comb[(self.write + ROBOT_COMB - d) % ROBOT_COMB];
+        let b = self.comb[(self.write + ROBOT_COMB - d - 1) % ROBOT_COMB];
+        let back = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac];
         let mut y = [0.0; 2];
         for c in 0..2 {
             // Ring modulation keeps the level of the voice; the comb adds

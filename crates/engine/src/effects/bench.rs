@@ -444,6 +444,19 @@ fn turning_any_knob_all_the_way_does_not_click() {
         Kind::Hall,
         Kind::FilterEcho,
         Kind::TapeEcho,
+        Kind::Resonator,
+        Kind::Shepard,
+        Kind::ReverseEcho,
+        Kind::MultiTap,
+        Kind::ReverbUp,
+        Kind::ReverbDown,
+        Kind::SpiralUp,
+        Kind::SpiralDown,
+        Kind::EchoUp,
+        Kind::EchoDown,
+        Kind::Pan,
+        Kind::PitchEcho,
+        Kind::Robot,
     ] {
         for k in 0..MAX_PARAMETERS {
             // Leave the beat lengths alone: those are switches, and their
@@ -455,6 +468,10 @@ fn turning_any_knob_all_the_way_does_not_click() {
             if kind == Kind::Ladder && k == 0 {
                 // A resonant sweep peaks as it passes the tone, on purpose;
                 // without resonance it must sweep cleanly.
+                p[1] = 0.0;
+            }
+            if kind == Kind::Robot && k == 0 {
+                // Likewise its comb rings as its pitch passes the tone's.
                 p[1] = 0.0;
             }
             p[k] = 0.0;
