@@ -1,5 +1,24 @@
 ## ADDED Requirements
 
+### Requirement: Skin pictures
+A skin SHALL be able to bring a background picture (PNG or JPG, per scheme or for all) for the whole window, the decks or the library, and a logo shown in the top bar, in empty jog centres and cover boxes, and on the splash screen. Panels over a picture SHALL draw see-through so it shows, while text, controls and (by default) waveforms stay readable. The DJ SHALL be able to dim and blur the picture, choose where it shows and how it fits, and use a picture or logo of their own with any skin; their own files SHALL stay on their computer. The window title SHALL stay "openDJ".
+
+#### Scenario: A blossom background
+- **WHEN** a skin's `[background]` names `backgrounds/blossom.jpg` for the whole window
+- **THEN** the picture fills the window behind see-through panels, the waveforms keep their solid background, and the Dim slider darkens the picture without changing the text
+
+#### Scenario: The DJ's own logo on empty decks
+- **WHEN** the DJ picks Use my own… under Logo and chooses a PNG, with Empty jogs on
+- **THEN** an empty deck shows that logo in its jog centre, and the jog shows the playing info again once a track loads
+
+#### Scenario: A picture too busy for text
+- **WHEN** a skin's background makes body text fall under 4.5:1 contrast
+- **THEN** `opendj skin validate` warns, naming the file, and the skin still loads
+
+#### Scenario: Too big
+- **WHEN** a background picture is larger than 3840×2160 or 8 MB
+- **THEN** the skin loads without it and `opendj skin validate` says why
+
 ### Requirement: Skin shapes
 A skin SHALL be able to give panels, buttons, pills and pads their own shapes with SVG frames and faces stretched in nine slices, name colours in its SVGs by token so they follow the scheme showing, and place a deck's existing controls freely on a deck canvas from a layout file. Anything a skin leaves out SHALL keep openDJ's own look. Shapes SHALL be data only (TOML and checked SVG), and safe start SHALL skip them.
 

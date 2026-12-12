@@ -1,13 +1,16 @@
 # Proposal
 
-Planned for: **v0.9.9**. A user request after a community skin (Vector Bay) used every part of layers 1-4, issue #1650, 2026-12-12. Layer 5 of the skin format in add-skin-format's design, done as data instead of `.slint` widgets.
+Planned for: **v0.9.9**. A user request after a community skin (Vector Bay) used every part of layers 1-4, issue #1650, 2026-12-12; logos and background pictures added from a follow-up request the same day, built first. Layer 5 of the skin format in add-skin-format's design, done as data instead of `.slint` widgets.
 
 ## Why
 
-Skins can recolour openDJ, swap icons, five control faces and the fonts, and rearrange bands (add-skin-format, add-skin-assets, add-skin-layouts). They can't change the shape of anything. Panels, cards, buttons, pills and pads are always openDJ's rounded rectangles, and a deck's parts always sit in the same rows. A skin that wants bevelled flight-instrument buttons, curved deck panels or a round deck can only hint at it with colours. Faces also have fixed colours, so a skin's knobs look the same on every scheme, Light included.
+Skins can recolour openDJ, swap icons, five control faces and the fonts, and rearrange bands (add-skin-format, add-skin-assets, add-skin-layouts). They can't show a picture behind the app or put their own logo on it, and they can't change the shape of anything. Panels, cards, buttons, pills and pads are always openDJ's rounded rectangles, and a deck's parts always sit in the same rows. A skin that wants bevelled flight-instrument buttons, curved deck panels or a round deck can only hint at it with colours. Faces also have fixed colours, so a skin's knobs look the same on every scheme, Light included.
 
 ## What Changes
 
+- **Background pictures.** A skin can bring `backgrounds/<name>.png` or `.jpg` (one per scheme, or one for all) for the whole window, the decks or the library, set to fill, tile or center. Panels over a picture draw see-through with a light blur so the picture shows and text stays readable. Waveforms stay on their solid background unless the skin or the DJ says otherwise.
+- **Logos.** A skin can bring a logo (`logo.svg` or `.png`, one per side if it wants) shown in the top bar in place of openDJ's, in the jog centre and the cover-art box of an empty deck, and on the splash screen. openDJ's name stays in the window title and as a small line on the splash screen.
+- **The DJ's own picture and logo.** The Adjust skin panel gets a Background section (picture, Use my own…, Where, Fit, Dim, Blur, Waveforms on solid) and a Logo section (logo, Use my own…, Show on). A picture or logo the DJ picks stays on their computer, is kept per skin, and works with any skin, openDJ's own included.
 - **Faces follow the scheme.** Face and frame SVGs can name colours by token (`var(--panel)`, `var(--accent)`, `var(--deck)`), filled in from the scheme showing. One knob file then works on every scheme and on both sides.
 - **Frames.** `frames/<slot>.svg` gives a panel its own art, stretched in nine slices so corners and edges stay crisp at any size. Slots: `deck`, `mixer`, `fx-slot`, `card`, `library`, `top-bar`, `waveforms`.
 - **Button, pill and pad faces.** `buttons/<kind>.svg` (`button`, `pill`, `pad`, `play`, `cue`, `sync`, `tab`) with optional `-hover`, `-on` and `-pressed` versions, also nine-sliced. Text and icons are still drawn by openDJ on top.
@@ -19,18 +22,19 @@ Skins can recolour openDJ, swap icons, five control faces and the fonts, and rea
 
 ### Modified Capabilities
 
-- `app-layout`: skin shapes (faces by token, frames, button faces, deck canvas)
+- `app-layout`: skin pictures (backgrounds, logos, the DJ's own) and skin shapes (faces by token, frames, button faces, deck canvas)
 
 ## Out of Scope
 
 - `.slint` widgets and code of any kind in skins.
 - New controls: a canvas only places controls openDJ already has.
 - Hit areas that follow a shape: a button stays clickable over its whole box.
+- Moving backgrounds (video, animation, audio-reactive pictures).
 - openDJ Studio.
 
 ## Impact
 
-- `crates/skin`: frames, buttons and canvas parsing and checks; SVG colour fill-in by token.
+- `crates/skin`: backgrounds, logos, frames, buttons and canvas parsing and checks; picture size limits; contrast of text against a picture; SVG colour fill-in by token.
 - `crates/app/ui`: a `Frames` global and a nine-slice frame part used by panels, buttons, pills and pads; the deck draws from a canvas when a layout has one.
 - `crates/app`: loading per scheme, the window shape (later stage).
-- Docs, schema, gallery, skin-wasm and `website/skins/llms.md`.
+- Docs, schema, gallery (a rights checkbox on upload for skins with pictures), skin-wasm and `website/skins/llms.md`.

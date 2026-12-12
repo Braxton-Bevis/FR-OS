@@ -1,5 +1,38 @@
 # Design
 
+## Background pictures
+
+```toml
+[background]
+image = "backgrounds/blossom.jpg"     # or per scheme: [background.schemes] "sakura-night" = "..."
+where = "window"                      # window | decks | library
+fit = "fill"                          # fill | tile | center
+dim = 0.35                            # 0-1, darkens (dark side) or lightens (light side)
+blur = 0.2                            # 0-1
+solid-waveforms = true
+```
+
+- PNG or JPG, at most 3840×2160 and 8 MB each; the skin's 20 MB limit still holds. Decoded once on load and scaled once per window size, so playback costs nothing.
+- Over a picture, `background`, `panel` and `raised` draw at a skin-set opacity (default 0.55) over the dimmed, blurred picture; text, controls, waveforms and meters draw as usual. Slint has no backdrop blur, so the blur is applied to the picture itself (a pre-blurred copy per size), not live.
+- The contrast check samples the picture (after dim and blur) under each text role's usual places and warns, with file, when body text falls under 4.5:1. The Dim slider is the DJ's fix.
+- The DJ's settings: `skin_picture` {"<skin id>": {image?, where, fit, dim, blur, solid_waveforms}}; `image` is a path on their computer, copied into the config folder so it survives the original moving. A skin without a picture can still take the DJ's own.
+
+## Logos
+
+```toml
+[logo]
+image = "logo.svg"                    # or logo-dark / logo-light per side
+show = ["top-bar", "jog", "deck-art", "splash"]
+```
+
+- SVG (checked like icons) or PNG up to 1024 px. The top bar keeps its height; the logo fits its height with the width it needs up to 200 px. In the jog it fills the centre circle only while the deck is empty; in the cover box it shows only when there is no track or no art.
+- The window title stays "openDJ", and the splash screen keeps a small "openDJ" line under a skin's logo. Gallery skins can't use openDJ's logo files as their own logo (checked by file hash) to avoid looking official.
+- The DJ's own logo: `skin_logo` {"<skin id>": {image?, show}}.
+
+## Gallery
+
+- Uploading a skin with pictures or a logo asks the author to confirm they made them or have the right to share them; the flag button gets a "Not theirs to share" reason. Pictures the DJ picks for themselves are never uploaded.
+
 ## Colour by token
 
 Face, frame and button SVGs may write a colour as `var(--<token>)` (any `Theme` token, or `deck` for the deck's own colour). When the scheme or accent changes, openDJ replaces each with the resolved colour and reloads the image. An unknown token is a warning and draws as the `text` colour. Files are filled in once per scheme change, not per frame.

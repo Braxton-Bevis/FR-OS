@@ -156,7 +156,7 @@ Released so far: v0.1.0 and v0.2.0 (2026-10-15, 2026-10-20) and v0.3.0 (prepared
 
 ## v0.9.9 · More test releases before 1.0
 
-- [add-skin-shapes](changes/add-skin-shapes/proposal.md) (skins layer 5 as data: SVG faces and frames that name colours by token so they follow the scheme, nine-slice frames for panels and faces for buttons, pills and pads, a deck canvas placing the deck's own controls by position, later a shaped window on macOS; a user request after a community skin, issue #1650, 2026-12-12)
+- [add-skin-shapes](changes/add-skin-shapes/proposal.md) (skins layer 5 as data: background pictures and logos first (the DJ's own too), SVG faces and frames that name colours by token so they follow the scheme, nine-slice frames for panels and faces for buttons, pills and pads, a deck canvas placing the deck's own controls by position, later a shaped window on macOS; a user request after a community skin, issue #1650, 2026-12-12)
 
 ## v1.0 · Ready for any DJ switching over
 
