@@ -28,7 +28,7 @@ use crate::inputs::{input_group, MICROPHONE, NUM_INPUTS};
 use crate::tap_tempo::{tap_time, TapTempo};
 
 /// Mixxx's built-in effects that this engine implements, in `loaded_effect` order.
-pub const AVAILABLE_EFFECTS: [&str; 33] = [
+pub const AVAILABLE_EFFECTS: [&str; 38] = [
     "Echo",
     "Reverb",
     "Filter",
@@ -62,6 +62,11 @@ pub const AVAILABLE_EFFECTS: [&str; 33] = [
     "Spiral Down",
     "Echo Up",
     "Echo Down",
+    "Pan",
+    "Helix",
+    "Slip Roll",
+    "Pitch Echo",
+    "Robot",
 ];
 
 /// The built-in effects' `loaded_effect` numbers in the order the effect
@@ -69,9 +74,9 @@ pub const AVAILABLE_EFFECTS: [&str; 33] = [
 /// distortion, rhythm), then A to Z. `next_effect`, `prev_effect` and
 /// `effect_selector` step through them in this order, then through the
 /// plugins; the numbers themselves never change.
-pub const EFFECT_MENU_ORDER: [usize; 33] = [
-    1, 33, 9, 32, 18, 27, 26, 12, 31, 30, 19, 16, 23, 17, 2, 29, 28, 3, 15, 25, 22, 14, 4, 6, 5,
-    13, 11, 20, 10, 7, 21, 8, 24,
+pub const EFFECT_MENU_ORDER: [usize; 38] = [
+    1, 33, 9, 32, 18, 27, 37, 26, 12, 31, 30, 19, 16, 23, 17, 2, 29, 28, 3, 15, 25, 22, 14, 4, 34,
+    6, 38, 5, 13, 11, 20, 10, 7, 35, 21, 8, 36, 24,
 ];
 
 /// The effect `step` places from `current` in list order, over the built-in
@@ -376,9 +381,14 @@ enum Kind {
     SpiralDown,
     EchoUp,
     EchoDown,
+    Pan,
+    Helix,
+    SlipRoll,
+    PitchEcho,
+    Robot,
 }
 
-const KINDS: [Kind; 33] = [
+const KINDS: [Kind; 38] = [
     Kind::Echo,
     Kind::Reverb,
     Kind::Filter,
@@ -412,6 +422,11 @@ const KINDS: [Kind; 33] = [
     Kind::SpiralDown,
     Kind::EchoUp,
     Kind::EchoDown,
+    Kind::Pan,
+    Kind::Helix,
+    Kind::SlipRoll,
+    Kind::PitchEcho,
+    Kind::Robot,
 ];
 
 impl Kind {
@@ -439,6 +454,7 @@ impl Kind {
                 | Kind::SpiralDown
                 | Kind::EchoUp
                 | Kind::EchoDown
+                | Kind::PitchEcho
         )
     }
 
@@ -461,7 +477,10 @@ impl Kind {
             | Kind::SpiralUp
             | Kind::SpiralDown
             | Kind::EchoUp
-            | Kind::EchoDown => Memory::Long,
+            | Kind::EchoDown
+            | Kind::Helix
+            | Kind::SlipRoll
+            | Kind::PitchEcho => Memory::Long,
             Kind::Reverb | Kind::Flanger | Kind::Chorus | Kind::ReverbUp | Kind::ReverbDown => {
                 Memory::Short
             }
@@ -475,7 +494,9 @@ impl Kind {
             | Kind::Ducker
             | Kind::Solo
             | Kind::Resonator
-            | Kind::Shepard => Memory::None,
+            | Kind::Shepard
+            | Kind::Pan
+            | Kind::Robot => Memory::None,
         }
     }
 }
@@ -486,7 +507,7 @@ struct Manifest {
     defaults: &'static [f64],
 }
 
-const MANIFESTS: [Manifest; 33] = [
+const MANIFESTS: [Manifest; 38] = [
     Manifest {
         names: &["Time", "Feedback", "Ping Pong", "Send"],
         // Time: 1/2 beat.
@@ -633,6 +654,31 @@ const MANIFESTS: [Manifest; 33] = [
         names: &["Time", "Build"],
         defaults: &[1.0 / 3.0, 0.0],
     },
+    Manifest {
+        names: &["Time", "Depth"],
+        // Time: a swing there and back every beat.
+        defaults: &[1.0 / 3.0, 0.5],
+    },
+    Manifest {
+        names: &["Time", "Speed"],
+        // Time: a 1/2 beat slice; Speed: rising a semitone a pass.
+        defaults: &[2.0 / 3.0, 0.75],
+    },
+    Manifest {
+        names: &["Length"],
+        // Length: 1/4 beat.
+        defaults: &[0.4],
+    },
+    Manifest {
+        names: &["Time", "Pitch", "Feedback", "Send"],
+        // Time: 1/2 beat; Pitch: a fifth up.
+        defaults: &[1.0 / 3.0, 0.5 + 7.0 / 24.0, 0.5, 1.0],
+    },
+    Manifest {
+        names: &["Pitch", "Mod"],
+        // Pitch: 120 Hz.
+        defaults: &[0.25, 0.5],
+    },
 ];
 
 /// The beat switch's range: 1/16 to 64 beats, as powers of two. Each effect
@@ -660,7 +706,9 @@ fn time_parameter(kind: Kind) -> Option<(usize, i32, i32, bool)> {
         Kind::Shepard => Some((0, -1, 3, false)),
         Kind::MultiTap => Some((0, -2, 2, false)),
         Kind::SpiralUp | Kind::SpiralDown => Some((0, -2, 0, false)),
-        Kind::EchoUp | Kind::EchoDown => Some((0, -2, 1, false)),
+        Kind::EchoUp | Kind::EchoDown | Kind::PitchEcho => Some((0, -2, 1, false)),
+        Kind::Pan => Some((0, -2, 4, false)),
+        Kind::Helix => Some((0, -3, 0, false)),
         Kind::Reverb
         | Kind::Filter
         | Kind::Bitcrusher
@@ -671,7 +719,9 @@ fn time_parameter(kind: Kind) -> Option<(usize, i32, i32, bool)> {
         | Kind::Solo
         | Kind::Resonator
         | Kind::ReverbUp
-        | Kind::ReverbDown => None,
+        | Kind::ReverbDown
+        | Kind::SlipRoll
+        | Kind::Robot => None,
     }
 }
 
@@ -708,6 +758,11 @@ fn link(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
         Kind::SpiralUp | Kind::SpiralDown | Kind::EchoUp | Kind::EchoDown => {
             [None, Some(meta), None, None]
         }
+        // Pan's depth, Helix's speed (the middle holds the pitch), Robot's
+        // comb; Slip Roll's length follows the knob as it plays.
+        Kind::Pan | Kind::Helix | Kind::Robot => [None, Some(meta), None, None],
+        Kind::SlipRoll => [Some(meta), None, None, None],
+        Kind::PitchEcho => [None, None, None, Some(meta)],
         Kind::Ducker => [Some(meta), None, None, None],
         // Its pattern is the FX bar's slider; Solo has nothing to turn.
         Kind::Rhythm | Kind::Solo => [None; MAX_PARAMETERS],
@@ -746,6 +801,8 @@ fn link_beat_fx(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
         // Time, Feedback, Send.
         Kind::Spiral => [None, Some(0.6 + 0.5 * more), Some(wet), None],
         Kind::ReverseEcho => [None, Some(0.4 + 0.6 * more), Some(wet), None],
+        // Time, Pitch, Feedback, Send.
+        Kind::PitchEcho => [None, None, Some(0.6 + 0.6 * more), Some(wet)],
         // Time, Feedback, Spread, Send.
         Kind::MultiTap => [None, Some(0.4 + 0.6 * more), None, Some(wet)],
         // Time, Feedback, Filter, Send.
@@ -1248,6 +1305,8 @@ struct Instance {
     more: Box<more_fx::MoreFx>,
     /// The Build family, boxed for the same reason.
     build: Box<build_fx::BuildFx>,
+    /// Pan, Helix, Slip Roll, Pitch Echo and Robot, boxed too.
+    missing: Box<missing_fx::MissingFx>,
 }
 
 impl Instance {
@@ -1290,6 +1349,7 @@ impl Instance {
             resonator: resonator::Resonator::new(sample_rate),
             more: Box::new(more_fx::MoreFx::new(sample_rate)),
             build: Box::new(build_fx::BuildFx::new(sample_rate)),
+            missing: Box::new(missing_fx::MissingFx::new(sample_rate, echo_len)),
         }
     }
 
@@ -1398,6 +1458,11 @@ impl Instance {
             Some(Kind::ReverbUp | Kind::ReverbDown) => self.build.reverb.reset(&mut self.mem),
             Some(Kind::SpiralUp | Kind::SpiralDown) => self.build.spiral.reset(&mut self.mem),
             Some(Kind::EchoUp | Kind::EchoDown) => self.build.echo.reset(&mut self.mem),
+            Some(Kind::Pan) => self.missing.pan.reset(),
+            Some(Kind::Helix) => self.missing.helix.reset(),
+            Some(Kind::SlipRoll) => self.missing.slip_roll.reset(),
+            Some(Kind::PitchEcho) => self.missing.pitch_echo.reset(&mut self.mem),
+            Some(Kind::Robot) => self.missing.robot.reset(),
             Some(Kind::Solo) => {}
             None => {}
         }
@@ -1446,6 +1511,11 @@ impl Instance {
             Some(k @ (Kind::EchoUp | Kind::EchoDown)) => {
                 self.build.echo.prepare(k == Kind::EchoUp, p, ctx)
             }
+            Some(Kind::Pan) => self.missing.pan.prepare(p, ctx),
+            Some(Kind::Helix) => self.missing.helix.prepare(p, ctx),
+            Some(Kind::SlipRoll) => self.missing.slip_roll.prepare(p, ctx),
+            Some(Kind::PitchEcho) => self.missing.pitch_echo.prepare(p, ctx),
+            Some(Kind::Robot) => self.missing.robot.prepare(p),
             Some(Kind::Solo) => {}
             None => {}
         }
@@ -1482,6 +1552,11 @@ impl Instance {
             Some(Kind::ReverbUp | Kind::ReverbDown) => self.build.reverb.process(&mut self.mem, x),
             Some(Kind::SpiralUp | Kind::SpiralDown) => self.build.spiral.process(&mut self.mem, x),
             Some(Kind::EchoUp | Kind::EchoDown) => self.build.echo.process(&mut self.mem, x),
+            Some(Kind::Pan) => self.missing.pan.process(x),
+            Some(Kind::Helix) => self.missing.helix.process(&mut self.mem, x),
+            Some(Kind::SlipRoll) => self.missing.slip_roll.process(&mut self.mem, x),
+            Some(Kind::PitchEcho) => self.missing.pitch_echo.process(&mut self.mem, x),
+            Some(Kind::Robot) => self.missing.robot.process(x),
             // Solo keeps its bands and drops the rest (see `process_bands`).
             Some(Kind::Solo) => x,
             None => x,
@@ -4001,7 +4076,9 @@ impl Spiral {
 /// `[QuickEffectRack1_[ChannelN]],loaded_chain_preset` values 1 and up (0 is
 /// none: the knob does nothing). Each deck picks its own from the menu
 /// beside its filter knob; the DDJ-FLX4's SHIFT + SMART CFX steps both decks.
-pub const COLOR_FX: [&str; 6] = ["Filter", "Space", "Dub Echo", "Noise", "Crush", "Pitch"];
+pub const COLOR_FX: [&str; 7] = [
+    "Filter", "Space", "Dub Echo", "Noise", "Crush", "Pitch", "Jet",
+];
 
 /// The `loaded_chain_preset` value of the Pitch Color FX.
 const COLOR_PITCH: usize = 6;
@@ -4098,7 +4175,8 @@ impl SoloEffect {
 /// tempo-synced echo, more the further the knob turns; Noise adds filtered
 /// white noise; Crush lowers the bit depth and sample rate; Pitch shifts
 /// the sound down to the left and up to the right, up to an octave, keeping
-/// its tempo.
+/// its tempo; Jet is a flanger with strong feedback that the knob sweeps by
+/// hand, falling to the left and rising to the right.
 pub(crate) struct ColorFx {
     preset: usize,
     sweep: crate::dsp::SweepFilter,
@@ -4137,6 +4215,7 @@ impl ColorFx {
             3 => Some(Kind::Echo),
             4 => Some(Kind::Noise),
             5 => Some(Kind::Bitcrusher),
+            7 => Some(Kind::Flanger),
             _ => None,
         };
         self.inst.reset();
@@ -4164,8 +4243,8 @@ impl ColorFx {
         };
         self.sweep.set(filter_knob);
         if a > 0.005 {
-            // Pitch has nothing to ring on: long enough to fade out.
-            let seconds = if preset == COLOR_PITCH {
+            // Pitch and Jet have nothing to ring on: long enough to fade out.
+            let seconds = if preset == COLOR_PITCH || preset == 7 {
                 0.25
             } else {
                 COLOR_TAIL_SECONDS
@@ -4191,6 +4270,17 @@ impl ColorFx {
             4 => [a, (0.5 + side as f32).clamp(0.0, 1.0), 0.3, 0.0],
             // Bit depth, downsampling.
             5 => [1.0 - 0.75 * a, 1.0 - 0.92 * a, 0.0, 0.0],
+            // Jet: the slowest sweep, a full mix; the knob moves the delay
+            // itself (longer to the left, so the jet falls; shorter to the
+            // right, so it rises) and the feedback grows with it.
+            7 => {
+                let manual = if side < 0.0 {
+                    0.1 + 0.85 * a
+                } else {
+                    0.95 - 0.85 * a
+                };
+                [0.0, 1.0, manual, 0.45 + 0.5 * a]
+            }
             _ => [0.0; MAX_PARAMETERS],
         };
         if self.inst.kind.is_some() {
@@ -4215,7 +4305,7 @@ impl ColorFx {
         // Crush fades in over the first stretch of the knob, so a knob a hair
         // off the middle doesn't quantize; the others scale themselves.
         let goal = match kind {
-            Kind::Bitcrusher => (self.amount / 0.05).min(1.0),
+            Kind::Bitcrusher | Kind::Flanger => (self.amount / 0.05).min(1.0),
             _ => 1.0,
         };
         self.wet += (goal - self.wet) * 0.002;
@@ -4708,6 +4798,7 @@ impl ReleaseStage {
 
 mod build_fx;
 mod extra;
+mod missing_fx;
 mod more_fx;
 pub(crate) mod remix;
 mod remix_fx;
@@ -5055,6 +5146,7 @@ mod tests {
         assert_eq!(color_fx_name(1.0), "Filter");
         assert_eq!(color_fx_name(3.0), "Dub Echo");
         assert_eq!(color_fx_name(6.0), "Pitch");
+        assert_eq!(color_fx_name(7.0), "Jet");
         assert_eq!(color_fx_name(0.0), "");
     }
 
@@ -5247,6 +5339,7 @@ mod tests {
             Kind::SpiralDown,
             Kind::EchoUp,
             Kind::EchoDown,
+            Kind::PitchEcho,
         ] {
             let reg = ControlRegistry::new();
             let mut rack = EffectRack::new(&reg, SR as f64);

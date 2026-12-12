@@ -7,8 +7,8 @@
 
 ## 2. Missing effects
 
-- [ ] 2.1 Helix, Pan, Slip Roll, Pitch Echo and Robot in every slot and the Beat FX
-- [ ] 2.2 Jet Color FX (add-more-fx 1.3's Jet)
+- [x] 2.1 Helix, Pan, Slip Roll, Pitch Echo and Robot in every slot and the Beat FX (`effects/missing_fx.rs`); effect list kinds; FX docs; tests
+- [x] 2.2 Jet Color FX (add-more-fx 1.3's Jet): a flanger the knob sweeps by hand, falling left and rising right
 
 ## 3. Echo switches
 

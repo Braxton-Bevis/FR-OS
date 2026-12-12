@@ -667,13 +667,13 @@ const OTHER: usize = KINDS.len() - 1;
 fn builtin_kind(name: &str) -> usize {
     match name {
         "Echo" | "Echo Out" | "Spiral" | "Filter Echo" | "Tape Echo" | "Reverse Echo"
-        | "Multi Tap" | "Echo Up" | "Echo Down" | "Spiral Up" | "Spiral Down" => 0,
+        | "Multi Tap" | "Echo Up" | "Echo Down" | "Spiral Up" | "Spiral Down" | "Pitch Echo" => 0,
         "Reverb" | "Hall" | "Rev Roll" | "Resonator" | "Reverb Up" | "Reverb Down" => 1,
         "Filter" | "Ladder" | "Solo" | "Shepard" => 2,
-        "Flanger" | "Phaser" | "Chorus" => 3,
+        "Flanger" | "Phaser" | "Chorus" | "Pan" | "Robot" => 3,
         "Bitcrusher" | "Drive" | "Noise" => 4,
         "Ducker" => 5,
-        "Gate" | "Roll" | "Brake" | "Rhythm" | "Stretch" => 6,
+        "Gate" | "Roll" | "Brake" | "Rhythm" | "Stretch" | "Helix" | "Slip Roll" => 6,
         _ => OTHER,
     }
 }
@@ -1465,7 +1465,7 @@ mod menu_tests {
         assert_eq!(rows[second].label, "Filter & EQ");
         assert!(rows[second..].iter().all(|r| r.column == 1));
         // A to Z within a kind.
-        let first: Vec<&str> = rows[1..12].iter().map(|r| r.label.as_str()).collect();
+        let first: Vec<&str> = rows[1..13].iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             first,
             [
@@ -1475,6 +1475,7 @@ mod menu_tests {
                 "Echo Up",
                 "Filter Echo",
                 "Multi Tap",
+                "Pitch Echo",
                 "Reverse Echo",
                 "Spiral",
                 "Spiral Down",

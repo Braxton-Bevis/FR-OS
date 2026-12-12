@@ -102,7 +102,7 @@ fn a_color_fx_for_each_deck() {
     run(&mut engine, 0.01);
     assert_eq!(presets(), vec![1.0, 1.0, 3.0, 1.0]);
     // Stepping on deck 3 wraps round past the last.
-    for want in [4.0, 5.0, 6.0, 1.0] {
+    for want in [4.0, 5.0, 6.0, 7.0, 1.0] {
         c(2, "next_chain_preset").set(1.0);
         c(2, "next_chain_preset").set(0.0);
         run(&mut engine, 0.01);
@@ -111,7 +111,7 @@ fn a_color_fx_for_each_deck() {
     c(1, "prev_chain_preset").set(1.0);
     c(1, "prev_chain_preset").set(0.0);
     run(&mut engine, 0.01);
-    assert_eq!(presets(), vec![1.0, 6.0, 1.0, 1.0]);
+    assert_eq!(presets(), vec![1.0, 7.0, 1.0, 1.0]);
 }
 
 #[test]
