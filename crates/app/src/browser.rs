@@ -186,9 +186,8 @@ enum Contents {
     /// An album downloaded into the Inbox, by its folder (see
     /// `inbox_albums`).
     InboxAlbum(PathBuf),
-    /// The tracks at a stage (see [`opendj_library::stages`]), or only those
-    /// in one subfolder of its folder (a triage crate).
-    Stage(Stage, Option<PathBuf>),
+    /// The tracks at a stage (see [`opendj_library::stages`]).
+    Stage(Stage),
     /// Library Health's page, or the tracks one of its checks finds (see
     /// [`opendj_library::health`]).
     Health(Option<Check>),
@@ -567,8 +566,6 @@ const KIND_AREA: i32 = 21;
 /// One of the DJ's crates, and the Crates and Playlists headings.
 const KIND_CRATE: i32 = 17;
 const KIND_SECTION: i32 = 18;
-/// The Play Ready stage, green in the sidebar.
-const KIND_READY: i32 = 19;
 /// An album's folder, and a folder of mixed sets.
 const KIND_ALBUM: i32 = 15;
 const KIND_MIX: i32 = 16;
@@ -642,6 +639,9 @@ pub struct Browser {
     /// finished track's grid: that track's id, the library index of the
     /// track to load next, and when it was asked for.
     prep_pending: Option<(usize, Option<usize>, std::time::Instant)>,
+    /// While the Prep layout shows: what the Stage chip was set to before
+    /// it showed In Prep, to give back when Prep closes.
+    prep_stash: Option<(Vec<String>, bool)>,
     /// The decks the layout shows: 4 in 4-Deck, else 2. "Load on a free
     /// deck" picks among these.
     decks_shown: usize,

@@ -1269,6 +1269,20 @@ pub fn filter_pinned() -> Vec<String> {
             });
             pinned
         }
+        // The Stage chip took the stages' place in the tree: a bar saved
+        // before gets it once, when the stages are set up.
+        Some(mut pinned)
+            if !v["filter_stage_added"].as_bool().unwrap_or(false) && stage_folders().is_set() =>
+        {
+            if !pinned.iter().any(|p| p == "stage") {
+                pinned.push("stage".into());
+            }
+            save(|v| {
+                v["filter_pinned"] = json!(pinned);
+                v["filter_stage_added"] = json!(true);
+            });
+            pinned
+        }
         Some(pinned) => pinned,
         None => crate::browser::DEFAULT_PINNED
             .iter()
@@ -1277,10 +1291,28 @@ pub fn filter_pinned() -> Vec<String> {
     }
 }
 
+/// What the Stage chip is set to, kept between runs (a gig set to Play
+/// Ready stays so): the stages' searches, and whether they're left out.
+pub fn filter_stage() -> (Vec<String>, bool) {
+    let v = load();
+    (
+        strings(&v["filter_stage"]).unwrap_or_default(),
+        v["filter_stage_not"].as_bool().unwrap_or(false),
+    )
+}
+
+pub fn set_filter_stage(terms: &[String], not: bool) {
+    save(|v| {
+        v["filter_stage"] = json!(terms);
+        v["filter_stage_not"] = json!(not);
+    });
+}
+
 pub fn set_filter_pinned(pinned: &[String]) {
     save(|v| {
         v["filter_pinned"] = json!(pinned);
         v["filter_crates_added"] = json!(true);
+        v["filter_stage_added"] = json!(true);
     });
 }
 

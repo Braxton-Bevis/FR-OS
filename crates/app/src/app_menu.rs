@@ -879,7 +879,7 @@ pub fn set_item(action: Action, title: Option<&str>, enabled: bool) {
     crate::mac_menu::set_item(action, &title, enabled);
 }
 
-/// Names Edit › Undo for what it would take back ("Undo Send to In Prep
+/// Names Edit › Undo for what it would take back ("Undo To Prep
 /// (3 tracks)"), or greys it out when `text` is empty.
 pub fn set_undo_text(text: &str) {
     if text.is_empty() {

@@ -149,9 +149,9 @@ impl Browser {
             Contents::InboxAlbum(dir) => self.inbox_album_tracks(dir),
             Contents::Albums(dirs) => dirs.iter().flat_map(|d| self.album_tracks(d)).collect(),
             Contents::List(ids) => ids.clone(),
-            Contents::Stage(stage, dir) => all()
+            Contents::Stage(stage) => all()
                 .into_iter()
-                .filter(|&t| self.at_stage(&self.library[t], *stage, dir.as_deref()))
+                .filter(|&t| self.at_stage(&self.library[t], *stage))
                 .collect(),
             Contents::Query(q) => self.smart_tracks(i, q),
             Contents::Health(Some(Check::Duplicate)) => self.dupe_rows(None),

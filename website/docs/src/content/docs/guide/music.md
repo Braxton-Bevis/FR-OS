@@ -219,24 +219,22 @@ play. Set them up in **Settings › Library › Stages**:
 
 - **Inbox**: the folder where new music arrives, such as Downloads, a
   Soulseek folder, or where purchases land.
-- **In Prep**: where tracks you are preparing are kept. Its
-  subfolders are **prep crates** (for example `Yoga STG` or
-  `Journey STG`), for sorting tracks by where they'll go.
+- **In Prep**: where tracks you are preparing are kept.
 - **Play Ready**: where prepared tracks are kept. Its subfolders
   (such as `Albums`) stay as they are.
 
-Once the In Prep and Play Ready folders are set, **Inbox**, **In Prep**
-and **Play Ready** show under **All Tracks** at the top of the tree, after
-**Wanted**, each with its track count and subfolders. Every track gets the
-stage of the folder it is in.
+Every track gets the stage of the folder it is in. What's still to do is
+under **Intake** in [Library Health](library-health.md): **Wanted**,
+**Inbox** and **In Prep**, each with its track count. To see one stage in
+any list, use the **Stage** chip on the filter bar: set it to **Play
+Ready** for a gig and it stays so, even after a restart.
 
-Right-click tracks to move them along, or drag them onto a stage. The
-track menu shows **Inbox › In Prep › Play Ready** with the track's stage
-lit; click another stage to move it there, or use the lines below it, whose
-arrows say whether a track goes back or forward:
+Right-click tracks and point at **Prepare** to move them along: **To
+Inbox**, **To Prep** or **To Play Ready**. The Intake pages have the same
+as buttons for every track listed, and you can drag tracks onto a stage
+there.
 
-1. **Send to In Prep** (or **Send to In Prep › a crate**) for inbox
-   tracks worth keeping. Tracks you don't want go to
+1. **To Prep** for inbox tracks worth keeping. Tracks you don't want go to
    [Quarantine](library-health.md#quarantine).
 2. In In Prep, prepare each track: tags, cover, rating, tempo and key. Show
    the **Prep** column (right-click a column heading) for a dot each for
@@ -247,10 +245,9 @@ arrows say whether a track goes back or forward:
    sections, or detected), **Cues** (how many hot cues), **Tags** (✓ with a
    genre and at least one of your tags) and **Cover**. Pick other columns
    from the header's menu as in any list; In Prep keeps its own set.
-3. **Send to Play Ready** when it's ready. A track from a prep crate also
-   joins the list named after the crate (`Yoga STG` goes to **Yoga**).
+3. **To Play Ready** when it's ready.
 
-**Back to In Prep** and **Back to Inbox** move a track back a stage, and
+**To Prep** and **To Inbox** also move a track back a stage, and
 **⌘Z** (Ctrl+Z on Windows and Linux), or **Edit › Undo** on a Mac, takes
 back the last change.
 
@@ -541,7 +538,8 @@ New ones join at each import; tracks you take off stay off. History is
 never added: what you played isn't always what you want to keep.
 
 The Wanted list holds only what you put there: tracks you clicked Buy on
-and tracks you added with **Add to Wanted**. While the stores are off, it's under All Tracks. The search
+and tracks you added with **Add to Wanted**. It's under **Intake** in
+Library Health, and in the stores' tree while the stores are on. The search
 box narrows it. A track leaves the list once your library has it; to
 take tracks off by hand, pick them (⌘A picks all) and right-click for
 **Remove from Wanted**.
@@ -720,9 +718,10 @@ it added and leaves the track as it was.
 
 The library's tree has these parts:
 
-- **All Tracks**, with how many tracks you have. Select it for all of
-  them; open it for **Wanted** (tracks you went to buy or added with **Add to
-  Wanted**) and the stages.
+- **All Tracks**, with how many tracks you have. The **Stage** chip on the
+  filter bar narrows it (or any list) to Inbox, In Prep, Play Ready or
+  tracks with no stage; **Wanted** and the stages' to-do lists are under
+  Intake in [Library Health](library-health.md).
 - **Crates**: lists for sorting your music, such as Yoga, Journeys, Dance
   or a style. A crate has no order of its own (it sorts like
   All Tracks) and holds each track once. The **+** beside the heading adds
@@ -763,8 +762,7 @@ library.
   Turning the import off and on again brings its lists back.
 
 Everything starts closed, and the tree remembers which folders you left
-open. Drag tracks onto a crate or playlist to add them, or onto a stage to
-move them there. Or right-click tracks and point at **Add to playlist**: a
+open. Drag tracks onto a crate or playlist to add them. Or right-click tracks and point at **Add to playlist**: a
 panel opens beside the menu with the lists you added to most recently at
 the top. Type to find one, or pick **New crate** to make one with the
 tracks in it. **Show in playlist** lists the crates and playlists a track

@@ -31,6 +31,7 @@ impl Browser {
             match_candidates: Vec::new(),
             loaded: [None; NUM_DECKS],
             prep_pending: None,
+            prep_stash: None,
             decks_shown: 2,
             side: Default::default(),
             list_picks: Vec::new(),
@@ -901,9 +902,9 @@ impl Browser {
                 if dragged(&data).is_some() {
                     if b.track_target_at(i.max(0) as usize).is_some() {
                         made.set(b.drop_tracks_at(i.max(0) as usize, &data, moving));
-                    } else if let Some((stage, dir)) = b.stage_at(i as usize) {
+                    } else if let Some(stage) = b.stage_at(i as usize) {
                         let ids = b.dropped_tracks(&data);
-                        b.change_stage(&ids, stage, dir.as_deref());
+                        b.change_stage(&ids, stage);
                     }
                 }
             });

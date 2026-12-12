@@ -156,7 +156,7 @@ impl Prefs {
             ..folder_list(
                 settings::STAGE_TRIAGE,
                 "In Prep",
-                "Its subfolders are prep crates.",
+                "Where tracks you are preparing are kept.",
                 &folders.triage.into_iter().collect::<Vec<_>>(),
                 true,
                 false,
