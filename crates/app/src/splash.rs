@@ -13,7 +13,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use slint::winit_030::winit::dpi::PhysicalPosition;
 use slint::winit_030::WinitWindowAccessor;
@@ -28,6 +28,17 @@ pub const KEY: &str = "splash_screen";
 /// The longest one step waits for the splash to draw, so a window that
 /// never draws (hidden, or on a screen that's off) can't hold startup up.
 const PAINT_WAIT: Duration = Duration::from_millis(150);
+
+/// The shortest time the splash stays up, so a quick start still shows it
+/// long enough to read rather than as a flash.
+const MIN_SHOWN: Duration = Duration::from_millis(2000);
+
+/// How long the splash waits to close after the main window's event loop
+/// starts: `delay` for the main window to draw, longer if the splash has
+/// been up less than [`MIN_SHOWN`] by then.
+fn close_delay(shown_for: Duration, delay: Duration) -> Duration {
+    delay.max(MIN_SHOWN.saturating_sub(shown_for))
+}
 
 /// Whether the splash screen shows at start.
 pub fn enabled() -> bool {
@@ -117,6 +128,8 @@ pub struct Splash {
     /// stray quit is left for the main window's event loop.
     waiting: Rc<Cell<bool>>,
     timeout: Timer,
+    /// When it opened, for [`MIN_SHOWN`].
+    opened: Instant,
 }
 
 impl Splash {
@@ -150,6 +163,7 @@ impl Splash {
             window,
             waiting,
             timeout: Timer::default(),
+            opened: Instant::now(),
         })
     }
 
@@ -177,10 +191,13 @@ impl Splash {
     }
 
     /// Closes the splash `delay` after the main window's event loop starts,
-    /// so the main window has drawn by then. Keep the timer returned until
-    /// it has fired.
+    /// so the main window has drawn by then, and not before it has been up
+    /// for [`MIN_SHOWN`]. Keep the timer returned until it has fired.
     pub fn close_after(self, delay: Duration) -> Timer {
         self.window.set_progress(1.0);
+        self.window.set_status("Ready".into());
+        self.window.set_detail("".into());
+        let delay = close_delay(self.opened.elapsed(), delay);
         let timer = Timer::default();
         let mut splash = Some(self);
         timer.start(TimerMode::SingleShot, delay, move || {
@@ -228,7 +245,22 @@ fn center(window: &SplashWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::{tracks, version_and_badge};
+    use super::{close_delay, tracks, version_and_badge, MIN_SHOWN};
+    use std::time::Duration;
+
+    #[test]
+    fn a_quick_start_keeps_the_splash_up_for_the_minimum() {
+        let draw = Duration::from_millis(400);
+        assert_eq!(
+            close_delay(Duration::from_millis(300), draw),
+            MIN_SHOWN - Duration::from_millis(300)
+        );
+        assert_eq!(close_delay(Duration::from_secs(5), draw), draw);
+        assert_eq!(
+            close_delay(MIN_SHOWN - Duration::from_millis(100), draw),
+            draw
+        );
+    }
 
     #[test]
     fn track_counts_read_like_numbers() {

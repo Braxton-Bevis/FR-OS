@@ -5,7 +5,7 @@
 // along the bottom edge that fills as the steps go by.
 //
 // About openDJ opens the same card (`about`): credits instead of a step,
-// no progress line, and a click, Esc or its ✕ closes it.
+// no progress line, and a click, Esc or its close cross closes it.
 //
 // It is its own window, opened before the main one exists, so it shares
 // no globals with it: splash.rs sets its properties.
@@ -122,15 +122,21 @@ export component SplashWindow inherits Window {
         }
     }
 
-    // About: a click anywhere closes it; ✕ shows under the pointer.
+    // About: a click anywhere closes it; a close cross shows under the pointer.
     if root.about: close-area := TouchArea {
         clicked => { root.dismiss(); }
-        if close-area.has-hover: Text {
-            x: parent.width - 32px;
-            y: 14px;
-            text: "✕";
-            color: #ffffffb0;
-            font-size: 15px;
+        // Drawn, not a ✕ character: this window has no font with that
+        // glyph on macOS, where it showed as an empty box.
+        if close-area.has-hover: Path {
+            x: parent.width - 30px;
+            y: 18px;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: "M 1 1 L 11 11 M 11 1 L 1 11";
+            stroke: #ffffffb0;
+            stroke-width: 1.5px;
         }
     }
 
