@@ -177,7 +177,12 @@ pub fn install() {
             }
             item.setTag(Action::Quit.id() as isize);
         }
-        if item.action() == Some(sel!(orderFrontStandardAboutPanel:)) {
+        // Slint's menu library gives its About its own action
+        // (`fireMenuItemAction:`, shared with other items), so it is found
+        // by its title, "About openDJ".
+        let about = item.action() == Some(sel!(orderFrontStandardAboutPanel:))
+            || item.title().to_string().starts_with("About ");
+        if about {
             // SAFETY: as above.
             unsafe {
                 item.setAction(Some(sel!(runMenuAction:)));

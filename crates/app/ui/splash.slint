@@ -27,6 +27,8 @@ export component SplashWindow inherits Window {
     title: "openDJ";
     icon: @image-url("icons/opendj.svg");
     no-frame: true;
+    // Above the main window, which opens over it before the splash goes.
+    always-on-top: true;
     width: 640px;
     height: 330px;
     background: #05070f;
