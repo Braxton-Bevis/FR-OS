@@ -35,7 +35,7 @@ def head(title, desc, path):
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <meta property="og:title" content="{E(t)}">
   <meta property="og:description" content="{E(desc)}">
-  <meta property="og:image" content="https://opendj.app/assets/og.png">
+  <meta property="og:image" content="https://opendj.app/assets/og.png?v=2">
   <meta property="og:url" content="https://opendj.app{path}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/style.css?v=202612051">
