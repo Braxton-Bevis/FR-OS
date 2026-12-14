@@ -8,7 +8,7 @@ description: An open format for DJ controller mappings, version 2.
 This spec describes how a DJ controller's mapping is written down: what the
 controller has, what each of its controls does, and the DJ's own changes. It
 is the format openDJ uses, written so that other DJ apps, mapping tools and
-AI assistants can read and write the same files.
+AI assistants can read and write the same files. To have one write a mapping for you, give it the [one-file brief](https://opendj.app/make/mapping-standard/llms.md).
 
 Version 1, openDJ's own format until now, is described in
 [Controller mapping format](../dev/mapping-format.md). Every version 1
@@ -127,14 +127,13 @@ Each control:
   },
   "rows": [
     { "control": "deck1.play", "bind": "[Channel1],play" },
-    { "control": "deck1.play", "if": "shift", "script": "deck 1 start" },
-    { "control": "deck1.pad1", "if": "padmode == hotcues", "script": "deck 1 hotcue 1" },
-    { "control": "deck1.pad1", "if": "padmode == rolls", "script": "deck 1 roll 0.25" },
-    { "control": "deck1.pad1", "if": "padmode == rolls", "when": "release", "script": "deck 1 roll_off" }
+    { "control": "deck1.play", "if": "shift", "script": "deck 1 goto_start" },
+    { "control": "deck1.pad1", "if": "padmode == hotcues", "script": "deck 1 hot_cue 1" },
+    { "control": "deck1.pad1", "if": "padmode == rolls", "bind": "[Channel1],beatlooproll_0.25_activate" }
   ],
   "lights": [
     { "control": "deck1.play", "bind": "[Channel1],play_indicator" },
-    { "control": "deck1.pad1", "if": "padmode == hotcues", "script": "deck 1 hotcue 1 ? color cue : off" }
+    { "control": "deck1.pad1", "if": "padmode == hotcues", "script": "deck 1 hot_cue 1 ? color 'cue' : off" }
   ]
 }
 ```
