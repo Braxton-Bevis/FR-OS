@@ -799,8 +799,8 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     }
     // The graphics, first: with no GPU this may set an environment
     // variable, which is only safe before other threads start.
-    graphics.select(|configuration| {
-        let backend = slint::BackendSelector::new().require_wgpu_30(configuration);
+    graphics.select(|| {
+        let backend = slint::BackendSelector::new();
         // On macOS the app draws under a hidden title bar: only
         // the traffic lights stay, over the top bar.
         #[cfg(target_os = "macos")]
@@ -838,7 +838,7 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     }
     // The splash screen, from here until the main window is up (once the
     // fonts are in, so it draws in the interface's font).
-    let splash = splash::Splash::open();
+    let splash = splash::Splash::open(graphics.on_wayland());
 
     let registry = ControlRegistry::new();
     // Not found yet (or the thread didn't start), the device lists are

@@ -134,8 +134,17 @@ pub struct Splash {
 
 impl Splash {
     /// Opens the splash screen, unless it is turned off or can't open.
-    pub fn open() -> Option<Self> {
+    ///
+    /// Not on Wayland (`wayland`): there its first frames can wait forever
+    /// for the compositor (wgpu's present blocks in `wl_display_dispatch`
+    /// while startup holds the event loop), so openDJ never got past it
+    /// (#1688).
+    pub fn open(wayland: bool) -> Option<Self> {
         if !enabled() {
+            return None;
+        }
+        if wayland {
+            eprintln!("splash screen: off on Wayland");
             return None;
         }
         let window = new_window()
