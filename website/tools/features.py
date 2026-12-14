@@ -39,7 +39,7 @@ def head(title, desc, path):
   <meta property="og:url" content="https://opendj.app{path}">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/style.css?v=202612051">
-  <link rel="stylesheet" href="/site.css?v=202612052">
+  <link rel="stylesheet" href="/site.css?v=202612141">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
