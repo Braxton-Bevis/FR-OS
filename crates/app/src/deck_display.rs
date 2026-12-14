@@ -167,6 +167,32 @@ impl Decks {
         }))
     }
 
+    /// What moves on the deck as it plays: its times, progress and track
+    /// end warning. Apart from [`Self::info`], which changes only when
+    /// something about the deck does, so the decks don't lay out again
+    /// every frame.
+    pub(crate) fn clock(&self, deck: usize, track: Option<&Track>) -> DeckClock {
+        let h = &self.0[deck];
+        let Some(t) = track else {
+            return DeckClock::default();
+        };
+        let pos = h.playposition.get() * t.duration;
+        let end_flash = track_end::flash(
+            t.duration - pos,
+            h.play.get_bool(),
+            h.loop_enabled.get_bool(),
+            track_end::seconds(),
+        );
+        DeckClock {
+            elapsed: fmt_clock(pos).into(),
+            remaining: fmt_clock(t.duration - pos).into(),
+            remaining_seconds: fmt_seconds(t.duration - pos, true).into(),
+            progress: (pos / t.duration) as f32,
+            end_flash_time: end_flash && track_end::style().time(),
+            end_flash_ring: end_flash && track_end::style().ring(),
+        }
+    }
+
     pub(crate) fn info(&self, deck: usize, track: Option<&Track>, camelot: bool) -> DeckInfo {
         let h = &self.0[deck];
         let effects = kept(
@@ -187,12 +213,6 @@ impl Decks {
             };
         };
         let pos = h.playposition.get() * t.duration;
-        let end_flash = track_end::flash(
-            t.duration - pos,
-            h.play.get_bool(),
-            h.loop_enabled.get_bool(),
-            track_end::seconds(),
-        );
         let size = h.beatloop_size.get();
         // A loop made with IN and OUT shows its own length while it plays;
         // the box goes back to the beat loop size when it ends.
@@ -309,18 +329,12 @@ impl Decks {
                 n => format!("{n:+}"),
             }
             .into(),
-            elapsed: fmt_clock(pos).into(),
-            remaining: fmt_clock(t.duration - pos).into(),
-            remaining_seconds: fmt_seconds(t.duration - pos, true).into(),
             total: fmt_seconds(t.duration, false).into(),
             duration: t.duration as f32,
             loop_size: loop_label(match manual_beats {
                 Some(beats) => beats,
                 None => size,
             }),
-            progress: (pos / t.duration) as f32,
-            end_flash_time: end_flash && track_end::style().time(),
-            end_flash_ring: end_flash && track_end::style().ring(),
             // Filled in by the caller, from Automix.
             automix_from: 0.0,
             automix_to: 0.0,
@@ -1284,4 +1298,55 @@ pub(crate) fn loop_label(beats: f64) -> SharedString {
         format!("1/{}", (1.0 / beats).round())
     }
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A playing deck's position moves every frame; the deck's info (title,
+    /// key, buttons) must not, or the whole window lays out again each frame.
+    /// Only its clock changes.
+    #[test]
+    fn a_moving_deck_changes_its_clock_not_its_info() {
+        let reg = ControlRegistry::new();
+        let (_engine, _input) = opendj_engine::engine::Engine::new(&reg, 48_000.0);
+        let decks = Decks::new(&reg);
+        let track = Track {
+            id: 0,
+            artist: "Artist".into(),
+            title: "Title".into(),
+            album: String::new(),
+            genre: String::new(),
+            rating: 0,
+            bpm: 120.0,
+            key: String::new(),
+            duration: 240.0,
+            first_beat: 0.0,
+            grid: Default::default(),
+            source: Source::Synth { seed: 0 },
+            waveform: Arc::default(),
+            audio: None,
+            cover: None,
+            info: Default::default(),
+        };
+        let position = reg.get("[Channel1]", "playposition").unwrap();
+        position.set(0.25);
+        let (info, clock) = (
+            decks.info(0, Some(&track), false),
+            decks.clock(0, Some(&track)),
+        );
+        position.set(0.2504);
+        let (later, later_clock) = (
+            decks.info(0, Some(&track), false),
+            decks.clock(0, Some(&track)),
+        );
+        assert!(
+            same_deck_info(&info, &later),
+            "deck info changed with the position"
+        );
+        assert_ne!(clock, later_clock);
+        assert_eq!(later_clock.elapsed, "01:00.1");
+        assert_eq!(later_clock.remaining_seconds, "3:00");
+    }
 }

@@ -7,7 +7,7 @@ import { MapMark } from "mapmark.slint";
 import { StepArrow } from "pills.slint";
 import { InstrumentsUi, LiveIcon } from "instruments.slint";
 import { FormatChip, MidiFromButton, PresetBar } from "deck_presets.slint";
-import { BeatCount, BeatCounter, DeckActions, DeckInfo, EffectList, GrooveUi, PhraseBars, PhraseTip, PhraseView } from "deck_state.slint";
+import { BeatCount, BeatCounter, DeckActions, DeckClock, DeckClocks, DeckInfo, EffectList, GrooveUi, PhraseBars, PhraseTip, PhraseView } from "deck_state.slint";
 import { GrooveMenuBackground, GrooveMenuItem } from "deck_widgets.slint";
 import { Icons } from "icons.slint";
 
@@ -528,10 +528,11 @@ component TimeKey inherits HorizontalLayout {
     // The 2-Deck phrase counter between the time and the key.
     in property <bool> counter: false;
     in property <BeatCount> count;
+    property <DeckClock> clock: DeckClocks.of(group);
     spacing: 12px;
     if show-time: VerticalLayout {
         alignment: center;
-        Text { text: info.loaded ? "-" + info.remaining-seconds : "-0:00"; color: info.end-flash-time ? Theme.danger : Theme.text; font-size: 23px; font-weight: 500; horizontal-alignment: right; }
+        Text { text: info.loaded ? "-" + clock.remaining-seconds : "-0:00"; color: clock.end-flash-time ? Theme.danger : Theme.text; font-size: 23px; font-weight: 500; horizontal-alignment: right; }
     }
     if show-time: EdgeVLine { top: 6px; bottom: 6px; line-color: Theme.n-2c2c2f; }
     if counter: PhraseCounter { count: count; tint: tint; }
@@ -971,8 +972,8 @@ export component Header inherits Rectangle {
                 }
             }
             if compact: Text {
-                text: info.loaded ? "-" + info.remaining-seconds : "-0:00";
-                color: info.end-flash-time ? Theme.danger : Theme.text;
+                text: info.loaded ? "-" + DeckClocks.decks[deck].remaining-seconds : "-0:00";
+                color: DeckClocks.decks[deck].end-flash-time ? Theme.danger : Theme.text;
                 font-size: 20px;
                 font-weight: 500;
                 vertical-alignment: center;

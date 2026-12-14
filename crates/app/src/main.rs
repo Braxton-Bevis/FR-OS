@@ -2249,6 +2249,9 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
     let shown_positions: Cell<[f64; NUM_DECKS]> = Cell::new([f64::NAN; NUM_DECKS]);
     let deck_rows = Rc::new(VecModel::from(vec![DeckInfo::default(); NUM_DECKS]));
     app.set_decks(ModelRc::from(deck_rows.clone()));
+    let clock_rows = Rc::new(VecModel::from(vec![DeckClock::default(); NUM_DECKS]));
+    app.global::<DeckClocks>()
+        .set_decks(ModelRc::from(clock_rows.clone()));
     let positions = engine.visual_positions();
     // Recordings finished so far, to add the next one's files to Mixed Sets.
     let recordings_seen = Cell::new(recorder.finished().0);
@@ -2612,6 +2615,10 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
                 // at once, from the library, while its file opens.
                 let asked = opendj_engine::loader::asked(d);
                 let track = asked.as_deref().or(track.as_deref());
+                let clock = decks.clock(d, track);
+                if clock_rows.row_data(d).as_ref() != Some(&clock) {
+                    clock_rows.set_row_data(d, clock);
+                }
                 let mut info = decks.info(d, track, camelot);
                 if let Some(image) = covers.borrow_mut()[d].get(track) {
                     info.cover = image;

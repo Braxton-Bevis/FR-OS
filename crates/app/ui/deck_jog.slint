@@ -5,7 +5,7 @@ import { ControlButton, Controls, Switch, TipWatch } from "controls.slint";
 import { TourMark } from "tourmark.slint";
 import { MapMark } from "mapmark.slint";
 import { DeckAuto } from "deck_auto.slint";
-import { DeckInfo } from "deck_state.slint";
+import { DeckClock, DeckClocks, DeckInfo } from "deck_state.slint";
 import { BpmEditor } from "deck_tempo.slint";
 import { PlayButton } from "deck_widgets.slint";
 import { LayoutStyle } from "layout_bands.slint";
@@ -104,6 +104,7 @@ export component Jog inherits Rectangle {
     // Just the platter, progress ring and sticker, with no text (the
     // Player layout's small jogs).
     in property <bool> plain: false;
+    property <DeckClock> clock: DeckClocks.of(group);
     // Sized by the deck: it fills the space above the transport buttons.
     width: 104px;
     height: 104px;
@@ -307,13 +308,13 @@ export component Jog inherits Rectangle {
     // A thin track round a matte centre, as on the mixer's knobs: the
     // progress lilac, the sticker a short tick across the track.
     Arc { width: parent.width; height: parent.height; r: 45; from: 0deg; to: 359.9deg; stroke: Theme.n-3a3a3f; stroke-width: max(2px, 2px * scale); }
-    if (info.progress > 0.002 || info.end-flash-ring): Arc {
+    if (clock.progress > 0.002 || clock.end-flash-ring): Arc {
         width: parent.width;
         height: parent.height;
         r: 45;
         from: 0deg;
-        to: info.end-flash-ring ? 359.9deg : info.progress * 359.9deg;
-        stroke: info.end-flash-ring ? tint : Theme.accent;
+        to: clock.end-flash-ring ? 359.9deg : clock.progress * 359.9deg;
+        stroke: clock.end-flash-ring ? tint : Theme.accent;
         stroke-width: max(2.5px, 2.8px * scale);
         stroke-line-cap: round;
     }
@@ -423,7 +424,7 @@ export component Jog inherits Rectangle {
         width: self.preferred-width;
         Text {
             height: 12px * scale;
-            text: info.loaded ? info.elapsed : "00:00.0";
+            text: info.loaded ? clock.elapsed : "00:00.0";
             color: Theme.n-9e9ea3;
             font-size: 10px * scale;
             font-family: Theme.number-font;
@@ -433,7 +434,7 @@ export component Jog inherits Rectangle {
         }
         Text {
             height: 12px * scale;
-            text: "-" + (info.loaded ? info.remaining : "00:00.0");
+            text: "-" + (info.loaded ? clock.remaining : "00:00.0");
             color: Theme.text;
             font-size: 10px * scale;
             font-family: Theme.number-font;

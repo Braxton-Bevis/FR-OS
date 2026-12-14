@@ -486,10 +486,35 @@ impl Mapping {
     /// The MIDI port names a mapping lists (`<info><ports><port>`, an
     /// openDJ addition Mixxx ignores): it matches only those ports. Empty
     /// for most mappings, which match by their name.
+    ///
+    /// Kept per file (by its size and modified time): the controller thread
+    /// asks for every mapping's ports each second for each MIDI port, and a
+    /// version 2 mapping's ports take a search through the device files.
     pub fn read_ports(path: &Path) -> Vec<String> {
         if let Some(moved) = moved_to_v2(path) {
             return Self::read_ports(&moved);
         }
+        let stamp = std::fs::metadata(path)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        let cache = PORTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((s, ports)) = cache.get(path) {
+            if stamp.is_some() && *s == stamp {
+                return ports.clone();
+            }
+        }
+        drop(cache);
+        let ports = Self::read_ports_uncached(path);
+        PORTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_path_buf(), (stamp, ports.clone()));
+        ports
+    }
+
+    fn read_ports_uncached(path: &Path) -> Vec<String> {
+        #[cfg(test)]
+        PORT_READS.with(|n| n.set(n.get() + 1));
         if is_opendj_file(path) {
             // A version 2 mapping's ports are its device file's.
             let Ok(text) = std::fs::read_to_string(path) else {
@@ -811,6 +836,20 @@ fn parse_setting(o: roxmltree::Node) -> Option<(String, SettingValue)> {
     Some((var, value))
 }
 
+/// A file's size and modified time, as `read_ports` last saw it.
+type Stamp = Option<(u64, Option<std::time::SystemTime>)>;
+
+/// The ports of each mapping file read so far (see [`Mapping::read_ports`]).
+type PortsCache = std::sync::Mutex<HashMap<PathBuf, (Stamp, Vec<String>)>>;
+
+static PORTS: std::sync::LazyLock<PortsCache> = std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+thread_local! {
+    /// Mapping files this thread read for their ports, uncached.
+    static PORT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,5 +946,45 @@ mod tests {
                 assert!(s.path.exists(), "{}", s.path.display());
             }
         }
+    }
+
+    /// The controller thread matches every MIDI port against every mapping
+    /// each second: after the first time, no mapping file is read again
+    /// for its ports (it was ~6,000 device file parses a port, each second).
+    #[test]
+    fn ports_are_read_once_per_mapping_file() {
+        let dir = crate::default_mappings_dir().unwrap();
+        let mappings = crate::manager::list_mappings(&dir);
+        assert!(mappings.len() > 100);
+        let reads = || PORT_READS.with(|n| n.get());
+        crate::manager::match_mapping("XONE:K2", &mappings);
+        let first = reads();
+        assert!(first > 0);
+        let start = std::time::Instant::now();
+        for port in [
+            "XONE:K2",
+            "DDJ-FLX4",
+            "Komplete Kontrol M32",
+            "Nothing Here",
+        ] {
+            crate::manager::match_mapping(port, &mappings);
+        }
+        assert_eq!(reads(), first, "mapping files read again");
+        assert!(start.elapsed() < std::time::Duration::from_millis(500));
+    }
+
+    #[test]
+    fn a_changed_mapping_file_is_read_again() {
+        let dir = std::env::temp_dir().join(format!("opendj-ports-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Pad.midi.xml");
+        let with = |port: &str| {
+            format!("<MixxxControllerPreset><info><name>Pad</name><ports><port>{port}</port></ports></info></MixxxControllerPreset>")
+        };
+        std::fs::write(&path, with("Pad A")).unwrap();
+        assert_eq!(Mapping::read_ports(&path), ["Pad A"]);
+        std::fs::write(&path, with("Pad Bee")).unwrap();
+        assert_eq!(Mapping::read_ports(&path), ["Pad Bee"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
