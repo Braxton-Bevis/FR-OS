@@ -12,6 +12,7 @@
 pub mod added;
 pub mod browse;
 pub mod catalog;
+mod clock;
 mod controller;
 pub mod edit;
 pub mod export;
@@ -44,6 +45,7 @@ pub mod waves;
 
 use std::path::PathBuf;
 
+pub use clock::clock_ports;
 pub use controller::Controller;
 pub use host::{LAYER_GROUP, LAYER_KEYS};
 pub use manager::{

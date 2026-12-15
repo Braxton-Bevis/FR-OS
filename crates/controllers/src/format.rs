@@ -1258,6 +1258,7 @@ impl OpenDjMapping {
                 modifiers: Vec::new(),
                 most_terms: false,
                 on_connect: Vec::new(),
+                clock: false,
                 on_disconnect: Vec::new(),
                 screens: Vec::new(),
             },
@@ -1303,6 +1304,9 @@ impl OpenDjMapping {
                 })
                 .unwrap_or_default()
         };
+        if let Some(Value::Bool(on)) = self.extra.get("clock") {
+            m.clock = *on;
+        }
         if self.extra.contains_key("on_connect") {
             m.on_connect = messages("on_connect");
         }
@@ -1841,6 +1845,33 @@ mod tests {
         c.poll(std::time::Instant::now());
         let shown = text(&c.take_output());
         assert_eq!(shown, ["Lower to 20%"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_2_1_clock_from_the_device_file_unless_the_mapping_says_no() {
+        let dir = std::env::temp_dir().join(format!("opendj-v21-clock-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("devices")).unwrap();
+        std::fs::write(
+            dir.join("devices/Box.opendj-device"),
+            r#"{ "format": "opendj-device", "version": 2, "name": "Groove Box", "clock": true,
+                 "controls": { "pad1": { "kind": "pad", "midi": "90 24" } } }"#,
+        )
+        .unwrap();
+        let write = |name: &str, extra: &str| {
+            let path = dir.join(format!("{name}.opendj-mapping"));
+            std::fs::write(
+                &path,
+                format!(
+                    r#"{{ "format": "opendj-mapping", "version": 2, "name": "{name}", "device": "Groove Box"{extra},
+                         "rows": [ {{ "control": "pad1", "bind": "[Channel1],play" }} ] }}"#
+                ),
+            )
+            .unwrap();
+            crate::mapping::Mapping::load(&path).unwrap()
+        };
+        assert!(write("Asks", "").clock);
+        assert!(!write("Declines", r#", "clock": false"#).clock);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

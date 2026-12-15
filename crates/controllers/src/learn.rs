@@ -156,6 +156,7 @@ pub fn learn(
             modifiers: Vec::new(),
             most_terms: false,
             on_connect: Vec::new(),
+            clock: false,
             on_disconnect: Vec::new(),
             screens: Vec::new(),
         };

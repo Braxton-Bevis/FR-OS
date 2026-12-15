@@ -95,7 +95,8 @@ waits until the hardware reaches the app's value.
 More row fields: `"repeat": "80 ms"` (a held button keeps acting, e.g. browse
 up/down), `"accel": 0.5` (an encoder moves further when spun fast), `"curve":
 "log"` or `"exp"` (a fader's feel), `"velocity": true` (a pad's hit strength
-sets the bound control, e.g. a sampler's `pregain`). Pad aftertouch comes in as
+sets the bound control, e.g. a sampler's `pregain`). A device file with `"clock": true` gets the app's MIDI clock on its output
+(for tempo LEDs or a groovebox). Pad aftertouch comes in as
 a `pressure` control (`"midi": "A0 24"` poly, `"D0"` channel) bound like a knob.
 
 ## openDJscript (mapping `script`)
@@ -109,9 +110,11 @@ negative goes back), `loop_move 1`, `jog`, `pfl`, `master_deck`, `pitch_zero`,
 `pitch`; any control: `set '[Channel1],keylock' 1`, `toggle '[Channel1],slip_enabled'`,
 `press '[Channel1],hotcue_1_clear'`, `adjust '[Master],headGain'`.
 On a relative encoder add `"steps": true` to the row: `jump 1` then jumps a beat
-per click, `jog` turns the deck.
+per click, `jog` turns the deck. `&` chains actions; `wait 200 ms` (or `1 beat`,
+`1 bar`) in a chain runs the rest later: `deck 1 pause & wait 200 ms & deck 1 jump -4 & deck 1 play`.
 
-In lights, a line ends in `on`, `off`, `blink 500 'green'`, `color 'red'` or a
+In lights, a line ends in `on`, `off`, `blink 500 'green'`, `blink 1 beat 'red'`
+(in time with the deck), `color 'red'` or a
 number, picked by a condition: `deck 1 play ? on : off`,
 `deck 1 get 'track_loaded' ? color 'amber' : off`.
 

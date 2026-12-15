@@ -172,6 +172,9 @@ pub(crate) struct DeckControls {
     pub(crate) bpm: ControlHandle,
     pub(crate) duration: ControlHandle,
     pub(crate) beat_active: ControlHandle,
+    /// Beats from the grid's first beat at the play position (fractional):
+    /// what controller lights blink in time with.
+    pub(crate) beat_position: ControlHandle,
     pub(crate) loop_enabled: ControlHandle,
     pub(crate) loop_start: ControlHandle,
     pub(crate) loop_end: ControlHandle,
@@ -492,6 +495,14 @@ impl DeckControls {
             bpm: reg.indicator(g, "bpm", 300.0),
             duration: reg.indicator(g, "duration", 3600.0),
             beat_active: reg.indicator(g, "beat_active", 1.0),
+            beat_position: reg.create(
+                g,
+                "beat_position",
+                0.0,
+                f64::MIN,
+                f64::MAX,
+                Behavior::Indicator,
+            ),
             loop_enabled: reg.toggle(g, "loop_enabled"),
             // Mixxx reports these in samples; this engine uses seconds.
             loop_start: reg.indicator(g, "loop_start_position", 3600.0),

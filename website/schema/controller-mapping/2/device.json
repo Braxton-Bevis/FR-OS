@@ -22,6 +22,7 @@
       },
       "additionalProperties": true
     },
+    "clock": { "type": "boolean", "description": "2.1: the controller wants MIDI clock on its output (tempo LEDs, a groovebox); apps send theirs while a mapping runs." },
     "on_connect": { "type": "array", "items": { "$ref": "#/$defs/message" }, "description": "Whole MIDI messages (hex, SysEx included) sent in order when an app opens the controller for a mapping." },
     "on_disconnect": { "type": "array", "items": { "$ref": "#/$defs/message" }, "description": "Whole MIDI messages sent when the app lets the controller go." },
     "channel": { "type": "integer", "minimum": 1, "maximum": 16, "description": "The MIDI channel the controller sends on by default, for addresses written without one." },

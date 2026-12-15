@@ -394,6 +394,9 @@ pub struct Mapping {
     /// Messages to send, in order, once the scripts have started: the
     /// device file's set-up messages, then the mapping's.
     pub on_connect: Vec<Vec<u8>>,
+    /// 2.1 `clock`: the controller gets the app's MIDI clock while this
+    /// mapping runs (see [`crate::clock_ports`]).
+    pub clock: bool,
     /// Messages to send last, after the scripts' `shutdown`.
     pub on_disconnect: Vec<Vec<u8>>,
     /// Version 2 mappings: screens written with text.
@@ -684,6 +687,7 @@ impl Mapping {
             modifiers: Vec::new(),
             most_terms: false,
             on_connect: Vec::new(),
+            clock: false,
             on_disconnect: Vec::new(),
             screens: Vec::new(),
         })

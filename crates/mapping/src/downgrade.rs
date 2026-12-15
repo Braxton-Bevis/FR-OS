@@ -97,6 +97,10 @@ fn convert(m: &Mapping, device: Option<&Device>, runtime: bool) -> Downgraded {
     if !off.is_empty() {
         o.insert("on_disconnect".into(), json!(off));
     }
+    // 2.1: the mapping's say, else the device file's.
+    if m.clock.or(device.and_then(|d| d.clock)) == Some(true) {
+        o.insert("clock".into(), json!(true));
+    }
     if let Some(s) = &m.settings {
         o.insert("settings".into(), s.clone());
     }

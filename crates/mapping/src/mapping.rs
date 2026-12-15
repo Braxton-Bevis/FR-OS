@@ -44,6 +44,10 @@ pub struct Mapping {
     /// Messages sent before the device file's `on_disconnect`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_disconnect: Vec<String>,
+    /// 2.1: send MIDI clock to the controller (`true`), or not even when
+    /// its device file asks (`false`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

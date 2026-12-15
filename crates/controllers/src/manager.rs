@@ -960,6 +960,7 @@ fn watch_devices(
                                 let name = port.clone();
                                 run_controller(
                                     &port,
+                                    None,
                                     &path,
                                     own.as_deref(),
                                     registry,
@@ -1273,17 +1274,39 @@ fn run_device(
         }
     };
     let mut out_conn = open_midi_output(port);
+    let out_name = midi_output_name(port);
     let send = move |m: &[u8]| {
         if let Some(out) = out_conn.as_mut() {
             let _ = out.send(m);
         }
     };
-    run_controller(port, mapping_path, own, registry, stop, connected, rx, send);
+    run_controller(
+        port,
+        out_name.as_deref(),
+        mapping_path,
+        own,
+        registry,
+        stop,
+        connected,
+        rx,
+        send,
+    );
 }
 
 /// The MIDI output with the same name as input `port`, or failing that the
 /// closest one: some systems name the two directions slightly differently.
 fn open_midi_output(port: &str) -> Option<midir::MidiOutputConnection> {
+    let output = MidiOutput::new(CLIENT).ok()?;
+    let name = midi_output_name(port)?;
+    let p = output
+        .ports()
+        .into_iter()
+        .find(|p| output.port_name(p).as_deref() == Ok(name.as_str()))?;
+    output.connect(&p, "openDJ out").ok()
+}
+
+/// The name of the MIDI output [`open_midi_output`] opens for `port`.
+fn midi_output_name(port: &str) -> Option<String> {
     let output = MidiOutput::new(CLIENT).ok()?;
     let ports = output.ports();
     let want = tokens(port);
@@ -1294,15 +1317,15 @@ fn open_midi_output(port: &str) -> Option<midir::MidiOutputConnection> {
             ports
                 .iter()
                 .find(|p| output.port_name(p).is_ok_and(|n| tokens(&n) == want))
-        })?
-        .clone();
-    output.connect(&p, "openDJ out").ok()
+        })?;
+    output.port_name(p).ok()
 }
 
 /// Runs a mapping until `stop` is set or the input ends.
 #[allow(clippy::too_many_arguments)]
 fn run_controller(
     port: &str,
+    out_name: Option<&str>,
     mapping_path: &Path,
     own: Option<&Path>,
     registry: Arc<ControlRegistry>,
@@ -1333,6 +1356,13 @@ fn run_controller(
         controller.kind_from(&f.to_string_lossy());
     }
     eprintln!("{port}: using mapping {mapping_name}");
+    // 2.1 `clock`: the app's MIDI clock goes to its output too.
+    let clock_port = out_name
+        .filter(|_| controller.mapping().clock)
+        .map(str::to_string);
+    if let Some(p) = &clock_port {
+        crate::clock::want(p);
+    }
     connected.lock().unwrap().push(ConnectedController {
         port: port.to_string(),
         mapping: mapping_name,
@@ -1375,6 +1405,9 @@ fn run_controller(
     controller.shutdown();
     controller.poll(Instant::now());
     flush(&mut controller);
+    if let Some(p) = &clock_port {
+        crate::clock::forget(p);
+    }
     connected.lock().unwrap().retain(|c| c.port != port);
 }
 

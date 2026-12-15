@@ -67,6 +67,7 @@
       },
       "additionalProperties": true
     },
+    "clock": { "type": "boolean", "description": "2.1: send MIDI clock to the controller (true), or not even when its device file asks (false)." },
     "on_connect": { "type": "array", "items": { "$ref": "device.json#/$defs/message" }, "description": "Whole MIDI messages (hex, SysEx included) sent in order when an app opens the controller for a mapping." },
     "on_disconnect": { "type": "array", "items": { "$ref": "device.json#/$defs/message" }, "description": "Whole MIDI messages sent when the app lets the controller go." },
     "scripts": {

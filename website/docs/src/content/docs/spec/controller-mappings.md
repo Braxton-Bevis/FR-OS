@@ -91,6 +91,7 @@ matches `^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$`.
 | `match` | optional | `midi_ports`: port names the controller shows (a port whose name starts with one matches). `usb`: `vendor:product` ids in lower-case hex. |
 | `channel` | optional | The MIDI channel (1-16) the controller uses by default. |
 | `on_connect`, `on_disconnect` | optional | Whole MIDI messages as hex (`"9F 0C 7F"`, SysEx `"F0 00 20 29 02 0C 0E 01 F7"`) an app SHALL send, in order, when it opens the controller for a mapping (after a mapping's scripts start) and when it lets it go (after its scripts stop): a DAW or programmer mode, a layout, relative encoders. |
+| `clock` | optional | 2.1. `true`: the controller wants MIDI clock on its output (tempo LEDs, a groovebox, a sequencer). While a mapping runs, an app that sends MIDI clock SHALL send it there too (clock, Start, Stop and Song Position) without the DJ picking the port, and SHOULD follow its own clock switch. |
 | `controls` | required | Every control by name (below). |
 | `palettes` | optional | Colour tables: palette name → colour name → the value the controller takes. |
 | `drawing` | optional | `width`, `height`, `image` (a picture from above) and `parts`: control name → `[x, y, width, height]` from the top left. |
@@ -151,6 +152,7 @@ Each control:
 | `tested_with` | optional | `app`, `app_version`, `firmware`. |
 | `scripts` | optional | JavaScript files run with the Mixxx controller script API: `[{ "file", "prefix" }]`. |
 | `on_connect`, `on_disconnect` | optional | Set-up messages as in device files, for a layout this mapping picks: sent after the device file's on connect, and before them on disconnect. An override's replace the base's. |
+| `clock` | optional | 2.1. As in device files; `false` turns off clock its device file asks for. An override's replaces the base's. |
 | `settings` | optional | Options the DJ can change: `options` (as Mixxx's `<settings>`) and `values`. |
 | `decks`, `deck_order` | optional | As in version 1: two- or four-deck use, and the deck at each position. |
 | `modifiers` | optional | Named modifiers (below). |
@@ -247,7 +249,7 @@ A row says what one control does, on one condition.
 | `when` | optional | `press` (default; for a fader or knob, every move), `release`, `long` (held 500 ms), `tap` (let go before 500 ms) or `double` (two presses within 300 ms). |
 | `bind` | one of | An app control, `"[Channel1],play"`, with `options` as Mixxx's (`button`, `switch`, `invert`, `soft-takeover`, `rot64`, `diff` …). |
 | `js` | one of | A script function, `"PioneerDDJFLX4.jog"`, called with `group` (`"[Channel1]"`). |
-| `script` | one of | An openDJscript line, `"deck 1 loop 4"`. On a button that sends control changes, `"options": ["button"]` makes it act on presses, not on every value. |
+| `script` | one of | An openDJscript line, `"deck 1 loop 4"`; in 2.1, `wait 200 ms` (or `1 beat`, `1 bar`) between `&`-chained actions runs the rest later. On a button that sends control changes, `"options": ["button"]` makes it act on presses, not on every value. |
 | `takeover` | optional | For faders and knobs: `jump` (default), `pickup` or `scale`. |
 | `range` | optional | `[low, high]`, 0 to 1: the part of the app control's range the hardware covers. |
 | `smooth` | optional | For faders and knobs: how much moves are smoothed, 0 to 0.9. |
@@ -271,7 +273,7 @@ A row says what one control does, on one condition.
 | `if` | optional | A condition; a light whose rows' conditions don't hold is off. |
 | `bind` + `min`, `max`, `on_value`, `off_value` | one of | On while the app control is between `min` and `max`. |
 | `js` | one of | Lights driven by scripts (listed for editors). |
-| `script` | one of | An openDJscript line ending in `on`, `off`, `blink <ms> '<colour>'`, `color '<colour>'` (from the control's palette, or `cue` for the hot cue's colour), `dim`, or a number 0-127. |
+| `script` | one of | An openDJscript line ending in `on`, `off`, `blink <ms> '<colour>'` (or, 2.1, `blink 1 beat`, `blink 0.5 bar`: in time with the deck the line names, or the master deck; at the deck's tempo while it's paused), `color '<colour>'` (from the control's palette, or `cue` for the hot cue's colour), `dim`, or a number 0-127. |
 | `colors`, `color_notes` | optional | For mappings with no device file: the colour table and whether colours go by note. |
 | `text` | one of | On a `screen` control: `"touched"`, the name and value of the knob, fader or encoder moved last (the app's name for the parameter, else one from its address; its value text, else a percent), on the `flash` target for `hold_ms` (1500); or fixed words. With `pickup`, while a knob or fader hasn't caught its parameter, the value reads `Raise to 64%` or `Lower to 12%`. `resting`: words for the `resting` target once touched text has gone. A screen with one field shows name and value together. |
 | `show`, `color` | optional | `show: "value"` with `bind`: the light shows the control's value, as brightness (value² on `rgb` lights, so low values stay dim; the value on `dimmable` ones) or, on `single` lights, on above half way. `color`: `#RRGGBB`, `page` (the colour of the macro page the bound instrument shows, `rgb` lights) or a colour of the light's palette. |
@@ -333,6 +335,8 @@ and `opendj mapping validate` checks a file from the command line.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.1 draft | 2026-12-15 | `clock` in device files and mappings: controllers that ask get the app's MIDI clock. |
+| 2.1 draft | 2026-12-15 | Lights blink on the beat (`blink 1 beat`, `blink 1 bar`); openDJscript `wait 200 ms` / `wait 1 beat` between chained actions. |
 | 2.1 draft | 2026-12-15 | Rows: `repeat`, `repeat_delay`, `accel`, `curve`, `velocity`; `pressure` controls and aftertouch messages (`"A0 24"`, `"D0"`). |
 | 2.0 | 2026-12-12 | Published as a standard: every mapping bundled with openDJ uses it. |
 | 2.0 draft | 2026-12-12 | A device control's `encoding` (`rel64`, `twos`, `signbit`) sets how its encoder rows read clicks; screens' `show` message; `"options": ["button"]` on script rows. |

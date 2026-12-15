@@ -78,6 +78,9 @@ pub fn apply(base: &Mapping, over: &Mapping) -> Mapping {
     if !over.on_disconnect.is_empty() {
         out.on_disconnect = over.on_disconnect.clone();
     }
+    if over.clock.is_some() {
+        out.clock = over.clock;
+    }
     for (k, v) in &over.modifiers {
         out.modifiers.insert(k.clone(), v.clone());
     }

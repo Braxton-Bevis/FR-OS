@@ -3697,7 +3697,9 @@ impl Engine {
             let playing = d.c.play.get_bool();
             d.c.cue_indicator
                 .set_bool((!playing && (at_cue || blink)) || d.c.cue_default.get_bool());
-            let phase = track.beat_at(d.seconds()).rem_euclid(1.0);
+            let beat = track.beat_at(d.seconds());
+            d.c.beat_position.set(beat);
+            let phase = beat.rem_euclid(1.0);
             d.c.beat_active.set_bool(p.moving && phase < 0.15);
         }
         self.master_gain = master_target;

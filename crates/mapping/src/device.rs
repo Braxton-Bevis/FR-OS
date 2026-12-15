@@ -28,6 +28,10 @@ pub struct Device {
     /// Messages sent when the app lets the controller go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_disconnect: Vec<String>,
+    /// 2.1: the controller wants MIDI clock on its output (tempo LEDs, a
+    /// groovebox): apps send it their clock while a mapping runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<bool>,
     #[serde(default)]
     pub controls: IndexMap<String, Control>,
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
