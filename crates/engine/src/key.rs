@@ -287,16 +287,19 @@ pub enum Detector {
     Standard,
     /// The neural network in [`crate::keynet`]: more accurate, slower.
     Neural,
+    /// The small neural network in [`crate::drone`].
+    Compact,
 }
 
 impl Detector {
-    pub const ALL: [Detector; 2] = [Detector::Standard, Detector::Neural];
+    pub const ALL: [Detector; 3] = [Detector::Standard, Detector::Neural, Detector::Compact];
 
     /// Its number in the analysis cache and the settings.
     pub fn id(self) -> u8 {
         match self {
             Detector::Standard => 0,
             Detector::Neural => 1,
+            Detector::Compact => 2,
         }
     }
 
