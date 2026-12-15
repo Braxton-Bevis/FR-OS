@@ -31,7 +31,7 @@ const PAINT_WAIT: Duration = Duration::from_millis(150);
 
 /// The shortest time the splash stays up, so a quick start still shows it
 /// long enough to read rather than as a flash.
-const MIN_SHOWN: Duration = Duration::from_millis(2000);
+const MIN_SHOWN: Duration = Duration::from_millis(3500);
 
 /// How long the splash waits to close after the main window's event loop
 /// starts: `delay` for the main window to draw, longer if the splash has
