@@ -66,6 +66,8 @@ pub struct Controller {
     /// The knob, fader or encoder moved last (its row's group and key),
     /// and when: what a screen with `text: "touched"` shows.
     touched: Option<(String, String, Instant)>,
+    /// 2.1 pixel screens.
+    displays: Vec<crate::display::Screen>,
 }
 
 /// The device an HID mapping talks to when there is none (a test, or the
@@ -402,7 +404,15 @@ impl Controller {
             kind_seen: crate::browse::chosen_generation(),
             touched: None,
             browsing: None,
+            displays: Vec::new(),
         };
+        c.displays = c
+            .mapping
+            .displays
+            .iter()
+            .cloned()
+            .map(crate::display::Screen::new)
+            .collect();
         let id = serde_str(&c.name);
         for p in c.prefixes.clone() {
             if c.script.has_function(&format!("{p}.init")) {
@@ -841,6 +851,7 @@ impl Controller {
             }
         }
         self.write_screens(now);
+        self.draw_displays(now);
         if self.resend_at.is_some_and(|t| now >= t) {
             self.resend_at = None;
             for o in &mut self.outputs {
@@ -937,10 +948,33 @@ impl Controller {
             self.resend_at,
             self.rows.next_deadline(),
             self.repeating.iter().map(|r| r.next).min(),
+            self.displays.iter().map(|d| d.due()).min(),
         ]
         .into_iter()
         .flatten()
         .min()
+    }
+
+    /// Draws the 2.1 pixel screens that are due and sends what changed.
+    fn draw_displays(&mut self, now: Instant) {
+        if self.displays.is_empty() {
+            return;
+        }
+        let registry = self.host.borrow().registry.clone();
+        let mut reports = Vec::new();
+        for d in &mut self.displays {
+            let shown = d
+                .def
+                .condition
+                .as_ref()
+                .is_none_or(|c| self.rows.holds(&registry, c));
+            d.poll(&registry, shown, now, &mut reports);
+        }
+        if let Some(hid) = &mut self.host.borrow_mut().hid {
+            for (id, data) in reports {
+                hid.out.push(id, &data, true);
+            }
+        }
     }
 
     /// Brings the mapping's text screens up to date.

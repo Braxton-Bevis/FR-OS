@@ -401,6 +401,8 @@ pub struct Mapping {
     pub on_disconnect: Vec<Vec<u8>>,
     /// Version 2 mappings: screens written with text.
     pub screens: Vec<crate::screen::Screen>,
+    /// 2.1 pixel screens (a light's `draw`): what each shows.
+    pub displays: Vec<crate::display::DisplayDef>,
 }
 
 /// Parses `0x7F`, `127` or `0177` the way Qt's `toInt(&ok, 0)` does.
@@ -690,6 +692,7 @@ impl Mapping {
             clock: false,
             on_disconnect: Vec::new(),
             screens: Vec::new(),
+            displays: Vec::new(),
         })
     }
 }

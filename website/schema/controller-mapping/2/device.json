@@ -88,8 +88,8 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "pressure", "meter", "screen"],
-          "description": "meter and screen are outputs only. pressure (2.1): a pad's aftertouch, A0 (poly) or D0 (channel)."
+          "enum": ["button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "pressure", "meter", "screen", "display"],
+          "description": "meter, screen (text) and display (pixels, 2.1) are outputs only. pressure (2.1): a pad's aftertouch, A0 (poly) or D0 (channel)."
         },
         "label": { "type": "string", "description": "The label printed on the controller." },
         "midi": { "$ref": "#/$defs/midi" },
@@ -119,7 +119,29 @@
         "show": { "type": "string", "pattern": "^(([0-9A-Fa-f]{2}|\\{target\\})( |$))+$", "description": "For a screen: a message sent after a target's text changes, to show it; hex bytes and optionally {target}." },
         "fields": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 127 }, "description": "A screen's fields by name (title, value) and the byte for each." },
         "targets": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$" }, "description": "A screen's targets (flash: shown for a moment, resting: shown otherwise) and the byte for each, in hex." },
-        "length": { "type": "integer", "minimum": 1, "description": "The most characters a field shows." }
+        "length": { "type": "integer", "minimum": 1, "description": "The most characters a field shows." },
+        "width": { "type": "integer", "minimum": 8, "maximum": 4096, "description": "2.1. A display's width in pixels." },
+        "height": { "type": "integer", "minimum": 8, "maximum": 4096, "description": "2.1. A display's height in pixels." },
+        "pixels": { "enum": ["rgb565", "rgb565be", "bgr565", "bgr565be", "rgb888", "mono"], "description": "2.1. How a display's pixel is sent: 565 formats low byte first, or high first with be; mono is eight pixels a byte, leftmost in the top bit." },
+        "frame": {
+          "type": "object",
+          "description": "2.1. How a picture reaches a display.",
+          "required": ["via"],
+          "properties": {
+            "via": { "enum": ["usb", "hid"] },
+            "interface": { "type": "integer", "minimum": 0, "maximum": 255, "description": "usb: the interface to claim." },
+            "endpoint": { "type": "string", "pattern": "^[0-9A-Fa-f]{2}$", "description": "usb: the bulk OUT endpoint, hex." },
+            "usb": { "type": "string", "pattern": "^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}$", "description": "usb: vendor:product, when not the device's own." },
+            "report": { "type": "integer", "minimum": 0, "maximum": 255, "description": "hid: the output report id." },
+            "chunk": { "type": "integer", "minimum": 1, "maximum": 65536, "description": "hid: bytes a report carries after its id." },
+            "header": { "type": "string", "pattern": "^(([0-9A-Fa-f]{2}|\\{x\\}|\\{y\\}|\\{w\\}|\\{h\\})( |$))*$", "description": "Hex bytes before each picture; {x} {y} {w} {h} are the area sent, two bytes each, high first." },
+            "footer": { "type": "string", "pattern": "^([0-9A-Fa-f]{2}( |$))*$" },
+            "line_bytes": { "type": "integer", "minimum": 1, "description": "A line's length in bytes when lines are padded." },
+            "xor": { "type": "string", "pattern": "^([0-9A-Fa-f]{2}( |$))*$", "description": "Bytes the picture is XORed with, repeating." },
+            "partial": { "type": "boolean", "description": "The display takes part of a picture; only what changed is sent." }
+          },
+          "additionalProperties": false
+        }
       },
       "additionalProperties": true
     },

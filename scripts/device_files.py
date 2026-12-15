@@ -288,6 +288,7 @@ def device_for(layout):
     if channel:
         dev["channel"] = channel
     dev["mapping"] = layout["file"]
+    controls.update(EXTRA_CONTROLS.get(layout["file"], {}))
     dev["controls"] = controls
     dev["drawing"] = {
         "width": layout["width"],
@@ -295,6 +296,31 @@ def device_for(layout):
         "parts": parts,
     }
     return dev
+
+
+def s4_mk3_screen(n):
+    """A Kontrol S4 MK3 deck screen (spec 2.1 `display`): 320 x 240, BGR565
+    high byte first, on USB bulk interface 4, endpoint 03, as Mixxx's
+    Traktor Kontrol S4 MK3.bulk.xml and its screens' QML send it."""
+    return {
+        "kind": "display", "label": "SCREEN", "width": 320, "height": 240,
+        "pixels": "bgr565be",
+        "frame": {
+            "via": "usb", "interface": 4, "endpoint": "03",
+            "header": f"84 00 0{n} 21 00 00 00 00 {{x}} {{y}} {{w}} {{h}}",
+            "footer": f"40 00 0{n} 00", "partial": True,
+        },
+    }
+
+
+# Controls a drawing doesn't have (pixel screens), by mapping file; added
+# after the drawn ones.
+EXTRA_CONTROLS = {
+    "Traktor Kontrol S4 MK3.opendj-mapping": {
+        "deck1.screen": s4_mk3_screen(0),
+        "deck2.screen": s4_mk3_screen(1),
+    },
+}
 
 
 def dump(dev):

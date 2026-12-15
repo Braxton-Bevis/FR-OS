@@ -2648,6 +2648,12 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
                     .row_data(d)
                     .is_some_and(|old| same_deck_info(&old, &info))
                 {
+                    // Controller screens (mapping spec 2.1 `draw`) show these.
+                    let group = format!("[Channel{}]", d + 1);
+                    let share = opendj_controllers::texts::set_text;
+                    share(&group, "title", info.title.as_str());
+                    share(&group, "artist", info.artist.as_str());
+                    share(&group, "key", info.key.as_str());
                     deck_rows.set_row_data(d, info);
                 }
             }

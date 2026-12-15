@@ -4,7 +4,7 @@
 
 - [x] 1.1 Spec page, schemas (2.0 and 2.1), changelog: `repeat`, `repeat_delay`, `accel`, `velocity`, `curve`, `pressure` controls
 - [x] 1.2 Lights `blink N beat|bar`; openDJscript `wait`
-- [ ] 1.3 Device `display` controls (size, pixels, hid/usb transport) and light `draw` views
+- [x] 1.3 Device `display` controls (size, pixels, hid/usb transport) and light `draw` views
 - [x] 1.4 Device/mapping `clock`
 - [ ] 1.5 Validator, `downgrade` to 2.0 with a report, website validator wasm, AI brief (llms.md)
 
@@ -23,7 +23,7 @@
 
 ## 4. Pixel screens
 
-- [ ] 4.1 Renderer for `deck`, `jog`, `waveform`, `fx`, `macros`, `browser` views, sized to the display, skin colours
-- [ ] 4.2 Senders: HID reports and USB bulk, dirty rectangles, fps cap
+- [x] 4.1 Renderer for `deck`, `jog`, `waveform`, `fx`, `macros`, `browser` views, sized to the display, in openDJ's own colours
+- [x] 4.2 Senders: HID reports and USB bulk, dirty rectangles, fps cap
 - [ ] 4.3 Push 2 display moved onto the device file + renderer
-- [ ] 4.4 Native Instruments Kontrol S4 MK3 display device file and views, Beta until checked on hardware
+- [x] 4.4 Native Instruments Kontrol S4 MK3 display device file and views, Beta until checked on hardware

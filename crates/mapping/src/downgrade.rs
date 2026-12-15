@@ -145,8 +145,16 @@ fn convert(m: &Mapping, device: Option<&Device>, runtime: bool) -> Downgraded {
         rows.extend(cx.row(row));
     }
     o.insert("rows".into(), Value::Array(rows));
+    // 2.1 `draw` lights: the screens the runtime draws on, each with its
+    // device file's display; a version 1 file can't say them.
+    let (drawn, lights): (Vec<&Light>, Vec<&Light>) =
+        m.lights.iter().partition(|l| l.draw.is_some());
+    let displays: Vec<Value> = drawn.into_iter().filter_map(|l| cx.display(l)).collect();
+    if !displays.is_empty() {
+        o.insert("displays".into(), Value::Array(displays));
+    }
     let (text, lights): (Vec<&Light>, Vec<&Light>) =
-        m.lights.iter().partition(|l| l.text.is_some());
+        lights.into_iter().partition(|l| l.text.is_some());
     let lights: Vec<Value> = lights.into_iter().filter_map(|l| cx.light(l)).collect();
     if !lights.is_empty() {
         o.insert("lights".into(), Value::Array(lights));
@@ -168,6 +176,44 @@ fn convert(m: &Mapping, device: Option<&Device>, runtime: bool) -> Downgraded {
 }
 
 impl Ctx<'_> {
+    /// A `draw` light with its display, for the runtime.
+    fn display(&mut self, l: &Light) -> Option<Value> {
+        let name = l.control.as_deref()?;
+        let control = self.device.and_then(|d| d.controls.get(name));
+        let shown = match control.map(|c| c.display()) {
+            Some(Ok(_)) if self.runtime => {
+                let c = control?;
+                let mut v = json!({
+                    "control": name,
+                    "draw": l.draw,
+                    "width": c.extra.get("width"),
+                    "height": c.extra.get("height"),
+                    "pixels": c.extra.get("pixels"),
+                    "frame": c.extra.get("frame"),
+                });
+                if let Some(Value::Array(usb)) = self.device.map(|d| json!(d.matches.usb)) {
+                    v["usb"] = json!(usb);
+                }
+                if let Some(n) = l.deck {
+                    v["deck"] = json!(n);
+                }
+                if let Some(f) = l.fps {
+                    v["fps"] = json!(f);
+                }
+                if let Some(cond) = &l.condition {
+                    v["if"] = json!(cond);
+                }
+                return Some(v);
+            }
+            Some(Ok(_)) => "a version 1 file can't draw on screens".to_string(),
+            Some(Err(why)) => why,
+            None => "it isn't a display in the device file".to_string(),
+        };
+        self.report
+            .push(format!("draw on '{name}': {shown}; left out"));
+        None
+    }
+
     fn controller(&self) -> Value {
         let mut c = Map::new();
         if let Some(own) = &self.m.controller {

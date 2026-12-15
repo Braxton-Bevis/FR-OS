@@ -241,7 +241,7 @@
         { "anyOf": [{ "required": ["control"] }, { "required": ["midi"] }] },
         {
           "if": { "not": { "anyOf": [{ "required": ["off"] }, { "required": ["remove"] }] } },
-          "then": { "anyOf": [{ "required": ["bind"] }, { "required": ["js"] }, { "required": ["script"] }, { "required": ["text"] }] }
+          "then": { "anyOf": [{ "required": ["bind"] }, { "required": ["js"] }, { "required": ["script"] }, { "required": ["text"] }, { "required": ["draw"] }] }
         }
       ],
       "properties": {
@@ -268,7 +268,10 @@
         "hold_ms": { "type": "integer", "minimum": 0, "description": "How long touched text stays (1500)." },
         "resting": { "type": "string", "description": "Words shown once touched text has gone." },
         "show": { "const": "value", "description": "The light shows the bound control's value: brightness (value squared on RGB lights) or, on single lights, on above half way." },
-        "color": { "type": "string", "description": "With show: value: #RRGGBB, page (the macro page's colour, RGB lights) or a colour of the light's palette." }
+        "color": { "type": "string", "description": "With show: value: #RRGGBB, page (the macro page's colour, RGB lights) or a colour of the light's palette." },
+        "draw": { "enum": ["deck", "jog", "waveform", "fx", "macros", "browser"], "description": "2.1. On a display control: what the app draws there." },
+        "deck": { "type": "integer", "minimum": 1, "maximum": 4, "description": "2.1. With draw: which deck, effect unit or instrument (1)." },
+        "fps": { "type": "number", "minimum": 1, "maximum": 60, "description": "2.1. With draw: most pictures a second (30)." }
       },
       "additionalProperties": true
     }

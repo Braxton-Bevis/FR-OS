@@ -8341,13 +8341,16 @@ dependencies = [
  "base64 0.22.1",
  "core-foundation-sys",
  "hidapi",
+ "image",
  "midir",
  "opendj-control",
  "opendj-engine",
  "opendj-mapping",
+ "opendj-screens",
  "opendj-script",
  "roxmltree",
  "rquickjs",
+ "rusb",
  "serde_json",
  "zip 9.9.0",
 ]
@@ -8539,6 +8542,14 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tungstenite",
+]
+
+[[package]]
+name = "opendj-screens"
+version = "0.9.9-dev"
+dependencies = [
+ "ab_glyph",
+ "png 0.18.1",
 ]
 
 [[package]]

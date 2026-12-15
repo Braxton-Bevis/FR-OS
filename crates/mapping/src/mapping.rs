@@ -148,6 +148,8 @@ pub const MODIFIER_TYPES: &[&str] = &[
 pub const WHENS: &[&str] = &["press", "release", "long", "tap", "double"];
 pub const TAKEOVERS: &[&str] = &["jump", "pickup", "scale"];
 pub const CURVES: &[&str] = &["linear", "log", "exp"];
+/// The views a light's `draw` can show on a `display` control (2.1).
+pub const VIEWS: &[&str] = &["deck", "jog", "waveform", "fx", "macros", "browser"];
 
 /// A row's `curve` as a power: `log` 0.5, `exp` 2, a number as it is;
 /// `None` when it isn't one.
@@ -293,6 +295,16 @@ pub struct Light {
     /// colour of the light's palette.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// 2.1: on a `display` control, the app-drawn view it shows: `deck`,
+    /// `jog`, `waveform`, `fx`, `macros` or `browser`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<String>,
+    /// With `draw`: the deck (1 to 4) or effect unit it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deck: Option<u8>,
+    /// With `draw`: frames a second at most (30).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f64>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -356,7 +368,11 @@ impl Light {
     }
 
     pub fn has_source(&self) -> bool {
-        self.bind.is_some() || self.js.is_some() || self.script.is_some() || self.text.is_some()
+        self.bind.is_some()
+            || self.js.is_some()
+            || self.script.is_some()
+            || self.text.is_some()
+            || self.draw.is_some()
     }
 }
 

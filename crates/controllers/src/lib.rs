@@ -14,6 +14,7 @@ pub mod browse;
 pub mod catalog;
 mod clock;
 mod controller;
+pub mod display;
 pub mod edit;
 pub mod export;
 pub mod format;

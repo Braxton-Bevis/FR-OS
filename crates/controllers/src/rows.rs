@@ -723,6 +723,7 @@ mod tests {
             clock: false,
             on_disconnect: Vec::new(),
             screens: Vec::new(),
+            displays: Vec::new(),
         }
     }
 

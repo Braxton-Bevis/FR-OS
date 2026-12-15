@@ -1261,6 +1261,7 @@ impl OpenDjMapping {
                 clock: false,
                 on_disconnect: Vec::new(),
                 screens: Vec::new(),
+                displays: Vec::new(),
             },
         };
         m.name = self.name.clone();
@@ -1318,6 +1319,24 @@ impl OpenDjMapping {
                 .iter()
                 .filter_map(crate::screen::Screen::from_json)
                 .collect();
+        }
+        if let Some(Value::Array(a)) = self.extra.get("displays") {
+            m.displays = a
+                .iter()
+                .filter_map(crate::display::DisplayDef::from_json)
+                .collect();
+            // A USB screen on a device the file doesn't match by USB: the
+            // HID device it runs on.
+            let ids: Vec<String> = m
+                .products
+                .iter()
+                .map(|p| format!("{:04x}:{:04x}", p.vendor_id, p.product_id))
+                .collect();
+            for d in &mut m.displays {
+                if d.usb.is_empty() {
+                    d.usb = ids.clone();
+                }
+            }
         }
         for (file, prefix) in &self.scripts {
             if m.scripts.is_empty() {
@@ -1846,6 +1865,30 @@ mod tests {
         let shown = text(&c.take_output());
         assert_eq!(shown, ["Lower to 20%"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_2_1_screens_reach_the_runtime_mapping() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../res/controllers");
+        let m = crate::mapping::Mapping::load(&root.join("Traktor Kontrol S4 MK3.opendj-mapping"))
+            .unwrap();
+        let shown: Vec<_> = m
+            .displays
+            .iter()
+            .map(|d| (d.control.as_str(), d.deck))
+            .collect();
+        assert_eq!(shown, [("deck1.screen", 1), ("deck2.screen", 2)]);
+        let d = &m.displays[0];
+        assert_eq!((d.width, d.height), (320, 240));
+        assert_eq!(d.usb, ["17cc:1720"]);
+        assert!(matches!(
+            d.via,
+            opendj_mapping::device::Via::Usb {
+                interface: 4,
+                endpoint: 3,
+                ..
+            }
+        ));
     }
 
     #[test]

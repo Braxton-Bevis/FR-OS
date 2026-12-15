@@ -101,7 +101,7 @@ Each control:
 
 | Field | | What it is |
 | --- | --- | --- |
-| `kind` | required | `button`, `pad`, `knob`, `encoder` (endless), `fader`, `jog`, `touch`, `switch`, `strip` (touch strip), `pressure` (a pad's aftertouch, 2.1), `meter` (output only) or `screen` (output only). |
+| `kind` | required | `button`, `pad`, `knob`, `encoder` (endless), `fader`, `jog`, `touch`, `switch`, `strip` (touch strip), `pressure` (a pad's aftertouch, 2.1), `meter` (output only), `screen` (text, output only) or `display` (pixels, output only, 2.1). |
 | `label` | optional | What is printed on the controller. |
 | `midi` | one of | The message it sends: `"90 0B"` (status and number in hex), `"B0 00+B0 20"` (14-bit, MSB then LSB), `"E0"` (pitch bend), `"A0 24"` (poly aftertouch of note 24) or `"D0"` (channel pressure). A Note On control's release is its Note Off (or Note On with velocity 0). |
 | `hid` | one of | Where it sits in a HID input report: `report`, `byte`, and `bit` (one bit) or `bits` (a value). |
@@ -110,6 +110,7 @@ Each control:
 | `light` | optional | `midi` or `hid` to send; `type` `single` (on/off), `dimmable` (0-127), `palette` (a colour from `palette`) or `rgb`; `color_notes` when the colour is picked by note (note + colour value), not velocity; for `rgb`, `message`: the message that sets the colour, hex bytes with `{r}`, `{g}`, `{b}` (each 0-127). |
 | `deck` | optional | The deck position, for controls named by side. |
 | `text`, `fields`, `targets`, `length` | optional | For a `screen`: the message that writes text, as hex bytes with `{field}`, `{text}` and optionally `{target}` (`"F0 00 20 29 02 15 06 {target} {field} {text} F7"`); the fields by name and their byte (`{ "title": 0, "value": 1 }`); the targets (`flash`, shown for a moment, and `resting`) and their byte in hex; and the most characters a field shows; `show`, a message sent after a target's text changes, to show it (hex bytes and optionally `{target}`). Text is ASCII; anything else is sent as `?`. |
+| `width`, `height`, `pixels`, `frame` | optional | 2.1. For a `display`: its size in pixels; how a pixel is sent (`rgb565` and `bgr565` low byte first, `rgb565be` and `bgr565be` high byte first, `rgb888`, or `mono`, eight pixels a byte, leftmost in the top bit); and `frame`, how a picture gets there: `via` `usb` (a bulk `endpoint` in hex on `interface`, of the device's own USB ids or `usb` `"vendor:product"`) or `hid` (output `report` of `chunk` bytes after its id); `header` and `footer`, hex bytes around each picture, the header with `{x}`, `{y}`, `{w}`, `{h}` (two bytes each, high first) for the area sent; `partial: true` when the display takes part of a picture (only what changed is sent); `line_bytes`, a padded line's length; `xor`, bytes the picture is XORed with, repeating. |
 | `of`, `mode` | optional | For a message the control sends in one of the controller's own modes (its SHIFT, a pad mode, deck 3 on a deck switch): the plain control's name and the mode's name. Such a message is a control of its own, named after the plain one with the mode added: `deck1.loop.in.shift` with `"of": "deck1.loop.in", "mode": "SHIFT"`. Editors draw it on the plain control. |
 
 ## Mappings
@@ -276,6 +277,7 @@ A row says what one control does, on one condition.
 | `script` | one of | An openDJscript line ending in `on`, `off`, `blink <ms> '<colour>'` (or, 2.1, `blink 1 beat`, `blink 0.5 bar`: in time with the deck the line names, or the master deck; at the deck's tempo while it's paused), `color '<colour>'` (from the control's palette, or `cue` for the hot cue's colour), `dim`, or a number 0-127. |
 | `colors`, `color_notes` | optional | For mappings with no device file: the colour table and whether colours go by note. |
 | `text` | one of | On a `screen` control: `"touched"`, the name and value of the knob, fader or encoder moved last (the app's name for the parameter, else one from its address; its value text, else a percent), on the `flash` target for `hold_ms` (1500); or fixed words. With `pickup`, while a knob or fader hasn't caught its parameter, the value reads `Raise to 64%` or `Lower to 12%`. `resting`: words for the `resting` target once touched text has gone. A screen with one field shows name and value together. |
+| `draw` | one of | 2.1. On a `display` control: what the app draws there. `deck` (title, artist, BPM, key, time left, cover and the waveform overview with cues), `jog` (the turning platter with its position), `waveform` (the scrolling waveform round the play head), `fx` (an effect unit's three effects and mix), `macros` (an instrument's macro page: names, values, page colour) or `browser` (what the library has selected). `deck`: which deck, effect unit or instrument, from 1 (default 1). `fps`: most pictures a second (default 30). With `if`, the screen goes dark while the condition doesn't hold. The look is the app's own. |
 | `show`, `color` | optional | `show: "value"` with `bind`: the light shows the control's value, as brightness (value² on `rgb` lights, so low values stay dim; the value on `dimmable` ones) or, on `single` lights, on above half way. `color`: `#RRGGBB`, `page` (the colour of the macro page the bound instrument shows, `rgb` lights) or a colour of the light's palette. |
 
 ## Macro knobs
@@ -335,6 +337,7 @@ and `opendj mapping validate` checks a file from the command line.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.1 draft | 2026-12-15 | Pixel screens: `display` controls in device files (size, pixel format, how a picture is sent) and lights with `draw` (`deck`, `jog`, `waveform`, `fx`, `macros`, `browser`). |
 | 2.1 draft | 2026-12-15 | `clock` in device files and mappings: controllers that ask get the app's MIDI clock. |
 | 2.1 draft | 2026-12-15 | Lights blink on the beat (`blink 1 beat`, `blink 1 bar`); openDJscript `wait 200 ms` / `wait 1 beat` between chained actions. |
 | 2.1 draft | 2026-12-15 | Rows: `repeat`, `repeat_delay`, `accel`, `curve`, `velocity`; `pressure` controls and aftertouch messages (`"A0 24"`, `"D0"`). |

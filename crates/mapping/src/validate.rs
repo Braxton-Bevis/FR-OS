@@ -208,7 +208,12 @@ pub fn device(d: &Device) -> Vec<Issue> {
                 );
             }
         }
-        let output_only = c.kind == "meter" || c.kind == "screen";
+        if c.kind == "display" {
+            if let Err(why) = c.display() {
+                o.err(&p, why);
+            }
+        }
+        let output_only = c.kind == "meter" || c.kind == "screen" || c.kind == "display";
         if c.midi.is_none() && c.hid.is_none() && !output_only {
             o.err(&p, "has neither midi nor hid");
         }
@@ -549,7 +554,11 @@ pub fn mapping(m: &Mapping, d: Option<&Device>) -> Vec<Issue> {
             (Some(c), _) => {
                 check_control(&mut o, &p, c);
                 if let Some(ctl) = d.and_then(|d| d.controls.get(c)) {
-                    if l.text.is_some() {
+                    if l.draw.is_some() {
+                        if ctl.kind != "display" {
+                            o.err(&p, format!("{c:?} isn't a display, so it can't draw"));
+                        }
+                    } else if l.text.is_some() {
                         if !ctl.extra.contains_key("text") {
                             o.err(&p, format!("{c:?} has no text message in the device file"));
                         }
@@ -559,6 +568,27 @@ pub fn mapping(m: &Mapping, d: Option<&Device>) -> Vec<Issue> {
                 }
             }
             (None, Some(t)) => check_midi(&mut o, &format!("{p}/midi"), t),
+        }
+        if let Some(v) = &l.draw {
+            if !crate::mapping::VIEWS.contains(&v.as_str()) {
+                o.err(
+                    format!("{p}/draw"),
+                    format!("{v:?} isn't one of {}", crate::mapping::VIEWS.join(", ")),
+                );
+            }
+            if l.control.is_none() {
+                o.err(&p, "draw needs a display control");
+            }
+        }
+        if let Some(n) = l.deck {
+            if !(1..=4).contains(&n) {
+                o.err(format!("{p}/deck"), "must be 1 to 4");
+            }
+        }
+        if let Some(f) = l.fps {
+            if !(1.0..=60.0).contains(&f) {
+                o.err(format!("{p}/fps"), "must be 1 to 60");
+            }
         }
         if !l.off && !l.remove && !l.has_source() {
             o.err(&p, "needs bind, js or script (or off or remove)");
