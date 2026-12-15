@@ -1,4 +1,5 @@
-//! MIDI addresses as the spec writes them: `"90 0B"`, `"B0 00+B0 20"`, `"E0"`.
+//! MIDI addresses as the spec writes them: `"90 0B"`, `"B0 00+B0 20"`, `"E0"`,
+//! `"A0 24"` (poly aftertouch), `"D0"` (channel pressure).
 
 use std::fmt;
 
@@ -30,7 +31,8 @@ impl Midi {
             }
             let number = match parts.next() {
                 Some(n) => u8::from_str_radix(n, 16).ok()?,
-                None if status & 0xF0 == 0xE0 => 0,
+                // Pitch bend and channel pressure have no number.
+                None if matches!(status & 0xF0, 0xE0 | 0xD0) => 0,
                 None => return None,
             };
             if number > 0x7F || parts.next().is_some() {
@@ -68,7 +70,7 @@ impl Midi {
                 s
             }
         };
-        if self.status & 0xF0 == 0xE0 {
+        if matches!(self.status & 0xF0, 0xE0 | 0xD0) {
             return norm(status) == self.status;
         }
         norm(status) == norm(self.status) && number == self.number
@@ -77,7 +79,7 @@ impl Midi {
 
 impl fmt::Display for Midi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.status & 0xF0 == 0xE0 && self.lsb.is_none() {
+        if matches!(self.status & 0xF0, 0xE0 | 0xD0) && self.lsb.is_none() {
             return write!(f, "{:02X}", self.status);
         }
         write!(f, "{:02X} {:02X}", self.status, self.number)?;
@@ -94,7 +96,7 @@ mod tests {
 
     #[test]
     fn round_trips() {
-        for t in ["90 0B", "B0 00+B0 20", "E0", "9E 0F"] {
+        for t in ["90 0B", "B0 00+B0 20", "E0", "9E 0F", "A0 24", "D0"] {
             assert_eq!(Midi::parse(t).unwrap().to_string(), t);
         }
         assert!(Midi::parse("70 00").is_none());

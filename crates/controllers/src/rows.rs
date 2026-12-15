@@ -366,9 +366,13 @@ impl ScriptRows {
         value: f64,
         now: Instant,
     ) {
-        let Some(line) = input.action.clone() else {
+        let Some(mut line) = input.action.clone() else {
             return;
         };
+        // 2.1 `velocity`: `{velocity}` is how hard the pad was hit, 0 to 1.
+        if input.velocity && line.contains("{velocity}") {
+            line = line.replace("{velocity}", &format!("{:.3}", value.clamp(0.0, 1.0)));
+        }
         let key = (status & 0x0F | 0x90, number);
         let opcode = status & 0xF0;
         let note = opcode == 0x80 || opcode == 0x90;

@@ -92,6 +92,12 @@ Replace `1` with the deck number (decks 1-4, `[Channel1]` … `[Channel4]`).
 `["invert"]`, `["soft-takeover"]`. For faders and knobs, `"takeover": "pickup"`
 waits until the hardware reaches the app's value.
 
+More row fields: `"repeat": "80 ms"` (a held button keeps acting, e.g. browse
+up/down), `"accel": 0.5` (an encoder moves further when spun fast), `"curve":
+"log"` or `"exp"` (a fader's feel), `"velocity": true` (a pad's hit strength
+sets the bound control, e.g. a sampler's `pregain`). Pad aftertouch comes in as
+a `pressure` control (`"midi": "A0 24"` poly, `"D0"` channel) bound like a knob.
+
 ## openDJscript (mapping `script`)
 
 One line, a deck first where it acts on one: `deck 1 play_pause`. Useful verbs:

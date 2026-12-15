@@ -17,11 +17,11 @@ Mapping spec 2.0 covers what rekordbox, Serato and djay can map with MIDI learn,
 
 ## What Changes
 
-All additive: version 2.0 files stay valid and mean the same. Files that use these fields say `"version": "2.1"`.
+All additive: version 2.0 files stay valid and mean the same. Files keep `"version": 2`; the spec page marks the 2.1 fields, and readers that only know 2.0 ignore them.
 
 - **Rows: `repeat`.** A press row with `"repeat": "80 ms"` acts on the press and again every 80 ms while held, after `repeat_delay` (default 400 ms). Durations as `timed` modifiers take them, beats included (`"1 beat"`).
 - **Rows: `accel`.** For encoders, 0 to 1: how much faster turns multiply the clicks (Traktor-style). 0, the default, is as now.
-- **Rows: `velocity`.** On a pad or key, `"velocity": true` hands the press's velocity (0 to 1) to the bound control or script (`{velocity}`) instead of 1. Device controls may say `velocity: false` for pads that always send 127.
+- **Rows: `velocity`.** On a pad or key, `"velocity": true` hands the press's velocity (0 to 1) to the bound control or script (`{velocity}`) instead of 1.
 - **Pressure controls.** Device files gain `pressure` controls: poly aftertouch `"A0 24"` or channel pressure `"D0"`, named after the pad (`deck1.pad1.pressure`, `of` the pad). Rows bind them like knobs.
 - **Lights: blink on the beat.** `blink 1 beat '<colour>'`, `blink 1/2 beat`, `blink 1 bar`: in time with the light's deck (or the master deck), off-beat half dark.
 - **openDJscript: `wait`.** `deck 1 pause & wait 200 ms & deck 1 jump -4 & deck 1 play`: the actions after `wait` run later on the controller's timer, never blocking. Beats and bars allowed.

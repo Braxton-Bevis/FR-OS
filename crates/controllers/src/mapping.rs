@@ -160,6 +160,10 @@ pub struct Feel {
     pub smooth: f64,
     /// An encoder's steps times this; 0 for as sent.
     pub speed: f64,
+    /// 2.1: an encoder's clicks count for more the faster it turns, 0 to 1.
+    pub accel: f64,
+    /// 2.1: a knob or fader's 0-1 position to this power before `range`.
+    pub curve: Option<f64>,
 }
 
 impl Feel {
@@ -195,6 +199,13 @@ pub struct Input {
     pub feel: Feel,
     /// Version 2 `fine`: while this holds, an encoder moves a tenth as far.
     pub fine: Option<opendj_mapping::Condition>,
+    /// 2.1 `repeat`: a held press acts again every `.1`, after `.0`.
+    pub repeat: Option<(
+        opendj_mapping::modifiers::Span,
+        opendj_mapping::modifiers::Span,
+    )>,
+    /// 2.1 `velocity`: a press hands its velocity instead of on.
+    pub velocity: bool,
 }
 
 /// Lights an LED while a control's value is within `min..=max`, or, in an

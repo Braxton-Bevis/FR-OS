@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use opendj_mapping::modifiers::Span;
 use serde_json::{json, Map, Value};
 
 use crate::mapping::{Input, Mapping, Options, Output, ScriptFile, When, REQUIRED_SCRIPT};
@@ -41,7 +42,8 @@ impl Midi {
             let status = u8::from_str_radix(parts.next()?, 16).ok()?;
             let number = match parts.next() {
                 Some(n) => u8::from_str_radix(n, 16).ok()?,
-                None if status & 0xF0 == 0xE0 => 0,
+                // Pitch bend and channel pressure have no number.
+                None if matches!(status & 0xF0, 0xE0 | 0xD0) => 0,
                 None => return None,
             };
             if status < 0x80 || number > 0x7F || parts.next().is_some() {
@@ -67,7 +69,7 @@ impl Midi {
 
     pub fn text(&self) -> String {
         let one = |s: u8, n: u8| {
-            if s & 0xF0 == 0xE0 {
+            if matches!(s & 0xF0, 0xE0 | 0xD0) {
                 format!("{s:02X}")
             } else {
                 format!("{s:02X} {n:02X}")
@@ -1425,8 +1427,38 @@ impl OpenDjMapping {
                     range: row.range,
                     smooth: row.smooth.clamp(0.0, 0.9),
                     speed: row.speed.max(0.0),
+                    accel: row
+                        .extra
+                        .get("accel")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 1.0),
+                    curve: row
+                        .extra
+                        .get("curve")
+                        .and_then(opendj_mapping::mapping::curve_power)
+                        .filter(|p| *p != 1.0),
                 },
                 fine,
+                repeat: row
+                    .extra
+                    .get("repeat")
+                    .and_then(Value::as_str)
+                    .and_then(Span::parse)
+                    .map(|every| {
+                        let delay = row
+                            .extra
+                            .get("repeat_delay")
+                            .and_then(Value::as_str)
+                            .and_then(Span::parse)
+                            .unwrap_or(Span::Time(std::time::Duration::from_millis(400)));
+                        (delay, every)
+                    }),
+                velocity: row
+                    .extra
+                    .get("velocity")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
                 ..Default::default()
             };
             match &row.action {
@@ -1809,6 +1841,74 @@ mod tests {
         c.poll(std::time::Instant::now());
         let shown = text(&c.take_output());
         assert_eq!(shown, ["Lower to 20%"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_2_1_repeat_curves_pressure_and_velocity() {
+        let dir = std::env::temp_dir().join(format!("opendj-v21-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Rows.opendj-mapping");
+        std::fs::write(
+            &path,
+            r#"{ "format": "opendj-mapping", "version": 2, "name": "Rows",
+                 "rows": [
+                   { "midi": "90 01", "bind": "[Test],flip", "repeat": "30 ms", "repeat_delay": "60 ms" },
+                   { "midi": "B0 02", "bind": "[Test],curved", "curve": "log" },
+                   { "midi": "B0 03", "bind": "[Test],straight" },
+                   { "midi": "A0 24", "bind": "[Test],poly" },
+                   { "midi": "D0", "bind": "[Test],chan" },
+                   { "midi": "90 05", "bind": "[Test],vel", "velocity": true }
+                 ] }"#,
+        )
+        .unwrap();
+        let built = crate::mapping::Mapping::load(&path).unwrap();
+        let reg = opendj_control::ControlRegistry::new();
+        use opendj_control::Behavior;
+        let g = "[Test]";
+        reg.create(g, "flip", 0.0, 0.0, 1.0, Behavior::Toggle);
+        for k in ["curved", "straight", "poly", "chan", "vel"] {
+            reg.create(g, k, 0.0, 0.0, 1.0, Behavior::Linear);
+        }
+        let get = |k: &str| reg.get(g, k).unwrap().get();
+        let mut c = crate::Controller::new("Rows", built, reg.clone()).unwrap();
+
+        // Held: one flip on the press, then one every 30 ms after 60 ms.
+        let flip = reg.get(g, "flip").unwrap();
+        let start = flip.version();
+        c.receive(&[0x90, 0x01, 0x7F]);
+        assert_eq!(flip.version() - start, 1);
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_millis(200) {
+            c.poll(std::time::Instant::now());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        let held = flip.version() - start;
+        assert!((3..=7).contains(&held), "{held} flips in 200 ms");
+        c.receive(&[0x80, 0x01, 0x00]);
+        let after = flip.version();
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        c.poll(std::time::Instant::now());
+        assert_eq!(flip.version(), after, "repeats stop on release");
+
+        // Faders sweep up to half way: the log curve is past half, the
+        // plain one at it. Pressure (poly and channel) moves like a knob.
+        for v in (0..=64u8).step_by(4) {
+            c.receive(&[0xB0, 0x02, v]);
+            c.receive(&[0xB0, 0x03, v]);
+            c.receive(&[0xA0, 0x24, v]);
+            c.receive(&[0xD0, v]);
+        }
+        assert!((get("straight") - 0.5).abs() < 0.02, "{}", get("straight"));
+        assert!(get("curved") > 0.65, "{}", get("curved"));
+        assert!((get("poly") - 0.5).abs() < 0.02, "{}", get("poly"));
+        assert!((get("chan") - 0.5).abs() < 0.02, "{}", get("chan"));
+
+        // Velocity: a soft hit sets about half; letting go leaves it.
+        c.receive(&[0x90, 0x05, 0x40]);
+        assert!((get("vel") - 0.5).abs() < 0.02, "{}", get("vel"));
+        c.receive(&[0x80, 0x05, 0x00]);
+        assert!((get("vel") - 0.5).abs() < 0.02, "{}", get("vel"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

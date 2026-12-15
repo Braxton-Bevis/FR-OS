@@ -117,8 +117,8 @@ pub struct Drawing {
 }
 
 pub const CONTROL_KINDS: &[&str] = &[
-    "button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "meter",
-    "screen",
+    "button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "pressure",
+    "meter", "screen",
 ];
 pub const ENCODINGS: &[&str] = &["absolute", "rel64", "twos", "signbit"];
 pub const CATEGORIES: &[&str] = &[

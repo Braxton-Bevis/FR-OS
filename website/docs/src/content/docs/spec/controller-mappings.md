@@ -100,9 +100,9 @@ Each control:
 
 | Field | | What it is |
 | --- | --- | --- |
-| `kind` | required | `button`, `pad`, `knob`, `encoder` (endless), `fader`, `jog`, `touch`, `switch`, `strip` (touch strip), `meter` (output only) or `screen` (output only). |
+| `kind` | required | `button`, `pad`, `knob`, `encoder` (endless), `fader`, `jog`, `touch`, `switch`, `strip` (touch strip), `pressure` (a pad's aftertouch, 2.1), `meter` (output only) or `screen` (output only). |
 | `label` | optional | What is printed on the controller. |
-| `midi` | one of | The message it sends: `"90 0B"` (status and number in hex), `"B0 00+B0 20"` (14-bit, MSB then LSB) or `"E0"` (pitch bend). A Note On control's release is its Note Off (or Note On with velocity 0). |
+| `midi` | one of | The message it sends: `"90 0B"` (status and number in hex), `"B0 00+B0 20"` (14-bit, MSB then LSB), `"E0"` (pitch bend), `"A0 24"` (poly aftertouch of note 24) or `"D0"` (channel pressure). A Note On control's release is its Note Off (or Note On with velocity 0). |
 | `hid` | one of | Where it sits in a HID input report: `report`, `byte`, and `bit` (one bit) or `bits` (a value). |
 | `release` | optional | The release message, when it isn't the Note Off of `midi`. |
 | `encoding` | optional | For encoders and jogs: `absolute` (default), `rel64` (64 = still, 65 = one step right), `twos` (1 right, 127 left) or `signbit` (1 right, 65 left). |
@@ -254,6 +254,10 @@ A row says what one control does, on one condition.
 | `speed` | optional | For encoders: steps are multiplied by this; 0 for as sent. |
 | `fine` | optional | For encoders: a condition (`"shift"`); while it holds, moves are a tenth as big. |
 | `steps` | optional | For an encoder row with `script`: the line gets the clicks, not a position. |
+| `accel` | optional | 2.1. For encoders, 0 to 1: the faster it turns, the more each click counts (up to 1 + 7 × `accel` times). 0 or absent: as sent. |
+| `curve` | optional | 2.1. For faders and knobs: `linear` (default), `log` (more movement low down), `exp`, or a power (`log` is 0.5, `exp` 2), applied to the hardware's 0 to 1 before `range`. |
+| `repeat` | optional | 2.1. For a press row: it acts again this often while the control is held (`"80 ms"`, `"1 beat"`), after `repeat_delay` (default `"400 ms"`). |
+| `velocity` | optional | 2.1. On a pad or key: the press hands how hard it was hit, 0 to 1, to the bound control (a sample's level) or as `{velocity}` to the script, instead of 1; letting go leaves the control where it is. |
 | `by_position` | optional | The row's deck follows `deck_order`. |
 | `off` | optional | The row is kept but does nothing (imports use it for actions the app can't do). |
 | `remove` | optional | In an override: take this control's rows on this `if` and `when` away. |
@@ -329,6 +333,7 @@ and `opendj mapping validate` checks a file from the command line.
 
 | Version | Date | What changed |
 | --- | --- | --- |
+| 2.1 draft | 2026-12-15 | Rows: `repeat`, `repeat_delay`, `accel`, `curve`, `velocity`; `pressure` controls and aftertouch messages (`"A0 24"`, `"D0"`). |
 | 2.0 | 2026-12-12 | Published as a standard: every mapping bundled with openDJ uses it. |
 | 2.0 draft | 2026-12-12 | A device control's `encoding` (`rel64`, `twos`, `signbit`) sets how its encoder rows read clicks; screens' `show` message; `"options": ["button"]` on script rows. |
 | 2.0 draft | 2026-12-12 | `[InstrumentN],macro1..32` follow the instrument's macro page; lights with `show: value` and `color` (`page`); rgb light `message`; rows with `fine`. |

@@ -508,6 +508,35 @@ pub fn mapping(m: &Mapping, d: Option<&Device>) -> Vec<Issue> {
         if let Some(c) = &r.fine {
             check_condition(&mut o, &format!("{p}/fine"), c);
         }
+        for (field, text) in [("repeat", &r.repeat), ("repeat_delay", &r.repeat_delay)] {
+            if let Some(t) = text {
+                if !valid_duration(t) {
+                    o.err(
+                        format!("{p}/{field}"),
+                        format!("{t:?} isn't like \"80 ms\" or \"1 beat\""),
+                    );
+                }
+            }
+        }
+        if r.repeat_delay.is_some() && r.repeat.is_none() {
+            o.warn(format!("{p}/repeat_delay"), "does nothing without repeat");
+        }
+        if r.repeat.is_some() && !matches!(r.when.as_deref(), None | Some("press")) {
+            o.err(format!("{p}/repeat"), "only press rows repeat");
+        }
+        if let Some(a) = r.accel {
+            if !(0.0..=1.0).contains(&a) {
+                o.err(format!("{p}/accel"), "must be within 0 to 1");
+            }
+        }
+        if let Some(c) = &r.curve {
+            if crate::mapping::curve_power(c).is_none() {
+                o.err(
+                    format!("{p}/curve"),
+                    format!("{c} isn't linear, log, exp or a power above 0 (up to 10)"),
+                );
+            }
+        }
         if r.remove && m.based_on.is_none() {
             o.warn(&p, "remove does nothing without based_on");
         }
@@ -864,6 +893,43 @@ mod tests {
         assert!(!valid_bind("[Channel1]play"));
         assert!(!is_app_state_word("deck9.playing"));
         assert!(!is_app_state_word("deck1.dancing"));
+    }
+
+    #[test]
+    fn version_2_1_row_fields() {
+        let m: Mapping = serde_json::from_value(serde_json::json!({
+            "format": "opendj-mapping", "version": 2, "name": "t",
+            "rows": [
+                { "midi": "90 01", "bind": "[Library],MoveDown", "repeat": "80 ms", "repeat_delay": "1 beat" },
+                { "midi": "B0 02", "bind": "[Channel1],volume", "curve": "log" },
+                { "midi": "B0 03", "bind": "[Channel1],pregain", "curve": 2.5 },
+                { "midi": "B0 04", "bind": "[Library],MoveVertical", "accel": 0.5 },
+                { "midi": "A0 24", "bind": "[Channel1],filter" },
+                { "midi": "D0", "bind": "[Channel1],filter" },
+                { "midi": "90 05", "bind": "[Sampler1],pregain", "velocity": true },
+                { "midi": "90 06", "bind": "[Library],MoveUp", "repeat": "soon" },
+                { "midi": "90 07", "bind": "[Library],MoveUp", "repeat": "80 ms", "when": "release" },
+                { "midi": "B0 08", "bind": "[Channel1],volume", "curve": "wobbly" },
+                { "midi": "B0 09", "bind": "[Channel1],volume", "accel": 2 }
+            ]
+        }))
+        .unwrap();
+        let issues = mapping(&m, None);
+        let errs: Vec<&str> = issues
+            .iter()
+            .filter(|i| i.level == Level::Error)
+            .map(|i| i.path.as_str())
+            .collect();
+        assert_eq!(
+            errs,
+            [
+                "rows/7/repeat",
+                "rows/8/repeat",
+                "rows/9/curve",
+                "rows/10/accel"
+            ],
+            "{issues:?}"
+        );
     }
 
     #[test]

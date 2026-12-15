@@ -143,6 +143,22 @@ pub const MODIFIER_TYPES: &[&str] = &[
 ];
 pub const WHENS: &[&str] = &["press", "release", "long", "tap", "double"];
 pub const TAKEOVERS: &[&str] = &["jump", "pickup", "scale"];
+pub const CURVES: &[&str] = &["linear", "log", "exp"];
+
+/// A row's `curve` as a power: `log` 0.5, `exp` 2, a number as it is;
+/// `None` when it isn't one.
+pub fn curve_power(v: &Value) -> Option<f64> {
+    match v {
+        Value::String(s) => match s.as_str() {
+            "linear" => Some(1.0),
+            "log" => Some(0.5),
+            "exp" => Some(2.0),
+            _ => None,
+        },
+        Value::Number(n) => n.as_f64().filter(|p| *p > 0.0 && *p <= 10.0),
+        _ => None,
+    }
+}
 
 /// What one control does on one condition.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -181,6 +197,22 @@ pub struct Row {
     /// For encoders: while this condition holds, moves are a tenth as big.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fine: Option<String>,
+    /// 2.1: a press row acts again every this long while held (`"80 ms"`,
+    /// `"1 beat"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
+    /// 2.1: how long a held press waits before repeating (400 ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat_delay: Option<String>,
+    /// 2.1: for encoders, 0 to 1: how much faster turns multiply clicks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accel: Option<f64>,
+    /// 2.1: a pad's press hands its velocity (0 to 1) instead of 1.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub velocity: bool,
+    /// 2.1: for faders and knobs: `linear`, `log`, `exp` or a power.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<Value>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub by_position: bool,
     #[serde(default, skip_serializing_if = "is_false")]

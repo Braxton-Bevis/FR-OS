@@ -215,6 +215,14 @@
         "speed": { "type": "number", "minimum": 0, "description": "An encoder's steps times this; 0 for as sent." },
         "steps": { "type": "boolean" },
         "fine": { "type": "string", "description": "A condition: while it holds, an encoder moves a tenth as far." },
+        "repeat": { "type": "string", "pattern": "^[0-9.]+ ?(ms|s|beats?|bars?)$", "description": "2.1: a press row acts again this often while held (\"80 ms\", \"1 beat\")." },
+        "repeat_delay": { "type": "string", "pattern": "^[0-9.]+ ?(ms|s|beats?|bars?)$", "description": "2.1: how long a held press waits before repeating; 400 ms if left out." },
+        "accel": { "type": "number", "minimum": 0, "maximum": 1, "description": "2.1: for encoders, how much faster turns multiply the clicks; 0 for none." },
+        "velocity": { "type": "boolean", "description": "2.1: a pad's press hands its velocity (0 to 1) to the bound control, or {velocity} to the script, instead of 1." },
+        "curve": {
+          "oneOf": [{ "enum": ["linear", "log", "exp"] }, { "type": "number", "exclusiveMinimum": 0, "maximum": 10 }],
+          "description": "2.1: for faders and knobs, the response: log (0.5), exp (2) or a power, applied before range."
+        },
         "by_position": { "type": "boolean" },
         "off": { "type": "boolean" },
         "remove": { "type": "boolean" },

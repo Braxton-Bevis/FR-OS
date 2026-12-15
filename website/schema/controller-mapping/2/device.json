@@ -75,7 +75,7 @@
     "midi": {
       "type": "string",
       "description": "A MIDI message: status and number in hex (\"90 0B\"), a 14-bit pair (\"B0 00+B0 20\") or pitch bend (\"E0\").",
-      "pattern": "^([89ABCDEabcde][0-9A-Fa-f] [0-7][0-9A-Fa-f](\\+[89ABCDEabcde][0-9A-Fa-f] [0-7][0-9A-Fa-f])?|[Ee][0-9A-Fa-f])$"
+      "pattern": "^([89ABCDEabcde][0-9A-Fa-f] [0-7][0-9A-Fa-f](\\+[89ABCDEabcde][0-9A-Fa-f] [0-7][0-9A-Fa-f])?|[EeDd][0-9A-Fa-f])$"
     },
     "message": {
       "type": "string",
@@ -87,8 +87,8 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "meter", "screen"],
-          "description": "meter and screen are outputs only."
+          "enum": ["button", "pad", "knob", "encoder", "fader", "jog", "touch", "switch", "strip", "pressure", "meter", "screen"],
+          "description": "meter and screen are outputs only. pressure (2.1): a pad's aftertouch, A0 (poly) or D0 (channel)."
         },
         "label": { "type": "string", "description": "The label printed on the controller." },
         "midi": { "$ref": "#/$defs/midi" },

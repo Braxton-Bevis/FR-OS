@@ -2,7 +2,7 @@
 
 ## 1. Spec
 
-- [ ] 1.1 Spec page, schemas (2.0 and 2.1), changelog: `repeat`, `repeat_delay`, `accel`, `velocity`, `curve`, `pressure` controls
+- [x] 1.1 Spec page, schemas (2.0 and 2.1), changelog: `repeat`, `repeat_delay`, `accel`, `velocity`, `curve`, `pressure` controls
 - [ ] 1.2 Lights `blink N beat|bar`; openDJscript `wait`
 - [ ] 1.3 Device `display` controls (size, pixels, hid/usb transport) and light `draw` views
 - [ ] 1.4 Device/mapping `clock`
@@ -10,12 +10,12 @@
 
 ## 2. Runtime: small
 
-- [ ] 2.1 Repeat while held
-- [ ] 2.2 Encoder acceleration
-- [ ] 2.3 Velocity to bound controls and scripts; aftertouch messages as pressure controls
+- [x] 2.1 Repeat while held
+- [x] 2.2 Encoder acceleration
+- [x] 2.3 Velocity to bound controls and scripts; aftertouch messages as pressure controls
 - [ ] 2.4 Beat-synced blink
 - [ ] 2.5 `wait` in chained openDJscript lines
-- [ ] 2.6 Fader and knob curves
+- [x] 2.6 Fader and knob curves
 
 ## 3. Clock
 

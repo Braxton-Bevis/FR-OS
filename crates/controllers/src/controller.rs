@@ -33,6 +33,10 @@ pub struct Controller {
     fourteen_bit: Vec<(Input, u8)>,
     /// Each smoothed knob or fader's last value sent on, by its message.
     smoothed: std::collections::HashMap<(u8, u8), f64>,
+    /// When each accelerated encoder last turned, by its message.
+    turned: std::collections::HashMap<(u8, u8), Instant>,
+    /// 2.1 `repeat` rows held down: they act again when due.
+    repeating: Vec<Repeating>,
     outputs: Vec<OutputState>,
     /// When to send every LED again. Some controllers (the DDJ-FLX4) ignore
     /// what arrives while they are still starting up, so the states sent
@@ -66,6 +70,18 @@ pub struct Controller {
 
 /// The device an HID mapping talks to when there is none (a test, or the
 /// Controller Editor reading the mapping): writes go nowhere.
+/// A held press on a 2.1 `repeat` row.
+struct Repeating {
+    /// The message's status (Note On for notes) and number, as `receive`
+    /// keys it.
+    key: (u8, u8),
+    status: u8,
+    control: u8,
+    value: u8,
+    input: Input,
+    next: Instant,
+}
+
 struct NoDevice;
 
 impl Io for NoDevice {
@@ -187,6 +203,17 @@ fn clicks(options: Options, value: f64) -> f64 {
     }
 }
 
+/// How much an accelerated encoder's clicks count: 1 at a click every
+/// 150 ms or slower, up to `1 + 7 * accel` at a click every 19 ms or faster.
+fn accel_factor(accel: f64, since_last: Option<Duration>) -> f64 {
+    let Some(dt) = since_last else {
+        return 1.0;
+    };
+    let ms = (dt.as_secs_f64() * 1000.0).max(1.0);
+    let rate = (150.0 / ms).clamp(1.0, 8.0);
+    1.0 + accel.clamp(0.0, 1.0) * (rate - 1.0)
+}
+
 /// `getParameterForMidi` of a potmeter, for soft takeover.
 fn parameter_for_midi(midi: f64) -> f64 {
     if midi > 64.0 {
@@ -214,6 +241,10 @@ impl Controller {
             return v;
         }
         if is_absolute(o) {
+            let v = match feel.curve {
+                Some(p) => (v / 127.0).clamp(0.0, 1.0).powf(p) * 127.0,
+                None => v,
+            };
             let v = in_range(feel.range, v);
             if feel.smooth <= 0.0 {
                 return v;
@@ -231,18 +262,30 @@ impl Controller {
             self.smoothed.insert(key, s);
             return s;
         }
-        if feel.speed <= 0.0 {
+        let speed = if feel.speed > 0.0 { feel.speed } else { 1.0 } * self.accel(input, key);
+        if speed == 1.0 {
             return v;
         }
         if o.has(Options::SELECT_KNOB) || o.has(Options::SPREAD64) {
-            return v * feel.speed;
+            return v * speed;
         }
-        let out = prev + (v - prev) * feel.speed;
+        let out = prev + (v - prev) * speed;
         if o.has(Options::ROT64) || o.has(Options::ROT64_INV) || o.has(Options::ROT64_FAST) {
             out.clamp(0.0, 127.0)
         } else {
             out
         }
+    }
+
+    /// 2.1 `accel`: how much this turn's clicks count, from how soon it
+    /// came after the last one on the same message (1 when slow).
+    fn accel(&mut self, input: &Input, key: (u8, u8)) -> f64 {
+        if input.feel.accel <= 0.0 {
+            return 1.0;
+        }
+        let now = Instant::now();
+        let last = self.turned.insert(key, now);
+        accel_factor(input.feel.accel, last.map(|t| now.duration_since(t)))
     }
 
     /// Loads the mapping's scripts and calls their `init` functions.
@@ -344,6 +387,8 @@ impl Controller {
             prefixes,
             fourteen_bit: Vec::new(),
             smoothed: std::collections::HashMap::new(),
+            turned: std::collections::HashMap::new(),
+            repeating: Vec::new(),
             outputs,
             resend_at: Some(Instant::now() + RESEND_AFTER),
             debug: std::env::var_os("OPENDJ_MIDI_DEBUG").is_some(),
@@ -450,11 +495,17 @@ impl Controller {
             }
             return;
         }
-        let control = self
-            .host
-            .borrow()
-            .routed_input(status, msg.get(1).copied().unwrap_or(0));
-        let value = msg.get(2).copied().unwrap_or(0);
+        // Channel pressure's one data byte is its value.
+        let (control, value) = if status & 0xF0 == 0xD0 {
+            (0, msg.get(1).copied().unwrap_or(0))
+        } else {
+            (
+                self.host
+                    .borrow()
+                    .routed_input(status, msg.get(1).copied().unwrap_or(0)),
+                msg.get(2).copied().unwrap_or(0),
+            )
+        };
         self.host.borrow_mut().input = Some((status, control));
         // Pitch bend's second byte is the low half of its value.
         let key = if status & 0xF0 == 0xE0 { 0 } else { control };
@@ -462,9 +513,39 @@ impl Controller {
         let taken = self
             .rows
             .modifier_message(&registry, status, key, value, Instant::now());
+        // A release (or Note Off) ends the repeats of its press.
+        let note_key = if status & 0xF0 == 0x80 {
+            (0x90 | (status & 0x0F), key)
+        } else {
+            (status, key)
+        };
+        let pressed = status & 0xF0 != 0x80 && value > 0;
+        if !pressed {
+            self.repeating.retain(|r| r.key != note_key);
+        }
         if let Some(inputs) = self.mapping.inputs.get(&(status, key)).cloned() {
             if !taken {
+                let now = Instant::now();
+                let bpm = crate::modifiers::leading_bpm(&registry);
                 for input in self.rows.shown_through(&registry, &inputs) {
+                    if let (true, Some((delay, _))) = (pressed, input.repeat) {
+                        if self.rows.input_holds(&registry, input) {
+                            self.repeating.retain(|r| {
+                                !(r.key == note_key
+                                    && r.input.action == input.action
+                                    && r.input.key == input.key
+                                    && r.input.group == input.group)
+                            });
+                            self.repeating.push(Repeating {
+                                key: note_key,
+                                status,
+                                control,
+                                value,
+                                input: input.clone(),
+                                next: now + delay.duration(bpm),
+                            });
+                        }
+                    }
                     self.process(input, status, control, value);
                 }
             }
@@ -567,7 +648,8 @@ impl Controller {
                 (((value as u32) << 7) | control as u32) as f64 / 16383.0
             } else if input.options.has(Options::SELECT_KNOB) {
                 // A relative encoder's clicks.
-                let clicks = clicks(input.options, value as f64);
+                let clicks =
+                    clicks(input.options, value as f64) * self.accel(input, (status, control));
                 if fine_now {
                     clicks * FINE
                 } else {
@@ -595,6 +677,14 @@ impl Controller {
             return;
         }
         let target = self.host.borrow().resolve(&input.group, &input.key);
+        // 2.1 `velocity`: a press sets the control to how hard it was hit;
+        // letting go leaves it there.
+        if input.velocity && (opcode == 0x90 || opcode == 0x80) {
+            if opcode == 0x90 && value > 0 {
+                target.set_from_midi(false, value as f64);
+            }
+            return;
+        }
         if target.is_potmeter() && !self.mapping.screens.is_empty() {
             self.touched = Some((input.group.clone(), input.key.clone(), Instant::now()));
         }
@@ -738,6 +828,7 @@ impl Controller {
         for id in due {
             self.script.fire_timer(id);
         }
+        self.repeat_due(now);
         // Callbacks can change more controls; a few rounds settle chains of
         // connections without letting a feedback loop spin forever.
         for _ in 0..4 {
@@ -812,11 +903,40 @@ impl Controller {
         out
     }
 
+    /// Held `repeat` rows that are due act again.
+    fn repeat_due(&mut self, now: Instant) {
+        if self.repeating.is_empty() {
+            return;
+        }
+        let bpm = crate::modifiers::leading_bpm(&self.host.borrow().registry);
+        let mut due = Vec::new();
+        for r in &mut self.repeating {
+            if r.next <= now {
+                let every = r.input.repeat.map(|(_, e)| e.duration(bpm));
+                let every = every
+                    .unwrap_or(Duration::from_millis(80))
+                    .max(Duration::from_millis(10));
+                // Late (a busy thread): carry on from now, don't burst.
+                r.next = (r.next + every).max(now + every / 2);
+                due.push((r.input.clone(), r.status, r.control, r.value));
+            }
+        }
+        for (input, status, control, value) in due {
+            // A bound button lets go first, so a control that acts on
+            // presses sees a new one.
+            if input.action.is_none() && !input.options.has(Options::SCRIPT) {
+                self.process(&input, status, control, 0);
+            }
+            self.process(&input, status, control, value);
+        }
+    }
+
     pub fn next_deadline(&self) -> Option<Instant> {
         [
             self.host.borrow().next_deadline(),
             self.resend_at,
             self.rows.next_deadline(),
+            self.repeating.iter().map(|r| r.next).min(),
         ]
         .into_iter()
         .flatten()
@@ -915,7 +1035,18 @@ fn serde_str(s: &str) -> String {
 
 #[cfg(test)]
 mod feel_tests {
-    use super::in_range;
+    use super::{accel_factor, in_range};
+    use std::time::Duration;
+
+    #[test]
+    fn faster_turns_count_for_more() {
+        let ms = |n| Some(Duration::from_millis(n));
+        assert_eq!(accel_factor(0.5, None), 1.0);
+        assert_eq!(accel_factor(0.5, ms(300)), 1.0);
+        assert_eq!(accel_factor(0.0, ms(5)), 1.0);
+        assert!((accel_factor(0.5, ms(75)) - 1.5).abs() < 1e-9);
+        assert!((accel_factor(1.0, ms(5)) - 8.0).abs() < 1e-9);
+    }
 
     #[test]
     fn a_range_squeezes_the_hardware_into_part_of_the_control() {
