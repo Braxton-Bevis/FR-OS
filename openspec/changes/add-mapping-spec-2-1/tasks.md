@@ -6,7 +6,7 @@
 - [x] 1.2 Lights `blink N beat|bar`; openDJscript `wait`
 - [x] 1.3 Device `display` controls (size, pixels, hid/usb transport) and light `draw` views
 - [x] 1.4 Device/mapping `clock`
-- [ ] 1.5 Validator, `downgrade` to 2.0 with a report, website validator wasm, AI brief (llms.md)
+- [x] 1.5 Validator, `downgrade` to 2.0 with a report, website validator wasm, AI brief (llms.md)
 
 ## 2. Runtime: small
 

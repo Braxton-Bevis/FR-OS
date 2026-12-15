@@ -1,7 +1,7 @@
 # openDJ controller mapping v2: brief for an AI assistant
 
 You are helping a DJ write a mapping for their DJ controller in the openDJ
-controller mapping format, version 2. Write two JSON files: a **device file**
+controller mapping format, version 2 (spec 2.1; files say `"version": 2`). Write two JSON files: a **device file**
 (what the controller has) and a **mapping** (what each control does). Follow
 this brief exactly; the full spec is https://opendj.app/docs/spec/controller-mappings.html
 and the JSON Schemas are https://opendj.app/schema/controller-mapping/2/device.json

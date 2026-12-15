@@ -57,7 +57,7 @@
 <main id="main">
   <div class="wrap page-end">
     <header class="ph">
-      <p class="kicker"><a href="/make/">Make</a> · Version 2.0 · CC0</p>
+      <p class="kicker"><a href="/make/">Make</a> · Version 2.1 · CC0</p>
       <h1>The open controller mapping standard</h1>
       <p class="lede">One file says what a DJ controller has. Another says what each control does. Both are plain JSON that any DJ app can read and write: open or closed, free or paid, no permission needed.</p>
     </header>
@@ -76,7 +76,7 @@
         <h2>Use it</h2>
         <p class="sub">Everything you need to read, write and check the files.</p>
         <ol class="steps-list">
-          <li><div><h3>Read the spec <span class="badge badge-ok">2.0</span></h3><p>Device files, mappings, modifiers, conditions, rows, lights, screens, overrides and what a conforming app must do.</p><p class="where"><a href="/docs/spec/controller-mappings.html">Specification</a></p></div></li>
+          <li><div><h3>Read the spec <span class="badge badge-ok">2.1</span></h3><p>Device files, mappings, modifiers, conditions, rows, lights, text and pixel screens, MIDI clock, overrides and what a conforming app must do.</p><p class="where"><a href="/docs/spec/controller-mappings.html">Specification</a></p></div></li>
           <li><div><h3>Write one with an AI assistant</h3><p>A one-page brief of the format for ChatGPT, Claude or any coding assistant: the rules, the control names, the common app controls and a complete small example. Give it the brief and your controller's MIDI chart, and ask for a device file and a mapping.</p><p class="where"><a href="/make/mapping-standard/llms.md">AI brief (llms.md)</a> · <a href="#" id="copy-brief">Copy it</a></p></div></li>
           <li><div><h3>Validate against the JSON Schemas</h3><p>Point your editor or CI at the schemas, or run <code>opendj mapping validate</code> for the checks a schema can't do (names that exist in the device file, conditions that parse).</p><p class="where"><a href="/schema/controller-mapping/2/device.json">device.json</a> · <a href="/schema/controller-mapping/2/mapping.json">mapping.json</a> · <a href="https://github.com/openwave-studio/opendj/tree/main/website/schema/controller-mapping/2/examples">Examples</a></p></div></li>
           <li><div><h3>Convert what you have</h3><p><code>opendj mapping convert</code> turns Mixxx, Traktor, VirtualDJ, rekordbox and djay mappings into version 2, turning script handlers that only set one control into plain rows, checked by running both side by side.</p><p class="where"><a href="/docs/guide/command-line.html">Command line</a></p></div></li>

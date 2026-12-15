@@ -457,6 +457,17 @@ impl Ctx<'_> {
                 v.insert("encoding".into(), json!(e));
             }
         }
+        // 2.1 feel: a version 1 file can't say it.
+        if !self.runtime {
+            let what = row.control.as_deref().or(row.midi.as_deref()).unwrap_or("");
+            for field in ["repeat", "repeat_delay", "accel", "velocity", "curve"] {
+                if v.remove(field).is_some() {
+                    self.report.push(format!(
+                        "row on '{what}': `{field}` needs a version 2.1 app; left out"
+                    ));
+                }
+            }
+        }
         let mut problem = None;
         if let (true, Some(text)) = (self.runtime, &row.condition) {
             v.insert("layer".into(), json!(text));
@@ -619,6 +630,27 @@ mod tests {
       },
       "palettes": { "pads": { "red": 1, "green": 25 } }
     }"#;
+
+    #[test]
+    fn version_2_1_row_feel_is_reported_for_version_1_and_kept_for_the_runtime() {
+        let d = Device::from_json(DEVICE).unwrap();
+        let m = Mapping::from_json(
+            r#"{ "format": "opendj-mapping", "version": 2, "name": "T", "device": "Tiny",
+                 "rows": [ { "control": "deck1.play", "bind": "[Channel1],play", "repeat": "80 ms" },
+                           { "control": "deck1.tempo", "bind": "[Channel1],rate", "curve": "log" } ] }"#,
+        )
+        .unwrap();
+        let old = to_v1(&m, Some(&d));
+        let said = old.report.join("\n");
+        assert!(
+            said.contains("'deck1.play': `repeat` needs a version 2.1 app"),
+            "{said}"
+        );
+        assert!(said.contains("'deck1.tempo': `curve`"), "{said}");
+        assert!(!old.value.to_string().contains("repeat"));
+        let rt = for_runtime(&m, Some(&d)).value.to_string();
+        assert!(rt.contains("\"repeat\":\"80 ms\"") && rt.contains("\"curve\":\"log\""));
+    }
 
     #[test]
     fn set_up_messages_device_first_and_mapping_last_away() {
