@@ -1,0 +1,157 @@
+// Small vector pictograms and table controls for the touch browser.
+import { TrackRow } from "../../app/ui/library_state.slint";
+
+component RailGlyph inherits Path {
+    width: 28px;
+    height: 28px;
+    viewbox-width: 32;
+    viewbox-height: 32;
+    stroke-width: 1.9px;
+    stroke: #fafafa;
+    fill: transparent;
+}
+
+export component CategoryRail inherits Rectangle {
+    in property <string> source-name;
+    in property <int> active;
+    callback choose(int);
+    width: 88px;
+    background: #0a0b0c;
+    Rectangle {
+        x: 0px; y: 0px; height: 42px; width: parent.width;
+        background: #151719;
+        Rectangle { y: 0px; height: 4px; background: #1edce3; }
+        Text {
+            x: 4px; width: parent.width - 8px; height: parent.height;
+            color: #fcfcfc; font-size: 14px; font-weight: 700;
+            text: root.source-name; overflow: elide;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    property <length> cell: max(47px, min(91px, (root.height - 42px) / 6));
+    for name[i] in ["TRACK", "ARTIST", "ALBUM", "KEY", "PLAYLIST", "FOLDER"]: Rectangle {
+        y: 42px + i * root.cell;
+        height: root.cell;
+        width: parent.width;
+        background: hit.pressed ? #1675ab : root.active == i ? #025d84 : #0a0b0c;
+        if root.active == i: Rectangle { x: 0px; width: 4px; background: #f7feff; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: #373737; }
+        Rectangle {
+            width: 28px; height: 28px;
+            x: (parent.width - self.width) / 2; y: (parent.height - 45px) / 2;
+            if i == 0: RailGlyph { commands: "M11 24V7L27 4V21 M11 11L27 8 M11 24C11 29 2 31 2 26C2 21 11 19 11 24Z M27 21C27 26 18 28 18 23C18 18 27 16 27 21Z"; }
+            if i == 1: RailGlyph { commands: "M10 10C10 1 22 1 22 10C22 19 10 19 10 10Z M4 28C4 15 28 15 28 28Z"; }
+            if i == 2: RailGlyph { commands: "M16 3C33 3 33 29 16 29C-1 29 -1 3 16 3Z M16 12C21 12 21 20 16 20C11 20 11 12 16 12Z M7 16C7 11 11 7 16 7 M25 16C25 21 21 25 16 25"; }
+            if i == 3: RailGlyph { commands: "M3 6H29V26H3Z M10 6V26 M17 6V26 M24 6V26 M8 6V17H12V6 M15 6V17H19V6 M22 6V17H26V6"; }
+            if i == 4: RailGlyph { commands: "M3 6H19 M3 12H17 M3 18H13 M3 24H10 M24 23V9L30 12 M24 23C24 29 14 31 14 25C14 19 24 18 24 23Z"; }
+            if i == 5: RailGlyph { commands: "M2 6H12L16 10H30V26H2Z M2 13H30"; }
+        }
+        Text {
+            y: (parent.height + 11px) / 2; height: 18px; width: parent.width;
+            text: name; color: white; font-size: 12px; font-weight: 600;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+        hit := TouchArea { clicked => { root.choose(i); } }
+    }
+}
+
+export component BrowserButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback tap();
+    background: touch.pressed ? #167ec4 : active ? #036c9c : #27292b;
+    border-width: 1px; border-color: #525354;
+    Text {
+        text: root.text; color: root.enabled ? #f6f6f6 : #949494;
+        font-size: 15px; font-weight: 600; overflow: elide;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.tap(); } }
+}
+
+export component ColumnTitle inherits Rectangle {
+    in property <string> label;
+    in property <int> sort: -1;
+    in property <int> current: -1;
+    in property <bool> ascending;
+    in property <bool> centered;
+    callback choose(int);
+    background: hit.pressed ? #686868 : #494949;
+    Rectangle { x: parent.width - 1px; width: 1px; background: #181818; }
+    Text {
+        x: root.centered ? 0px : 10px; width: parent.width - self.x - 2px;
+        font-size: 16px; font-weight: 600; overflow: elide; color: #fafafa;
+        vertical-alignment: center; horizontal-alignment: root.centered ? center : left;
+        text: root.label + (root.sort >= 0 && root.sort == root.current ? root.ascending ? "  ▲" : "  ▼" : "");
+    }
+    hit := TouchArea {
+        enabled: root.sort >= 0;
+        clicked => { root.choose(root.sort); }
+    }
+}
+
+export component RowText inherits Text {
+    color: #fafafa;
+    font-size: 19px;
+    vertical-alignment: center;
+    overflow: elide;
+    wrap: no-wrap;
+}
+
+export component LoadPair inherits Rectangle {
+    in property <int> left-deck;
+    in property <int> right-deck;
+    callback load(int);
+    for d[i] in [root.left-deck, root.right-deck]: Rectangle {
+        x: i * (self.width + 7px);
+        width: (parent.width - 7px) / 2; height: parent.height;
+        Rectangle {
+            y: (parent.height - 31px) / 2; height: 31px;
+            background: tap.pressed ? #9edafa : #e1e2e3;
+            border-radius: 2px;
+            Text {
+                text: "LOAD " + (d + 1);
+                font-size: parent.width < 80px ? 14px : 17px;
+                font-weight: 600; color: #111417;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        tap := TouchArea { clicked => { root.load(d); } }
+    }
+}
+
+// The selected track's details stay available when LOAD occupies the
+// end of the ARTIST column. The labels sort the current result set.
+export component TrackInfo inherits Rectangle {
+    in property <TrackRow> item;
+    in property <int> sort-column;
+    in property <bool> ascending;
+    callback sort(int);
+    background: #171819;
+    Rectangle { y: 0px; height: 1px; background: #6c6c6c; }
+    property <length> step: min(112px, root.width * 0.16);
+    Rectangle {
+        x: 12px; width: parent.width - root.step * 3 - 20px;
+        RowText { y: 0px; height: 28px; width: parent.width; text: root.item.title; font-size: 18px; }
+        RowText {
+            y: 27px; height: 25px;
+            text: root.item.artist + (root.item.album == "" ? "" : "   /   " + root.item.album);
+            font-size: 15px; color: #c1c6cb;
+        }
+    }
+    for name[i] in ["BPM", "KEY", "TIME"]: Rectangle {
+        x: parent.width - (3 - i) * root.step;
+        width: root.step;
+        Rectangle { x: 0px; width: 1px; background: #3c3e40; }
+        RowText {
+            x: 9px; y: 0px; height: 23px; font-size: 13px; color: #a3c4d9;
+            text: name + (root.sort-column == i + 2 ? root.ascending ? " ▲" : " ▼" : "");
+        }
+        RowText {
+            x: 9px; y: 21px; height: 31px; width: parent.width - 10px;
+            text: [root.item.bpm, root.item.key, root.item.length][i];
+        }
+        TouchArea { clicked => { root.sort(i + 2); } }
+    }
+}

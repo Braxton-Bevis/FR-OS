@@ -1,0 +1,190 @@
+// This display and the timer editor read the same elapsed time. The Rust
+// frame timer owns the clock so closing the popup never pauses a set.
+import { Theme } from "../../app/ui/theme.slint";
+
+component TimerKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> lit;
+    in property <bool> available: true;
+    in property <bool> repeat-key;
+    callback activate();
+    horizontal-stretch: 1;
+    background: !available ? #161616 : key.pressed ? #005c9e : lit ? #007bd4 : #323232;
+    border-width: 1px;
+    border-color: lit && available ? #46b8ff : #484848;
+    Text {
+        text: root.label;
+        font-size: root.repeat-key ? 23px : 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.available ? #fff : #818181;
+    }
+    key := TouchArea {
+        enabled: root.available;
+        clicked => { if !root.repeat-key { root.activate(); } }
+        pointer-event(e) => {
+            if root.repeat-key && e.kind == PointerEventKind.down { root.activate(); }
+        }
+    }
+    // Short taps move once. A sustained press accelerates after the delay.
+    property <int> ticks;
+    Timer {
+        interval: 100ms;
+        running: root.repeat-key && key.pressed && root.available;
+        triggered => {
+            root.ticks += 1;
+            if root.ticks >= 5 { root.activate(); }
+        }
+    }
+    property <bool> held: key.pressed;
+    changed held => { if !root.held { root.ticks = 0; } }
+}
+
+export component RxTimer inherits Rectangle {
+    in-out property <bool> clock-running;
+    in-out property <bool> reset-clock;
+    in property <int> clock-seconds;
+
+    property <bool> countdown: true;
+    property <int> duration;
+    property <int> elapsed: reset-clock ? 0 : max(0, clock-seconds);
+    property <int> shown: countdown ? max(0, duration - elapsed) : elapsed;
+    property <bool> done: countdown && duration > 0 && elapsed >= duration;
+    property <bool> editable: !clock-running && elapsed == 0;
+    property <color> ink: done ? #ff922a : #fff;
+
+    pure function digits(n: int) -> string {
+        (n < 10 ? "0" : "") + n
+    }
+    pure function field(part: int) -> string {
+        digits(part == 0 ? floor(shown / 3600) : part == 1 ? mod(floor(shown / 60), 60) : mod(shown, 60))
+    }
+    function reset() {
+        clock-running = false;
+        reset-clock = true;
+    }
+    function toggle() {
+        if done { root.reset(); }
+        clock-running = !clock-running;
+    }
+    changed clock-seconds => {
+        if root.done && root.clock-running { root.clock-running = false; }
+    }
+
+    background: hit.pressed ? #373737 : #202020;
+    Path {
+        x: 7px; width: 18px; height: 21px;
+        viewbox-width: 20; viewbox-height: 23;
+        stroke: root.done || root.clock-running ? #ff922a : #bcbcbc;
+        fill: transparent; stroke-width: 1.5px;
+        commands: "M7 1 H13 M10 1 V4 M16 6 L18 4 M10 7 V13 L14 15 M10 4 A8.5 8.5 0 1 0 10 21 A8.5 8.5 0 1 0 10 4 Z";
+    }
+    Text {
+        x: 30px; width: 52px;
+        text: root.countdown ? "REMAIN" : "TIME";
+        font-size: 13px; font-weight: 400;
+        color: root.done ? root.ink : #dedede;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    Text {
+        x: 84px; width: 72px;
+        text: root.field(0) + ":" + root.field(1) + ":" + root.field(2);
+        font-family: Theme.number-font;
+        font-size: 15px; font-weight: 550;
+        color: root.ink;
+        horizontal-alignment: left;
+        vertical-alignment: center;
+    }
+    if root.countdown: Rectangle {
+        x: 160px; width: max(0px, parent.width - 168px); height: 4px;
+        background: #020202;
+        Rectangle {
+            x: 0px; width: parent.width * root.shown / max(1, root.duration);
+            background: root.shown <= 10 ? #ff922a : #008de5;
+        }
+    }
+    hit := TouchArea { clicked => { editor.show(); } }
+
+    editor := PopupWindow {
+        x: 0px; y: root.height + 2px; width: min(root.width, 432px);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #191919;
+            border-color: #555; border-width: 1px;
+            drop-shadow-blur: 12px; drop-shadow-color: #000000aa;
+        }
+        VerticalLayout {
+            padding: 9px; spacing: 6px;
+            HorizontalLayout {
+                height: 42px; spacing: 4px;
+                TimerKey {
+                    label: "COUNTDOWN"; lit: root.countdown; available: root.editable || root.countdown;
+                    activate => { root.countdown = true; }
+                }
+                TimerKey {
+                    label: "STOPWATCH"; lit: !root.countdown; available: root.editable || !root.countdown;
+                    activate => { root.countdown = false; }
+                }
+                TimerKey { width: 52px; label: "✕"; activate => { editor.close(); } }
+            }
+            if root.countdown: HorizontalLayout {
+                height: 42px; spacing: 4px;
+                for minutes in [5, 15, 30, 45, 60]: TimerKey {
+                    label: minutes + " min";
+                    lit: root.duration == minutes * 60;
+                    available: root.editable;
+                    activate => { root.duration = minutes * 60; }
+                }
+            }
+            if root.countdown && root.editable: HorizontalLayout {
+                height: 42px; spacing: 4px;
+                for step in [3600, 60, 1]: TimerKey {
+                    label: "+"; repeat-key: true;
+                    available: root.duration + step <= 359999;
+                    activate => { root.duration = min(359999, root.duration + step); }
+                }
+            }
+            HorizontalLayout {
+                height: 62px; spacing: 4px;
+                for unit[i] in ["HOURS", "MINUTES", "SECONDS"]: Rectangle {
+                    horizontal-stretch: 1; background: #050505;
+                    Text {
+                        y: 1px; height: 42px;
+                        text: root.field(i); font-family: Theme.number-font;
+                        font-size: 34px; color: root.ink;
+                    }
+                    Text {
+                        y: 43px; height: 16px;
+                        text: unit; color: #bcbcbc; font-size: 11px;
+                    }
+                }
+            }
+            if root.countdown && root.editable: HorizontalLayout {
+                height: 42px; spacing: 4px;
+                for step in [3600, 60, 1]: TimerKey {
+                    label: "−"; repeat-key: true;
+                    available: root.duration >= step;
+                    activate => { root.duration = max(0, root.duration - step); }
+                }
+            }
+            if !root.editable: Text {
+                height: 27px;
+                text: root.done ? "TIME UP" : root.clock-running ? "RUNNING" : "PAUSED   ·   Reset to change mode or duration";
+                font-size: 13px; color: root.done ? root.ink : #d3d3d3;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            HorizontalLayout {
+                height: 46px; spacing: 4px;
+                TimerKey { label: "RESET"; activate => { root.reset(); } }
+                TimerKey {
+                    label: root.done ? "RESTART" : root.clock-running ? "PAUSE" : root.elapsed > 0 ? "RESUME" : "START";
+                    lit: true;
+                    available: !root.countdown || root.duration > 0;
+                    activate => { root.toggle(); }
+                }
+            }
+        }
+    }
+}

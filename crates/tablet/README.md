@@ -6,8 +6,8 @@ stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
 See the [Simulator measurements](../../PERFORMANCE.md) and
-[landscape screenshots](../../docs/screenshots/ipad/build-2). iPad requests
-a 512-frame buffer by default. Change it in **Settings**.
+[landscape screenshots](../../docs/screenshots/ipad/build-3). iPad requests
+a 512-frame buffer by default. Change it in **MENU → Audio Output**.
 
 ## First session on iPad
 
@@ -16,17 +16,36 @@ open TestFlight and tap **Install** next to **FR-OS**. The demo runs
 with the iPad speakers and the bundled tracks. No computer, music
 folder or controller is required.
 
-The iPad starts on **Waveform**. The display follows the [XDJ-AZ
-playback workflow](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Part_names/Part_names.htm).
-Tap the time to change between elapsed and remaining. Tap a waveform to
-select that deck for the lower player on its side. The white line is the
-playhead. Drag a scrolling waveform left to move forward, or right to
-rewind. Tap or drag in a whole-track overview to jump directly to that
-point. Both gestures work during playback. Yellow shading marks the
-active loop, and seeking outside the loop exits it. The arrows beside Jump
-move by the displayed number of beats. Tap the number to change the step.
-Use the two bank switches under Beat FX for hot cues A–H and I–P. The
-eight pads above each title follow that player's bank.
+The iPad starts on **Waveform**. The layout follows the [XDJ-RX3
+display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
+Navigation runs along the top. The touch transports sit below the two
+players. Open **MENU** for audio, crossfader and tempo settings.
+
+- Tap the elapsed or remaining time to switch modes. Drag the large
+  waveform left to move forward or right to rewind. Tap or drag the small
+  track overview to jump to a position. Playback continues during both
+  gestures. Yellow markers show the loop. Seeking outside it exits the loop.
+- Tap the bar count to open Beat Jump. Tap the jump size to cycle through
+  steps. The counter counts down to the next stored cue, then forward when
+  there is no upcoming cue. Tap **QUANTIZE** to toggle snapping.
+- Tap **ZOOM** for 1, 2, 4, 8 or 16 bars. Tap the desired waveform before
+  opening **GRID**. Move the grid earlier or later, align it to the
+  playhead or lock it. These adjustments do not write to the USB export.
+- Tap **STATUS** to show eight cue pads per player. Tap **HOT CUE**
+  to switch between A–H and I–P. The two players follow their own banks.
+- Tap **BEAT FX** to bring up the four shortcuts and X-Pad. Choose the
+  effect or output in the right column. Swipe the X-Pad to change timing
+  or depth. With FX off, a touch applies the effect only while held.
+  Echo and Ping Pong have a 3/4-beat pad. Use the bin then a shortcut to
+  clear it. Tap an empty slot to store the active effect for this session.
+- Tap the stopwatch for a countdown or elapsed timer. The end alert is
+  visual so it stays out of the master mix. **INFO** shows the loaded
+  tracks and opens the controller list, rescan and color controls.
+
+**SYNC** stays paired while a deck pauses. The follower returns to the
+grid on resume or after a jog, scratch or scrub. It can take a few beats
+to settle. Tap SYNC off to keep a deliberate offset. The engine needs an
+accurate beat grid on each track. Changing tracks can change the leader.
 
 With an empty FR-OS Documents folder and no selected music folder, the
 app opens with four original practice tracks loaded and paused. Start
@@ -44,18 +63,17 @@ refinement. No sample files go onto a selected drive.
 Use **Source** to select your own local music instead. An empty external
 folder stays empty.
 
-- Tap **1** or **3** for the first row and **2** or **4** for the second
-  in two-channel mode. In four-channel mode those buttons choose the pair
-  for the mixer and effects. A green dot marks each playing channel.
-- Choose **1, 2, 4, 8 or 16** under **BARS** to resize the waveform view
-  for every channel. Each bar uses four beats of the source track. Until
-  tempo is available the display assumes 120 BPM. Zoom never seeks.
-- Use **Browse** to select a track and **Load** for the desired channel.
-  A double tap uses the first paused channel in view. Automix uses 1 and 2.
-- Tap **Waveform** for the performance screen. The whole-track strip appears when
-  space allows. Tap the strip to seek. Open **Mixer** or tap a row's channel
-  number to see the pads, tempo faders, EQ and crossfader. **FX** opens
-  the effects. Hot cue banks A and B follow the FLX10 PAGE control.
+- Tap the lower **DECK** number to switch 1/3 or 2/4. In **4 CH**, tap
+  a waveform to choose that side's active player. A green dot shows playback.
+- **BROWSE** opens the full track table. Select a song to show **LOAD**
+  for the two active players. A double tap uses a paused deck. Tap
+  **WAVEFORM** at the top left to return. In 4 CH, tap a deck number at
+  the bottom to change which layer its LOAD button targets.
+- **PLAYLIST** opens the playlist list. The rail also groups by artist,
+  album, key and folder. **KEY** shows neighbouring and relative keys.
+  **SEARCH** filters the current selection. Clear it with **END**.
+- **MIXER** opens the faders, EQ, pads and crossfader. **FX** opens the
+  per-deck effect controls. Automix uses decks 1 and 2.
 
 The decks reuse the desktop's control-bound parts
 (`crates/app/ui/controls.slint` and `deck.slint`): play, cue, SYNC,
@@ -67,10 +85,11 @@ awake while the app is open, and the sound comes back after a call.
 The mixer shows all four channel faders, meters and headphone cue buttons
 in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
 the selected left and right decks. The crossfader remains shared.
-The browser has sortable headers, **Include subfolders** and a folder
-and playlist tree. A third tap on a column restores the original order.
-Tap **Queue** to show or hide Automix and **+ Add** to queue the selected
-song. Hiding the queue keeps the mix running. FX has
+Use **FOLDER → SUBFOLDERS** to include nested folders. Tap a column
+to sort, again to reverse it and a third time to restore the source order.
+**#** restores that order directly. In the track table, **INFO** opens
+additional sorts including BPM, key and duration. **TAG LIST** shows
+Automix and **+ TAG** queues the selected song. Hiding the queue keeps the mix running. FX has
 each deck's three effects under it as cards, and the Beat FX and both
 decks' Color FX under the mixer. A Pad FX page on the pads plays an effect
 while a pad is held. A temporary dial shows the current value when you
@@ -85,15 +104,15 @@ Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
 it is), in the side panel. It keeps mixing while the app is in the
 background.
 Waveforms default to **3-Band** with blue lows, orange mids and white
-highs. Open **Color** to choose either RGB palette or Mono. The tablet
+highs. Open **INFO → COLOR** to choose either RGB palette or Mono. The tablet
 remembers the selection between launches.
 
-**Settings → Master Tempo / Key Lock** defaults to **All on**. This keeps
+**MENU → Master Tempo / Key Lock** defaults to **All on**. This keeps
 pitch steady while BPM changes. Tap the key in two-channel Waveform or
 the padlock on a Mixer deck to change one player. Each player remembers
 its setting across launches.
 
-**Settings → Audio Output** shows the active device. **Auto** follows
+**MENU → Audio Output** shows the active device. **Auto** follows
 iPadOS. **iPad Speakers** requests the built-in stereo output for the
 master mix. The [speaker override](https://developer.apple.com/documentation/avfaudio/avaudiosession/portoverride/speaker)
 is temporary and iPadOS may change the route when an accessory changes.
@@ -131,11 +150,11 @@ and stem throughput need validation on an actual iPad and controller.
 The mappings' browse knobs
 and LOAD buttons pick and load tracks. Add another by listing its files in
 `controllers.txt` (the device files version 2 mappings name are all
-bundled). The CONTROLLER pill opens a menu of the MIDI devices the iPad
+bundled). **INFO → CONTROLLER** opens a menu of the MIDI devices the iPad
 sees, the mapping each runs (or why it doesn't), and Reload mappings.
 
-Left out on purpose: changing the library (crates, playlists, grids)
-on the iPad, history, recording, add-ons, the plugin host and HID controllers.
+The iPad keeps imported crates and playlists read-only. The build omits
+history, recording, add-ons, the plugin host and HID controllers.
 
 Keep this demo for personal use. The upstream tablet project flags
 licensing concerns with App Store distribution of GPL and Mixxx code.
@@ -209,8 +228,8 @@ and add `--console` after `launch` to run the Simulator-only check. It
 starts the bundled tracks at low level and logs UI and render intervals, position
 changes, and engine overloads while switching panels. Also set
 `SIMCTL_CHILD_FROS_SIM_CONTROLS=1` to then exercise a live four-beat
-loop, effect readout, both scrub gestures, Source and Settings on the
-bundled set. This mode is compiled only into the Simulator build.
+loop, X-Pad, effect readout, both scrub gestures, Source, Key, SYNC
+and Settings on the bundled set. This mode is compiled only into the Simulator build.
 
 For the account owner's private TestFlight build, the iOS app record
 uses the explicit Apple bundle identifier `FR-OS`. Sign in to Xcode and supply
@@ -263,11 +282,11 @@ the iPad can't power it). It is class compliant: the iPad uses it as its
 sound card, and openDJ finds its MIDI within a few seconds. With its four
 output channels the master plays on 1-2 (the FLX4's master out) and the
 headphones on 3-4; openDJ follows when it is plugged in or out, and the
-Settings button at the top shows the routing. Without it, only the master plays
+**MENU → Audio Output** panel shows the routing. Without it, only the master plays
 (on the iPad's speakers or whatever is connected).
 
-For the FLX10 or NS6II, connect power and USB, then check **CONTROLLER** for the
-mapping and **Settings** for the available outputs. Check the master and
+For the FLX10 or NS6II, connect power and USB, then check **INFO → CONTROLLER** for the
+mapping and **MENU** for the available outputs. Check the master and
 headphone pairs separately at low volume before mixing. MIDI detection
 alone does not confirm multichannel audio support.
 

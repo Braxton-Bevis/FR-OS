@@ -1,8 +1,8 @@
-//! The library under the decks, in the desktop's parts (rail, tree, track
-//! list, side panel): the folder's tracks, and in the tree All Tracks, the
-//! Mac's crates and playlists when a backup of its library is found (see
-//! `shared.rs`), and the music folder's folders.
+//! Tablet music browser and Automix queue. One Listing owns the selected
+//! folder, category, search text, sort and visible track indices used by
+//! both the touch screen and the controller browse knob.
 
+mod browser;
 pub mod portable;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -66,7 +66,9 @@ pub fn setup(w: &AppWindow) {
     w.global::<HealthUi>().set_rail_shown(false);
     // The filter bar opens with the funnel button.
     w.global::<FilterUi>().set_shown(false);
-    // A tap picks one row (no shift or ⌘ on a tablet).
+    // Most controller steps and taps change a single row. Keep that
+    // operation independent of collection size, even on a large USB drive.
+    let last_single = std::cell::Cell::new(None::<usize>);
     let weak = w.as_weak();
     w.global::<LibraryEdit>()
         .on_pick_rows(move |from, to, add| {
@@ -75,6 +77,19 @@ pub fn setup(w: &AppWindow) {
             };
             let edit = w.global::<LibraryEdit>();
             let n = w.get_rows().row_count();
+            let single = usize::try_from(from)
+                .ok()
+                .filter(|&i| !add && from == to && i < n);
+            if let (Some(before), Some(after)) = (last_single.replace(single), single) {
+                let picks = edit.get_picks();
+                if picks.row_count() == n && before < n {
+                    if before != after {
+                        picks.set_row_data(before, false);
+                        picks.set_row_data(after, true);
+                    }
+                    return;
+                }
+            }
             let mut picks: Vec<bool> = if add {
                 (0..n)
                     .map(|i| edit.get_picks().row_data(i).unwrap_or(false))
@@ -83,8 +98,10 @@ pub fn setup(w: &AppWindow) {
                 vec![false; n]
             };
             let (a, b) = (from.min(to).max(0) as usize, from.max(to).max(0) as usize);
-            for p in picks.iter_mut().take(b + 1).skip(a) {
-                *p = true;
+            if from >= 0 && to >= 0 {
+                for p in picks.iter_mut().take(b + 1).skip(a) {
+                    *p = true;
+                }
             }
             edit.set_picked_count(picks.iter().filter(|p| **p).count() as i32);
             edit.set_picks(ModelRc::new(VecModel::from(picks)));
@@ -185,6 +202,10 @@ const KIND_HEADING: i32 = 24;
 #[derive(Default)]
 pub struct Listing {
     nodes: Vec<Node>,
+    /// Number of permanent nodes before the current metadata groups.
+    base_len: usize,
+    category: i32,
+    tree_dirty: std::cell::Cell<bool>,
     /// The rows shown: indices into `nodes`, without the folded-away ones.
     visible: Vec<usize>,
     /// Keys of the folded rows.
@@ -291,18 +312,62 @@ impl Listing {
             }
         }
         self.nodes = nodes;
-        self.open_node = open
-            .and_then(|k| self.nodes.iter().position(|n| n.key == k))
-            .unwrap_or(0);
+        self.base_len = self.nodes.len();
+        self.rebuild_category(open, root, tracks);
+    }
+
+    /// TRACK, ARTIST, ALBUM, KEY, PLAYLIST or FOLDER on the left rail.
+    /// Opening a category restores original playlist order and clears any
+    /// column sort. Search remains active until the user clears it.
+    pub fn category(&mut self, id: i32, root: &Path, tracks: &[Arc<Track>]) {
+        if !(0..=5).contains(&id) {
+            return;
+        }
+        self.category = id;
+        self.sort_column = None;
+        self.descending = false;
+        self.rebuild_category(None, root, tracks);
+    }
+
+    fn rebuild_category(&mut self, open: Option<String>, root: &Path, tracks: &[Arc<Track>]) {
+        self.nodes.truncate(self.base_len);
+        self.nodes.extend(browser::groups(self.category, tracks));
         self.fold();
+        let row = open
+            .and_then(|k| self.visible.iter().position(|&i| self.nodes[i].key == k))
+            .or_else(|| {
+                if self.category != 3 {
+                    return None;
+                }
+                self.visible.iter().position(
+                    |&i| matches!(&self.nodes[i].opens, Opens::Tracks(ids) if !ids.is_empty()),
+                )
+            })
+            .unwrap_or_default();
+        self.open_node = self.visible.get(row).copied().unwrap_or_default();
+        self.current = if self.visible.is_empty() {
+            -1
+        } else {
+            row as i32
+        };
         self.list(root, tracks);
     }
 
     /// Works out the rows shown, and which is the open one.
     fn fold(&mut self) {
+        self.tree_dirty.set(true);
         self.visible.clear();
         let mut hide_below: Option<i32> = None;
         for (i, n) in self.nodes.iter().enumerate() {
+            let include = match self.category {
+                1..=3 => i >= self.base_len,
+                4 => matches!(n.opens, Opens::Tracks(_)),
+                5 => i == 0 || matches!(n.opens, Opens::Folder(_)),
+                _ => true,
+            };
+            if !include {
+                continue;
+            }
             if let Some(d) = hide_below {
                 if n.depth > d {
                     continue;
@@ -351,6 +416,13 @@ impl Listing {
     }
 
     pub fn sort(&mut self, column: i32, root: &Path, tracks: &[Arc<Track>]) {
+        // Tapping # returns directly to the source's running order.
+        if column == 5 {
+            self.sort_column = None;
+            self.descending = false;
+            self.list(root, tracks);
+            return;
+        }
         if !(0..COLUMNS.len() as i32).contains(&column) {
             return;
         }
@@ -367,6 +439,7 @@ impl Listing {
             .get(self.open_node)
             .map_or(Opens::All, |n| n.opens.clone());
         self.shown = match opens {
+            Opens::All if self.category == 4 => Vec::new(),
             Opens::All => (0..tracks.len()).collect(),
             Opens::Folder(f) => (0..tracks.len())
                 .filter(|&i| {
@@ -410,11 +483,17 @@ impl Listing {
                     order
                 }
             });
+        } else if column == 3 {
+            let key = |&i: &usize| browser::key_order(&tracks[i].key);
+            if self.descending {
+                self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+            } else {
+                self.shown.sort_by_cached_key(key);
+            }
         } else {
             let key = |&i: &usize| match column {
                 0 => portable::sort_key(&tracks[i].title),
-                1 => portable::sort_key(&tracks[i].artist),
-                _ => portable::sort_key(&tracks[i].key),
+                _ => portable::sort_key(&tracks[i].artist),
             };
             if self.descending {
                 self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
@@ -426,6 +505,9 @@ impl Listing {
 
     /// The open row's name, for the list's header.
     pub fn name(&self) -> String {
+        if self.visible.is_empty() && self.category == 4 {
+            return "Playlists".into();
+        }
         match self.nodes.get(self.open_node) {
             Some(Node {
                 opens: Opens::Folder(f),
@@ -438,19 +520,17 @@ impl Listing {
 
     /// The tree's rows shown (nested ones indented).
     pub fn tree(&self) -> ModelRc<Folder> {
-        let rows = self.rows_of_tree();
-        let same = self.model.row_count() == rows.len()
-            && rows
-                .iter()
-                .enumerate()
-                .all(|(i, r)| self.model.row_data(i).as_ref() == Some(r));
-        if !same {
-            self.model.set_vec(rows);
+        // Scrolling through a large artist collection only changes the
+        // selected row. Recreate the model on a structural change.
+        if self.tree_dirty.replace(false) {
+            self.model.set_vec(self.rows_of_tree());
         }
         ModelRc::from(self.model.clone())
     }
 
     fn rows_of_tree(&self) -> Vec<Folder> {
+        let hidden_heading =
+            self.category == 5 && self.nodes.iter().any(|n| n.key == "heading:Folders");
         self.visible
             .iter()
             .enumerate()
@@ -459,7 +539,11 @@ impl Listing {
                 let parent = self.nodes.get(i + 1).is_some_and(|c| c.depth > n.depth);
                 Folder {
                     name: n.name.clone().into(),
-                    depth: n.depth,
+                    depth: if hidden_heading {
+                        (n.depth - 1).max(0)
+                    } else {
+                        n.depth
+                    },
                     kind: n.kind,
                     icon: n.icon,
                     color: -1,
@@ -595,22 +679,18 @@ fn track_row(t: &Track, in_cloud: bool, deck: i32) -> TrackRow {
     } else {
         clock(t.duration).into()
     };
-    let cells: Vec<SharedString> = vec![
-        t.title.clone().into(),
-        t.artist.clone().into(),
-        bpm.clone(),
-        t.key.clone().into(),
-        length.clone(),
-    ];
+    // The tablet reads the named fields directly. Avoid duplicating every
+    // string into a separate desktop column model for each track.
     TrackRow {
         title: t.title.clone().into(),
         artist: t.artist.clone().into(),
+        album: t.album.clone().into(),
+        genre: t.genre.clone().into(),
         length,
         bpm,
         key: t.key.clone().into(),
         deck,
         available: !in_cloud,
-        cells: ModelRc::new(VecModel::from(cells)),
         ..Default::default()
     }
 }
@@ -644,6 +724,57 @@ pub fn side_rows(queue: &[Arc<Track>]) -> (ModelRc<SideRow>, SharedString) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn category_indices_match_tracks_after_search_and_rescan() {
+        let root = Path::new("/usb");
+        let tracks: Vec<_> = [
+            ("Night", "Album 10", "Am"),
+            ("night ", "Album 2", "8A"),
+            ("Sun", "Album 2", "7A"),
+            ("", "", "unknown"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(id, (artist, album, key))| {
+            let mut t = opendj_engine::scan::read_track(id, &root.join(format!("Band/{id}.wav")));
+            t.artist = artist.into();
+            t.album = album.into();
+            t.key = key.into();
+            Arc::new(t)
+        })
+        .collect();
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        listing.sort(3, root, &tracks);
+        assert_eq!(listing.shown, [2, 0, 1, 3]);
+        listing.category(1, root, &tracks);
+        assert_eq!(listing.name(), "Night");
+        assert_eq!(listing.shown, [0, 1]);
+        listing.search("album 2", root, &tracks);
+        assert_eq!(listing.shown, [1]);
+        listing.search("", root, &tracks);
+        listing.category(2, root, &tracks);
+        assert_eq!(listing.name(), "Album 2");
+        assert_eq!(listing.shown, [1, 2]);
+        listing.category(3, root, &tracks);
+        assert_eq!(listing.current, 12);
+        assert_eq!(listing.shown, [2]);
+        listing.open(14, root, &tracks);
+        assert_eq!(listing.shown, [0, 1]);
+        listing.refresh(root, &tracks, None);
+        assert_eq!(listing.current, 14);
+        assert_eq!(listing.shown, [0, 1]);
+        listing.open(24, root, &tracks);
+        assert_eq!(listing.shown, [3]);
+        listing.category(4, root, &tracks);
+        assert!(listing.shown.is_empty());
+        assert!(listing.visible.is_empty());
+        listing.category(5, root, &tracks);
+        listing.open(1, root, &tracks);
+        assert_eq!(listing.name(), "Band");
+        assert_eq!(listing.shown, [0, 1, 2, 3]);
+    }
 
     #[test]
     fn portable_lists_keep_repeats_and_restore_order_after_sorting() {
@@ -689,6 +820,16 @@ mod tests {
         listing.sort(2, root, &tracks);
         assert_eq!(listing.shown, [1, 0, 1]);
         assert!(listing.sort_column.is_none());
+        listing.category(4, root, &tracks);
+        assert_eq!(listing.visible.len(), 2);
+        listing.open(1, root, &tracks);
+        listing.sort(2, root, &tracks);
+        listing.sort(5, root, &tracks);
+        assert_eq!(listing.shown, [1, 0, 1]);
+        listing.category(5, root, &tracks);
+        assert_eq!(listing.visible.len(), 4);
+        listing.open(2, root, &tracks);
+        assert_eq!(listing.shown, [1]);
     }
 
     #[test]

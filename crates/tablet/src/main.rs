@@ -40,6 +40,7 @@ mod preview;
 mod session;
 mod settings;
 mod shared;
+mod thumbnails;
 mod wave;
 
 use std::cell::{Cell, RefCell};
@@ -302,6 +303,7 @@ struct DeckControls {
     loop_pending: ControlHandle,
     loop_start: ControlHandle,
     loop_end: ControlHandle,
+    hotcues: [(ControlHandle, ControlHandle); 16],
     /// A controller's LOAD button for this deck.
     load: ControlHandle,
 }
@@ -327,6 +329,13 @@ impl DeckControls {
             loop_pending: get("loop_in_pending"),
             loop_start: get("loop_start_position"),
             loop_end: get("loop_end_position"),
+            hotcues: std::array::from_fn(|i| {
+                let n = i + 1;
+                (
+                    get(&format!("hotcue_{n}_enabled")),
+                    get(&format!("hotcue_{n}_position")),
+                )
+            }),
             load: reg.free(&g, "LoadSelectedTrack"),
         }
     }
@@ -337,9 +346,30 @@ impl DeckControls {
     fn tempo_text(&self) -> String {
         let dir = if self.rate_dir.get() < 0.0 { -1.0 } else { 1.0 };
         let percent = self.rate.get() * self.rate_range.get() * dir * 100.0;
-        // No "-0.0%".
-        let percent = if percent.abs() < 0.05 { 0.0 } else { percent };
-        format!("{percent:+.1}%")
+        if percent.abs() < 0.005 {
+            "0.00%".into()
+        } else {
+            format!("{percent:+.2}%")
+        }
+    }
+
+    fn bars(&self, track: &Track, now: f64) -> String {
+        if track.bpm <= 0. {
+            return "--.-".into();
+        }
+        let next = self
+            .hotcues
+            .iter()
+            .filter(|(on, _)| on.get_bool())
+            .map(|(_, at)| at.get())
+            .filter(|&at| at > now + 0.005)
+            .min_by(f64::total_cmp);
+        let beat = track.beat_at(now);
+        // Count down to the next stored hot cue, otherwise count forward.
+        let ticks = next
+            .map_or(beat.floor() + 1., |at| (track.beat_at(at) - beat).ceil())
+            .max(1.) as u64;
+        format!("{:02}.{}", (ticks - 1) / 4 + 1, (ticks - 1) % 4 + 1)
     }
 
     /// What the loop unit shows: the beat loop size, or while a loop made
@@ -358,7 +388,9 @@ impl DeckControls {
 
 /// "4", "1/2", "3.5": a loop length in beats.
 fn loop_label(beats: f64) -> String {
-    if beats >= 1.0 {
+    if beats == 0.75 {
+        "3/4".into()
+    } else if beats >= 1.0 {
         format!("{}", (beats * 100.0).round() / 100.0)
     } else if beats > 0.0 {
         format!("1/{}", (1.0 / beats).round())
@@ -944,6 +976,13 @@ fn scan(
             } else {
                 status_text(cloud.len(), &note)
             });
+            w.set_source_name(if demo { "DEMO".into() } else if s.folder == local_music_folder() {
+                "iPad".into()
+            } else if note.contains("rekordbox") {
+                "USB1".into()
+            } else {
+                folder_name(&s.folder).into()
+            });
             s.tracks = tracks;
             s.cloud = cloud;
             s.lists = lists;
@@ -1044,6 +1083,23 @@ fn main() -> Result<(), slint::PlatformError> {
     let setup = audio_setup(output.borrow().channels);
     let engine = Rc::new(start_engine(registry.clone(), setup));
 
+    // On the standalone players SYNC returns to the grid after a manual
+    // jog or scratch. The shared engine keeps the desktop policy by default.
+    registry
+        .get("[Master]", "sync_relock")
+        .unwrap()
+        .set_bool(true);
+    // The standalone Beat FX strip starts idle on the master bus.
+    // Ping Pong is the Echo DSP with full stereo cross-feedback.
+    for (unit, control, value) in [
+        ("[EffectRack1_EffectUnit5]", "route", 6.),
+        ("[EffectRack1_EffectUnit5_Effect1]", "parameter3", 1.),
+        ("[EffectRack1_EffectUnit5_Effect1]", "beats", 1.),
+    ] {
+        if let Some(handle) = registry.get(unit, control) {
+            handle.set(value);
+        }
+    }
     preferences::restore(&registry);
     let mut master_tempo = preferences::MasterTempo::new(&registry);
     // The browser's controls, before any controller mapping looks for them.
@@ -1317,8 +1373,26 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let (state, weak) = (state.clone(), window.as_weak());
+        let focus = registry.free("[Library]", "focused_widget");
+        window.on_category(move |category| {
+            focus.set(3.);
+            let Some(w) = weak.upgrade() else {
+                return;
+            };
+            let mut s = state.borrow_mut();
+            let s = &mut *s;
+            s.listing.category(category, &s.folder, &s.tracks);
+            w.set_selected(0);
+            show_library(&w, s);
+            w.invoke_show_row(0);
+        });
+    }
+    {
         let (state, window_weak) = (state.clone(), window.as_weak());
+        let focus = registry.free("[Library]", "focused_widget");
         window.on_select_folder(move |row| {
+            focus.set(3.);
             let Some(w) = window_weak.upgrade() else {
                 return;
             };
@@ -1345,7 +1419,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let (load, decks) = (load.clone(), decks.clone());
         let layers = layers.clone();
         let weak = window.as_weak();
-        window.on_activate(move |_| {
+        window.on_activate(move |row| {
+            if let Some(w) = weak.upgrade() {
+                w.set_selected(row);
+            }
             let four = weak.upgrade().is_some_and(|w| w.get_four_channels());
             let visible = layers.visible();
             if let Some(d) =
@@ -1441,6 +1518,9 @@ fn main() -> Result<(), slint::PlatformError> {
         let visual = engine.visual_positions();
         let loaded = engine.loaded_tracks();
         let mut feedback = feedback::Monitor::new(&registry);
+        let mut artwork = thumbnails::BrowserImages::new(&window);
+        let mut elapsed = 0.0;
+        let mut next_timer_tick = Instant::now();
         let mut frames = 0u32;
         let mut last_frame = Instant::now();
         let mut shown_queue = u64::MAX;
@@ -1491,6 +1571,14 @@ fn main() -> Result<(), slint::PlatformError> {
                         );
                     }
                 }
+                if w.get_clock_running() {
+                    elapsed += dt;
+                }
+                if w.get_reset_clock() {
+                    elapsed = 0.;
+                    w.set_reset_clock(false);
+                    next_timer_tick = now;
+                }
                 // In the background (the music playing on), only follow
                 // the audio route: iPadOS stops an app that draws there.
                 if !session::on_screen() {
@@ -1498,6 +1586,14 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
 
                 feedback.update(&w, now);
+                if w.get_panel() == 0 && frames.is_multiple_of(4) {
+                    artwork.update(&w, &state.borrow());
+                }
+                if now >= next_timer_tick {
+                    let seconds = elapsed as i32;
+                    w.set_clock_seconds(seconds);
+                    next_timer_tick = now + Duration::from_millis(100);
+                }
                 // The desktop parts redraw when a control they read changes.
                 let version = controls_version();
                 if version != last_version {
@@ -1634,9 +1730,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         continue;
                     };
                     let (seconds, _) = visual.position(d, now);
+                    let seconds = seconds.clamp(0., track.duration.max(0.));
                     // Hidden tracks keep playing. Publish just the switcher's
                     // metadata, and skip both waveform rasterizers.
-                    if !four && !visible.contains(&d) {
+                    if (!four || w.get_panel() == 0) && !visible.contains(&d) {
                         views.push(DeckView {
                             loaded: true,
                             playing: c.play.get_bool(),
@@ -1682,7 +1779,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let playing = c.play.get_bool();
                     let count = beat_count(track, seconds, playing, phrases);
                     let bpm = c.bpm.get();
-                    let span = wave_span(zoom, track.bpm);
+                    let span = wave_span(zoom, track.bpm_at(seconds));
                     // The detailed waveform rasterizer centers on its time
                     // argument. In Waveform the cursor is a quarter across.
                     let center = if performance {
@@ -1691,34 +1788,63 @@ fn main() -> Result<(), slint::PlatformError> {
                         seconds
                     };
                     let key = (id, finest, look.get(), center, span, width, wave_height);
-                    let detail_image = match &details[d] {
-                        Some((last, image)) if last == &key => Image::clone(image),
-                        _ => {
-                            let image = Image::from_rgba8(wave::detail(
-                                track,
-                                look.get(),
-                                center,
-                                span,
-                                width,
-                                wave_height,
-                            ));
-                            details[d] = Some((key, image.clone()));
-                            image
+                    let detail_image = if w.get_panel() == 0 {
+                        Image::default()
+                    } else {
+                        match &details[d] {
+                            Some((last, image)) if last == &key => Image::clone(image),
+                            _ => {
+                                let image = Image::from_rgba8(wave::detail(
+                                    track,
+                                    look.get(),
+                                    center,
+                                    span,
+                                    width,
+                                    wave_height,
+                                ));
+                                details[d] = Some((key, image.clone()));
+                                image
+                            }
                         }
                     };
+                    let source = match path_of(track) {
+                        Some(p)
+                            if p.parent()
+                                .and_then(std::path::Path::file_name)
+                                .is_some_and(|name| name == "Practice") =>
+                        {
+                            "DEMO".into()
+                        }
+                        Some(p) if p.starts_with(&s.folder) => w.get_source_name(),
+                        _ => "Files".into(),
+                    };
+                    let bpm_text = if bpm > 0. && bpm.is_finite() {
+                        format!("{bpm:.1}")
+                    } else {
+                        String::new()
+                    };
+                    let decimals = bpm_text.find('.').unwrap_or(bpm_text.len());
+                    let elapsed_text = detailed_clock(seconds);
+                    let remain_text = detailed_clock(track.duration - seconds);
+                    let elapsed_ms = elapsed_text.len() - 4;
+                    let remain_ms = remain_text.len() - 4;
                     views.push(DeckView {
                         loaded: true,
+                        source_name: source,
+                        wave_ready: finest > 0,
+                        number: format!("{:02}", track.id.saturating_add(1)).into(),
+                        bars: c.bars(track, seconds).into(),
                         title: track.title.clone().into(),
                         artist: track.artist.clone().into(),
-                        bpm: if bpm > 0.0 {
-                            format!("{bpm:.1}").into()
-                        } else {
-                            SharedString::new()
-                        },
+                        bpm_whole: bpm_text[..decimals].into(),
+                        bpm_decimal: bpm_text[decimals..].into(),
+                        bpm: bpm_text.into(),
                         key: track.key.clone().into(),
                         elapsed: clock(seconds).into(),
-                        time_detail: detailed_clock(seconds).into(),
-                        remain_detail: detailed_clock(track.duration - seconds).into(),
+                        time_detail: elapsed_text[..elapsed_ms].into(),
+                        time_ms: elapsed_text[elapsed_ms..].into(),
+                        remain_detail: remain_text[..remain_ms].into(),
+                        remain_ms: remain_text[remain_ms..].into(),
                         seconds: seconds as f32,
                         duration: track.duration as f32,
                         span: span as f32,
@@ -1801,6 +1927,7 @@ mod tests {
 
     #[test]
     fn time_display_and_library_controller_ids() {
+        assert_eq!(loop_label(0.75), "3/4");
         assert_eq!(detailed_clock(60.125), "01:00.125");
         assert_eq!(detailed_clock(-0.1), "00:00.000");
         assert_eq!(

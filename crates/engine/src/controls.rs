@@ -913,6 +913,8 @@ pub(crate) struct MasterControls {
     /// `[Controls] sync_on_play`: pressing PLAY on a deck that isn't synced
     /// lines it up with the deck it would sync to, once. Off to start.
     pub(crate) sync_on_play: ControlHandle,
+    /// Return synced decks to the beat after a hand adjustment.
+    pub(crate) sync_relock: ControlHandle,
     /// `[Master] test_tone`: beeps for checking the outputs, 1 in the
     /// master mix, 2 in the headphones, 0 off. The guided tour plays it.
     pub(crate) test_tone: ControlHandle,
@@ -1065,6 +1067,7 @@ pub(crate) fn create_global_controls(reg: &ControlRegistry) -> MasterControls {
         },
         bpm_match_on_load: reg.toggle("[Controls]", "bpm_match_on_load"),
         sync_on_play: reg.toggle("[Controls]", "sync_on_play"),
+        sync_relock: reg.toggle("[Master]", "sync_relock"),
     }
 }
 

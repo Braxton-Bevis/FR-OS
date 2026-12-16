@@ -712,6 +712,10 @@ const BEATS_MIN: i32 = -4;
 const BEATS_MAX: i32 = 6;
 /// Where a slot's beat switch starts.
 const DEFAULT_BEATS: f64 = 0.25;
+// The X-Pad's dotted eighth note is specific to Beat FX Echo. Put the time
+// knob between its 1/2 (3/8) and 1 (4/8) positions without changing the
+// power-of-two mapping used by direct knob moves or by other effects.
+const DOTTED_ECHO_PARAM: f64 = 7.0 / 16.0;
 
 /// The parameter that sets an effect's length in beats, as
 /// (index, lowest and highest power of two, inverted): the inverse of
@@ -1067,13 +1071,34 @@ impl SlotControls {
         // length within what the effect allows.
         let halve = self.edges[3].pressed(&self.halve);
         let double = self.edges[4].pressed(&self.double);
+        let beat_echo = self.beat_fx && kind == Some(Kind::Echo);
+        if beat_echo && self.beats_seen == 0.75 && self.beats.get() == 0.75 {
+            let time = self.params[0].get();
+            if time != DOTTED_ECHO_PARAM {
+                // A direct Time knob change takes over from the X-Pad.
+                self.beats_seen = beats(time as f32, -4, 4) as f64;
+                self.beats.set(self.beats_seen);
+            }
+        }
         let now = self.beats.get();
         if now != 0.0 && halve != double {
-            self.beats.set(if double { now * 2.0 } else { now / 2.0 });
+            // From the extra pad, step to its neighbours on either side.
+            self.beats.set(if beat_echo && now == 0.75 {
+                if double {
+                    1.0
+                } else {
+                    0.5
+                }
+            } else if double {
+                now * 2.0
+            } else {
+                now / 2.0
+            });
         }
         let wanted = self.beats.get();
         if wanted != self.beats_seen {
             match kind.and_then(time_parameter) {
+                Some(_) if beat_echo && wanted == 0.75 => self.params[0].set(DOTTED_ECHO_PARAM),
                 Some((i, lo, hi, inverted)) => {
                     // A sign only for the sweeps; the others take its size.
                     let signed = kind.is_some_and(Kind::signed_beats);
@@ -2820,7 +2845,11 @@ impl EffectRack {
                             };
                             inst.set_switches(switches);
                             inst.set_reverse(reverse);
-                            inst.prepare(&params, ctx);
+                            if slot.beat_fx && kind == Some(Kind::Echo) && slot.beats_seen == 0.75 {
+                                inst.echo.prepare_with_length(&params, ctx, 0.75);
+                            } else {
+                                inst.prepare(&params, ctx);
+                            }
                             if let Some(a) = self.attached[i as usize].as_deref_mut() {
                                 a.send_params(&params);
                             }
@@ -3280,7 +3309,11 @@ impl Echo {
     fn prepare(&mut self, p: &[f32; MAX_PARAMETERS], ctx: Ctx) {
         // Time: 1/16 to 16 beats, as long as the buffer allows (deck FX stop
         // at 4 beats; see [`beat_limit`]).
-        self.set_time(beats(p[0], -4, 4), ctx);
+        self.prepare_with_length(p, ctx, beats(p[0], -4, 4));
+    }
+
+    fn prepare_with_length(&mut self, p: &[f32; MAX_PARAMETERS], ctx: Ctx, length: f32) {
+        self.set_time(length, ctx);
         self.feedback_target = p[1] * 0.9;
         self.pingpong_target = p[2];
         self.send_target = p[3];
@@ -5578,6 +5611,50 @@ mod tests {
         reg.get("[Channel2]", "flanger").unwrap().set_bool(false);
         rack.prepare(beats, 0.03);
         assert!(!slot("enabled").get_bool());
+    }
+
+    #[test]
+    fn beat_fx_echo_x_pad_sets_a_dotted_eighth_delay_only_on_the_beat_unit() {
+        let reg = ControlRegistry::new();
+        let mut rack = EffectRack::new(&reg, SR as f64);
+        let fx = |k: &str| reg.get("[EffectRack1_EffectUnit5_Effect1]", k).unwrap();
+        let deck = |k: &str| reg.get("[EffectRack1_EffectUnit1_Effect2]", k).unwrap();
+        let clock = [0.5; TARGETS];
+        for c in [fx("enabled"), deck("enabled")] {
+            c.set_bool(true);
+        }
+        fx("beats").set(0.75);
+        deck("beats").set(0.75);
+        rack.prepare(clock, 0.0);
+        let echo = rack.index[BEAT_FX_UNIT][0][0].unwrap() as usize;
+        let regular = rack.index[0][1][0].unwrap() as usize;
+        assert_eq!(fx("beats").get(), 0.75);
+        assert_eq!(rack.instances[echo].echo.target, SR * 0.375);
+        assert_eq!(deck("beats").get(), 1.0);
+        assert_eq!(rack.instances[regular].echo.target, SR * 0.5);
+
+        fx("parameter3").set(1.0); // Ping Pong uses the same delay time.
+        rack.prepare(clock, 0.01);
+        assert_eq!(rack.instances[echo].echo.target, SR * 0.375);
+        assert_eq!(rack.instances[echo].echo.pingpong_target, 1.0);
+        for (i, (key, target)) in [("beats_halve", 0.5), ("beats_double", 1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            fx("beats").set(0.75);
+            rack.prepare(clock, 0.02 + i as f64 * 0.02);
+            fx(key).set_bool(true);
+            fx(key).set_bool(false);
+            rack.prepare(clock, 0.03 + i as f64 * 0.02);
+            assert_eq!(fx("beats").get(), target);
+            assert_eq!(rack.instances[echo].echo.target, SR * 0.5 * target as f32);
+        }
+        fx("beats").set(0.75);
+        rack.prepare(clock, 0.06);
+        fx("parameter1").set(0.25);
+        rack.prepare(clock, 0.07);
+        assert_eq!(fx("beats").get(), 0.25);
+        assert_eq!(rack.instances[echo].echo.target, SR * 0.125);
     }
 
     #[test]

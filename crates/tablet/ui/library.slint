@@ -1,18 +1,15 @@
-// The library under the decks, as the desktop's: the rail of sources on
-// the left, the tree, the track list and the side panel (Automix) on the
-// right. Its parts are the desktop's own; the tablet fills them from the
-// tracks in its folder (see `library.rs`).
-
-import { Theme } from "../../app/ui/theme.slint";
-import { FolderTree } from "../../app/ui/library_tree.slint";
-import { TrackList } from "../../app/ui/library_tracks.slint";
+// The tablet browser owns navigation and focus. The Rust listing owns
+// every row index, including those selected with the hardware encoder.
+import { ListView } from "../../app/ui/scroll.slint";
 import { SidePanel } from "../../app/ui/library_side.slint";
-import { Folder, SideRow, TrackRow } from "../../app/ui/library_state.slint";
+import { LineEdit } from "../../app/ui/line_edit.slint";
+import { FilesUi, Folder, SideRow, TrackRow, LibraryEdit } from "../../app/ui/library_state.slint";
+import { BrowserButton, CategoryRail, ColumnTitle, LoadPair, RowText, TrackInfo } from "browser.slint";
 
 export component TabletLibrary inherits Rectangle {
     in property <[Folder]> folders;
     in property <int> current-folder;
-    // The Mac's library is here: the tree is headed Library, not Folders.
+    // True when a shared Mac library is available.
     in property <bool> shared;
     in property <bool> show-queue;
     in property <[TrackRow]> rows;
@@ -43,82 +40,401 @@ export component TabletLibrary inherits Rectangle {
     callback automix-set-length(int);
     callback automix-set-style(int);
     callback automix-set-repeat(bool);
-    background: Theme.edge;
-    HorizontalLayout {
-        spacing: 1px;
-        FolderTree {
-            width: root.show-queue ? 200px : 268px;
-            folders: root.folders;
-            current: root.current-folder;
-            // With the Mac's library, as the desktop's Library (its refresh
-            // button reads the newest backup again); else as Files.
-            source: root.shared ? 0 : 1;
-            show-tabs: false;
-            select(i) => {
-                root.select-folder(i);
-            }
-            toggle(i) => {
-                root.toggle-folder(i);
-            }
-        }
-        tracks := TrackList {
-            horizontal-stretch: 1;
-            rows: root.rows;
-            current <=> root.selected;
-            focused: !root.folders-focused;
-            sort-column: root.sort-column;
-            ascending: root.ascending;
-            sort(i) => { root.sort(i); }
-            folder-name: root.folder-name;
-            duration: root.duration;
-            empty-title: root.rows.length > 0 ? "" : root.searching ? "No matches" : "No tracks here";
-            empty-text: root.searching ? "Clear the search or try a different title, artist or key." : "Tap Source to pick your music, or copy it into the FR-OS folder in the Files app.";
-            search(text) => { root.search(text); }
-            activate(i) => {
-                root.activate(i);
-            }
-        }
-        if root.show-queue: SidePanel {
-            width: 330px;
-            panel-width: 330px;
-            queue-hint: "Select a track and tap + ADD to add it to the queue.";
-            tab: 0;
-            rows: root.side-rows;
-            total: root.side-total;
-            automix-on: root.automix-on;
-            automix-status: root.automix-status;
-            automix-length: root.automix-length;
-            automix-style: root.automix-style;
-            automix-repeat: root.automix-repeat;
-            activate(i) => {
-                root.side-activate(i);
-            }
-            remove(first, last) => {
-                root.side-remove(first, last);
-            }
-            automix-toggle => {
-                root.automix-toggle();
-            }
-            automix-mix-now => {
-                root.automix-mix-now();
-            }
-            automix-skip => {
-                root.automix-skip();
-            }
-            automix-set-length(i) => {
-                root.automix-set-length(i);
-            }
-            automix-set-style(i) => {
-                root.automix-set-style(i);
-            }
-            automix-set-repeat(on) => {
-                root.automix-set-repeat(on);
-            }
+    in property <int> left-deck: 0;
+    in property <int> right-deck: 1;
+    in property <string> source-name;
+    in property <string> status;
+    callback load(int, int);
+    callback tag(int);
+    callback category(int);
+    callback visible-rows(int, int);
+
+    property <int> section;
+    property <bool> show-info;
+    property <bool> search-open;
+    property <bool> browsing;
+    // The controller can enter or leave the picker while touch navigation
+    // remains available even when the encoder is assigned to folders.
+    changed folders-focused => { root.browsing = root.folders-focused; }
+    property <bool> key-panel: browsing && section == 3;
+    property <length> row-h: max(42px, min(54px, round(root.width / 26px) * 1px));
+    property <length> head-h: 42px;
+    property <length> browser-w: root.width - 88px - (show-queue ? 331px : 0px);
+    property <length> available-h: root.height - head-h - (status == "" ? 0px : 27px);
+    property <length> preview: min(246px, round(browser-w * 0.188 / 1px) * 1px);
+    property <length> art: row-h;
+    property <length> num: 46px;
+    property <length> title-x: preview + art + num;
+    property <length> title-w: round(browser-w * 0.25 / 1px) * 1px;
+    property <length> artist-x: title-x + title-w;
+    property <length> load-w: min(211px, max(142px, browser-w * 0.23));
+    property <int> first-shown: max(0, floor(-tracks.content-y / row-h));
+    property <int> shown-count: ceil(tracks.visible-height / row-h) + 1;
+    property <bool> valid: selected >= 0 && selected < rows.length;
+    property <int> key-at: min(23, max(0, current-folder));
+    property <[string]> names: ["TRACK", "ARTIST", "ALBUM", "KEY", "PLAYLIST", "FOLDER"];
+    background: black;
+    clip: true;
+
+    public function show-row(index: int) {
+        let top = index * root.row-h;
+        let view-h = tracks.visible-height;
+        if index < 1 || top < -tracks.content-y || top + root.row-h > view-h - tracks.content-y {
+            tracks.content-y = max(min(0px, view-h - root.rows.length * root.row-h), min(0px, root.row-h - top));
         }
     }
 
-    // Keeps row `index` in view, a little way down the list.
-    public function show-row(index: int) {
-        tracks.show-at(index, 48px, 0px);
+    function reveal-folder() {
+        let top = root.current-folder * root.row-h;
+        if top < -tree.content-y || top + root.row-h > tree.visible-height - tree.content-y {
+            tree.content-y = max(min(0px, tree.visible-height - root.folders.length * root.row-h), min(0px, root.row-h - top));
+        }
+    }
+
+    function previews() {
+        root.visible-rows(root.first-shown, root.browsing ? 0 : root.shown-count);
+    }
+
+    changed first-shown => { root.previews(); }
+    changed shown-count => { root.previews(); if root.valid { root.show-row(root.selected); } }
+    changed browsing => { root.previews(); if root.browsing { root.reveal-folder(); } }
+    changed current-folder => { root.reveal-folder(); tracks.content-y = 0px; }
+    changed selected => { if root.valid { root.show-row(root.selected); } }
+    init => { root.previews(); }
+
+    function select-track(index: int) {
+        root.selected = index;
+        LibraryEdit.pick-rows(index, index, false);
+        keyboard.focus();
+    }
+
+    public function open-category(index: int) {
+        keyboard.focus();
+        root.section = index;
+        root.browsing = index != 0;
+        root.category(index);
+        tracks.content-y = 0px;
+        tree.content-y = 0px;
+        root.reveal-folder();
+    }
+
+    public function focus-search() {
+        root.browsing = false;
+        root.search-open = true;
+        search-box.focus();
+        search-box.select-all();
+    }
+
+    function open-folder(index: int) {
+        root.select-folder(index);
+        root.browsing = false;
+        tracks.content-y = 0px;
+    }
+
+    // The explicit focus target closes the on-screen keyboard when a
+    // result is touched. The same search remains visible until cleared.
+    keyboard := FocusScope { x: 0px; y: 0px; width: 1px; height: 1px; }
+
+    CategoryRail {
+        x: 0px; y: 0px; height: parent.height;
+        source-name: root.source-name;
+        active: root.section;
+        choose(i) => { root.open-category(i); }
+    }
+    body := Rectangle {
+        x: 88px; y: 0px; width: root.browser-w; height: root.height;
+        clip: true;
+        header := Rectangle {
+            x: 0px; y: 0px; height: root.head-h; width: parent.width;
+            background: #111213;
+            property <bool> back: !root.browsing && root.section != 0;
+            property <bool> folder: root.browsing && (root.section == 5 || root.section == 0);
+            if header.back: BrowserButton {
+                x: 0px; width: 48px; height: parent.height; text: "◀";
+                tap => { root.browsing = true; }
+            }
+            if !root.search-open: RowText {
+                x: header.back ? 60px : 13px;
+                width: parent.width - self.x - (header.folder ? 270px : !root.browsing && parent.width >= 785px ? 351px : 199px);
+                text: root.browsing ? root.names[root.section] : root.folder-name;
+                font-size: 20px; font-weight: 600;
+            }
+            if !root.browsing && !root.search-open && header.width >= 785px: RowText {
+                x: parent.width - 342px; width: 152px; font-size: 14px; color: #bec5ca;
+                horizontal-alignment: right;
+                text: root.rows.length + (root.rows.length == 1 ? " track" : " tracks") + "   " + root.duration;
+            }
+            search-box := LineEdit {
+                visible: root.search-open;
+                x: header.back ? 56px : 7px; y: 3px;
+                width: parent.width - self.x - 254px; height: 36px;
+                placeholder-text: "Track, artist, album or key";
+                font-size: 17px;
+                clearable: true;
+                edited(q) => { root.search(q); }
+                accepted(q) => { keyboard.focus(); }
+            }
+            if root.search-open: BrowserButton {
+                x: parent.width - 247px; width: 58px;
+                text: root.searching ? "END" : "DONE";
+                tap => {
+                    keyboard.focus();
+                    if search-box.text != "" { search-box.text = ""; root.search(""); }
+                    root.search-open = false;
+                }
+            }
+            if !root.browsing: BrowserButton {
+                x: parent.width - 179px; width: 92px; height: parent.height;
+                enabled: root.valid; text: "+ TAG";
+                tap => { root.tag(root.selected); }
+            }
+            if !root.browsing: BrowserButton {
+                x: parent.width - 84px; width: 84px; height: parent.height;
+                active: root.show-info; text: "INFO";
+                tap => { root.show-info = !root.show-info; root.show-row(root.selected); }
+            }
+            if root.browsing && !root.search-open && (header.folder || root.section == 4): BrowserButton {
+                x: parent.width - (header.folder ? 256px : 96px); width: 96px; height: parent.height;
+                text: root.shared ? "REFRESH" : "RESCAN";
+                tap => { LibraryEdit.update-collection(); }
+            }
+            if header.folder: BrowserButton {
+                x: parent.width - 158px; width: 158px; height: parent.height;
+                active: FilesUi.recursive;
+                text: FilesUi.recursive ? "✓  SUBFOLDERS" : "SUBFOLDERS";
+                tap => {
+                    FilesUi.recursive = !FilesUi.recursive;
+                    FilesUi.set-recursive(FilesUi.recursive);
+                }
+            }
+        }
+
+        // Tracks and categories have separate, stable virtual lists. A
+        // return from a playlist preserves the tree's scroll position.
+        table := Rectangle {
+            visible: !root.browsing;
+            x: 0px; y: root.head-h; width: parent.width; height: root.available-h;
+            property <length> info-h: root.show-info && root.valid ? 54px : 0px;
+            columns := Rectangle {
+                x: 0px; y: 0px; width: parent.width; height: root.head-h;
+                ColumnTitle { x: 0px; width: root.preview; label: "PREVIEW"; centered: true; }
+                ColumnTitle { x: root.preview; width: root.art; label: ""; }
+                ColumnTitle {
+                    x: root.preview + root.art; width: root.num; label: "#"; centered: true;
+                    sort: 5; choose(i) => { root.sort(i); }
+                }
+                ColumnTitle {
+                    x: root.title-x; width: root.title-w; label: "TRACK"; sort: 0;
+                    current: root.sort-column; ascending: root.ascending;
+                    choose(i) => { root.sort(i); }
+                }
+                ColumnTitle {
+                    x: root.artist-x; width: parent.width - root.artist-x; label: "ARTIST"; sort: 1;
+                    current: root.sort-column; ascending: root.ascending;
+                    choose(i) => { root.sort(i); }
+                }
+            }
+            tracks := ListView {
+                x: 0px; y: root.head-h; width: parent.width;
+                height: parent.height - root.head-h - table.info-h;
+                for r[i] in root.rows: line := Rectangle {
+                    width: tracks.visible-width; height: root.row-h;
+                    property <bool> chosen: root.selected == i;
+                    background: mod(i, 2) == 0 ? #000000 : #282828;
+                    if line.chosen: Rectangle {
+                        x: root.preview + root.art; width: parent.width - self.x;
+                        background: #007cd4;
+                    }
+                    if r.has-wave: Image {
+                        x: 6px; y: 3px; width: root.preview - 12px; height: parent.height - 6px;
+                        source: r.wave; image-fit: fill;
+                    }
+                    if !r.has-wave: Rectangle {
+                        x: 8px; width: root.preview - 16px; height: 1px; background: #45474a;
+                    }
+                    art := Rectangle {
+                        x: root.preview; width: root.art; height: parent.height; background: #161819;
+                        if r.has-cover: Image { width: 100%; height: 100%; source: r.cover; image-fit: cover; }
+                        if !r.has-cover: Text {
+                            text: "♫"; font-size: 21px; color: #798085;
+                            vertical-alignment: center; horizontal-alignment: center;
+                        }
+                        if r.deck >= 0: Rectangle {
+                            x: 0px; y: 0px; width: 21px; height: 21px; background: #01cfdf;
+                            Text {
+                                text: r.deck + 1; font-size: 15px; font-weight: 700; color: black;
+                                vertical-alignment: center; horizontal-alignment: center;
+                            }
+                        }
+                    }
+                    RowText {
+                        x: root.preview + root.art + 1px; width: root.num - 2px;
+                        text: (i < 9 ? "00" : i < 99 ? "0" : "") + (i + 1); font-size: i > 998 ? 14px : 18px; horizontal-alignment: center;
+                    }
+                    RowText {
+                        x: root.title-x + 10px; width: root.title-w - 16px;
+                        text: r.title; color: r.available ? white : #babec5;
+                    }
+                    RowText {
+                        x: root.artist-x + 10px;
+                        width: max(0px, parent.width - self.x - (line.chosen ? root.load-w + 18px : 12px));
+                        text: r.artist;
+                    }
+                    TouchArea {
+                        clicked => { root.select-track(i); }
+                        double-clicked => { root.select-track(i); root.activate(i); }
+                    }
+                    if line.chosen: LoadPair {
+                        x: parent.width - self.width - 9px; width: root.load-w;
+                        height: parent.height;
+                        left-deck: root.left-deck; right-deck: root.right-deck;
+                        load(d) => { root.select-track(i); root.load(d, i); }
+                    }
+                }
+            }
+            if root.rows.length == 0: RowText {
+                x: 12px; width: parent.width - 24px;
+                text: root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : "No tracks here. Select a source or choose another folder.";
+                horizontal-alignment: center; color: #c9ccce;
+            }
+            if root.show-info && root.valid: TrackInfo {
+                y: parent.height - self.height; width: parent.width; height: 54px;
+                item: root.rows[root.selected]; sort-column: root.sort-column; ascending: root.ascending;
+                sort(i) => { root.sort(i); }
+            }
+        }
+        picker := Rectangle {
+            visible: root.browsing;
+            x: 0px; y: root.head-h; width: parent.width; height: root.available-h;
+            property <length> left: root.key-panel ? round(parent.width / 2px) * 1px : parent.width;
+            ColumnTitle {
+                x: 0px; y: 0px; width: picker.left; height: root.head-h;
+                label: root.section == 0 ? "LIBRARY" : root.names[root.section];
+            }
+            tree := ListView {
+                x: 0px; y: root.head-h; width: picker.left; height: parent.height - root.head-h;
+                for folder[i] in root.folders: item := Rectangle {
+                    width: tree.visible-width; height: root.row-h;
+                    property <bool> selected: root.current-folder == i;
+                    property <length> indent: min(128px, folder.depth * 20px);
+                    background: item.selected ? #007cd4 : mod(i, 2) == 0 ? #000000 : #282828;
+                    if folder.children != 0: RowText {
+                        x: item.indent; width: 46px; font-size: 15px;
+                        text: folder.children == 2 ? "▼" : "▶"; horizontal-alignment: center;
+                    }
+                    RowText {
+                        x: item.indent + (folder.children != 0 ? 48px : 14px);
+                        width: parent.width - self.x - 102px;
+                        text: folder.name; font-weight: folder.kind == 24 ? 700 : 400;
+                        color: root.key-panel && folder.count == 0 && !item.selected ? #a0a0a0 : #fafafa;
+                    }
+                    RowText {
+                        x: parent.width - 98px; width: 66px; horizontal-alignment: right;
+                        text: folder.count < 0 ? "" : "" + folder.count;
+                        color: item.selected ? white : #bfc5cb; font-size: 16px;
+                    }
+                    RowText {
+                        x: parent.width - 30px; width: 27px; horizontal-alignment: center;
+                        text: "›"; font-size: 25px;
+                    }
+                    TouchArea {
+                        clicked => {
+                            if root.key-panel && !item.selected {
+                                root.select-folder(i);
+                            } else if folder.children == 1 {
+                                root.toggle-folder(i);
+                                root.select-folder(i);
+                            } else {
+                                root.open-folder(i);
+                            }
+                        }
+                    }
+                    if folder.children != 0: TouchArea {
+                        x: item.indent; width: 46px;
+                        clicked => { root.toggle-folder(i); }
+                    }
+                }
+            }
+            if root.folders.length == 0: RowText {
+                x: 14px; width: parent.width - 28px;
+                text: root.section == 4 ? "No playlists found. Choose a drive containing a rekordbox export or M3U playlists." : "No tracks in this category.";
+                horizontal-alignment: center; color: #c9ccce; wrap: word-wrap;
+            }
+            if root.key-panel: Rectangle {
+                x: picker.left; y: 0px; width: parent.width - picker.left; height: parent.height;
+                ColumnTitle { y: 0px; width: parent.width; height: root.head-h; label: "RELATED KEY"; }
+                // Paired wheel positions represent relative major/minor.
+                // One fifth on either side is two rows in either direction.
+                for k[i] in [
+                    root.current-folder,
+                    root.key-at + 1 - 2 * mod(root.key-at, 2),
+                    mod(root.key-at + 22, 24),
+                    mod(root.key-at + 2, 24)
+                ]: Rectangle {
+                    visible: k >= 0 && k < root.folders.length && (i == 0 || root.current-folder < 24);
+                    x: 1px; y: root.head-h + i * root.row-h;
+                    width: parent.width - 1px; height: root.row-h;
+                    background: choose.pressed ? #007cd4 : mod(i, 2) == 0 ? #000000 : #282828;
+                    RowText {
+                        x: 14px; width: parent.width * 0.38;
+                        text: k >= 0 && k < root.folders.length ? root.folders[k].name : "";
+                    }
+                    RowText {
+                        x: parent.width * 0.42; width: parent.width * 0.34;
+                        text: ["Same key", "Relative", "−1", "+1"][i];
+                        font-size: 16px; color: #bac5cd;
+                    }
+                    RowText {
+                        x: parent.width - 80px; width: 69px; horizontal-alignment: right;
+                        text: k >= 0 && k < root.folders.length ? root.folders[k].count + "  ›" : "";
+                        font-size: 16px;
+                    }
+                    choose := TouchArea { clicked => { root.open-folder(k); } }
+                }
+                Rectangle { x: 0px; width: 1px; height: parent.height; background: #565656; }
+            }
+        }
+        if root.status != "": Rectangle {
+            x: 0px; y: parent.height - 27px; height: 27px; width: parent.width;
+            background: #1c2227;
+            RowText { x: 11px; width: parent.width - 22px; text: root.status; font-size: 15px; color: #d5e7f2; }
+        }
+    }
+    if root.show-queue: SidePanel {
+        x: root.width - self.width; y: 0px; height: root.height; width: 330px;
+        panel-width: 330px;
+        queue-hint: "Select a track and tap + TAG to add it to the queue.";
+        tab: 0;
+        rows: root.side-rows;
+        total: root.side-total;
+        automix-on: root.automix-on;
+        automix-status: root.automix-status;
+        automix-length: root.automix-length;
+        automix-style: root.automix-style;
+        automix-repeat: root.automix-repeat;
+        activate(i) => {
+            root.side-activate(i);
+        }
+        remove(first, last) => {
+            root.side-remove(first, last);
+        }
+        automix-toggle => {
+            root.automix-toggle();
+        }
+        automix-mix-now => {
+            root.automix-mix-now();
+        }
+        automix-skip => {
+            root.automix-skip();
+        }
+        automix-set-length(i) => {
+            root.automix-set-length(i);
+        }
+        automix-set-style(i) => {
+            root.automix-set-style(i);
+        }
+        automix-set-repeat(on) => {
+            root.automix-set-repeat(on);
+        }
     }
 }

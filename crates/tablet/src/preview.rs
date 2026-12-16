@@ -81,10 +81,10 @@ impl Preview {
             return;
         }
         if self.stage > 6 {
-            if self.stage <= 14 && std::env::var_os("FROS_SIM_CONTROLS").is_some() {
+            if self.stage <= 22 && std::env::var_os("FROS_SIM_CONTROLS").is_some() {
                 self.controls(w, registry, elapsed);
             } else {
-                self.stage = 15;
+                self.stage = 23;
             }
             return;
         }
@@ -175,10 +175,25 @@ impl Preview {
         let height = logical.height;
         let time = elapsed - 18.;
         let row = w.get_decks().row_data(0).unwrap();
+        let other = |key| reg.get("[Channel2]", key).unwrap();
+        let report = |step: &str| {
+            let follower = w.get_decks().row_data(1).unwrap();
+            // The two fixtures have an exact beat grid starting at zero.
+            let delta = (row.seconds * 126. - follower.seconds * 128.) / 60.;
+            eprintln!(
+                "FROS sync: {step} enabled={} leader={} bpm1={} bpm2={} beat_error={:.4}",
+                other("sync_enabled").get(),
+                deck("sync_leader").get(),
+                row.bpm,
+                follower.bpm,
+                (delta - delta.round()).abs()
+            );
+        };
         match self.stage {
             7 => {
                 w.set_panel(3);
-                w.set_four_channels(true);
+                w.set_four_channels(false);
+                w.set_show_beat_fx(true);
                 w.invoke_play(0);
                 eprintln!(
                     "FROS controls: start {width} by {height} keylock={}",
@@ -186,6 +201,11 @@ impl Preview {
                 );
             }
             8 if time > 0.8 => {
+                // The fifth Echo X-Pad should select 3/4 and release back
+                // to OFF. Use the actual touch path before enabling FX.
+                let x = width * 0.79;
+                let y = height - 54. - (width * 0.163).clamp(152., 226.) - 36.;
+                drag(w, x, x, y);
                 deck("beatloop_size").set(4.);
                 deck("beatloop_activate").set(1.);
                 fx("meta").set(0.68);
@@ -194,6 +214,11 @@ impl Preview {
             9 if time > 1.15 => {
                 deck("beatloop_activate").set(0.);
                 let dial = w.get_dial();
+                eprintln!(
+                    "FROS controls: x-pad beats={} pingpong={}",
+                    fx("beats").get(),
+                    fx("parameter3").get()
+                );
                 eprintln!(
                     "FROS controls: loop active={} range={}..{} dial={} {} {}",
                     row.looping, row.loop_start, row.loop_end, dial.caption, dial.title, dial.value
@@ -227,10 +252,47 @@ impl Preview {
             }
             13 if time > 5.5 => {
                 w.global::<SourceUi>().set_shown(false);
-                drag(w, 275., 275., 22.);
+                w.set_panel(0);
+            }
+            14 if time > 6.0 => {
+                let player = (height * 0.104).clamp(72., 98.);
+                let cell = ((height - 52. - player - 42.) / 6.).clamp(47., 91.);
+                drag(w, 42., 42., 94. + cell * 3.5);
+                eprintln!("FROS controls: keys count={}", w.get_folders().row_count());
+            }
+            15 if time > 8.0 => {
+                w.set_panel(3);
+                w.set_show_beat_fx(false);
+                w.invoke_play(0);
+            }
+            16 if time > 8.4 => {
+                other("sync_enabled").set_bool(true);
+                w.invoke_play(1);
+            }
+            17 if time > 9.8 => {
+                report("playing");
+                w.invoke_play(1);
+            }
+            18 if time > 10.3 => {
+                w.invoke_play(1);
+            }
+            19 if time > 11.7 => {
+                report("resumed");
+                other("jog").set(-50.);
+            }
+            20 if time > 12.1 => {
+                other("jog").set(0.);
+            }
+            21 if time > 14.8 => {
+                report("jog-release");
+                for d in 0..2 {
+                    reg.get(&deck_group(d), "play").unwrap().set_bool(false);
+                }
+                other("sync_enabled").set_bool(false);
+                w.invoke_open_settings();
                 eprintln!("FROS controls: settings");
             }
-            14 if time > 7.0 => {
+            22 if time > 16.3 => {
                 eprintln!("FROS controls: complete");
             }
             _ => return,

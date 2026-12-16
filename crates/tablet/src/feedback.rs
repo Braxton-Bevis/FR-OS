@@ -115,8 +115,25 @@ impl Monitor {
         else {
             return;
         };
+        // Use the same name as the X-Pad when Echo has full cross-feedback.
+        let display_name = {
+            let kind = kind.clone();
+            let stereo = get("parameter3");
+            move || {
+                let id = kind.get();
+                if unit == BEAT_FX_UNIT
+                    && id == 1.0
+                    && stereo.as_ref().is_some_and(|c| c.get() >= 0.999)
+                {
+                    "Ping Pong"
+                } else {
+                    effect_name(id)
+                }
+            }
+        };
         for i in 0..MAX_PARAMETERS {
             if let Some(c) = reg.get(&group, &format!("parameter{}", i + 1)) {
+                let display_name = display_name.clone();
                 let (kind, label) = (kind.clone(), label.clone());
                 self.watch(c, 1, move |c| {
                     let Some(name) = parameter_names(kind.get()).get(i) else {
@@ -125,7 +142,7 @@ impl Monitor {
                     let p = c.get_parameter();
                     dial(
                         name,
-                        &format!("{}   {}", label, effect_name(kind.get())),
+                        &format!("{}   {}", label, display_name()),
                         format!("{:.0}%", p * 100.),
                         p,
                         false,
@@ -134,14 +151,15 @@ impl Monitor {
             }
         }
         if let Some(beats) = get("beats") {
-            let (kind, label) = (kind.clone(), label.clone());
+            let display_name = display_name.clone();
+            let label = label.clone();
             self.watch(beats, 2, move |c| {
                 let beats = c.get().abs();
                 if beats == 0. {
                     return DialValue::default();
                 }
                 dial(
-                    effect_name(kind.get()),
+                    display_name(),
                     &format!("{label}   BEATS"),
                     super::loop_label(beats),
                     (beats.log2() + 6.) / 12.,
@@ -150,12 +168,13 @@ impl Monitor {
             });
         }
         for (c, priority) in [(level.clone(), 3), (kind.clone(), 4), (on.clone(), 5)] {
-            let (kind, level, on, label) = (kind.clone(), level.clone(), on.clone(), label.clone());
+            let display_name = display_name.clone();
+            let (level, on, label) = (level.clone(), on.clone(), label.clone());
             self.watch(c, priority, move |_| {
                 let p = level.get_parameter();
                 let state = if on.get_bool() { "ON" } else { "OFF" };
                 dial(
-                    effect_name(kind.get()),
+                    display_name(),
                     &format!("{label}   {state}"),
                     format!("{:.0}%", p * 100.),
                     p,

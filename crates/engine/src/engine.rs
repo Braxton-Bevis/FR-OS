@@ -808,6 +808,17 @@ struct Leader {
     bars: bool,
 }
 
+/// A late analysis can replace the Track while retaining its audio. An
+/// automatic relock should keep the same pair during that update.
+fn sync_identity(track: &Arc<Track>, relock: bool) -> usize {
+    if relock {
+        if let Some(audio) = &track.audio {
+            return Arc::as_ptr(audio) as usize;
+        }
+    }
+    Arc::as_ptr(track) as usize
+}
+
 /// How far `target` is ahead of `beat` within a bar of four: -2..2.
 fn bar_error(target: f64, beat: f64) -> f64 {
     let e = (target - beat).rem_euclid(4.0);
@@ -821,6 +832,9 @@ fn bar_error(target: f64, beat: f64) -> f64 {
 /// The most a synced deck bends its speed, as a fraction, to catch up with
 /// its leader's beat.
 const SYNC_MAX_BEND: f64 = 0.03;
+/// For automatic phase recovery, catch up over roughly one to four beats
+/// without seeking through the audible material or moving the pitch fader.
+const RELOCK_MAX_BEND: f64 = 0.16;
 
 /// Half, the same or double the leader's tempo, whichever is closest to
 /// `own`, as other DJ software does: 153 BPM syncs to 160 against 80.
@@ -1602,6 +1616,7 @@ impl Engine {
     fn sync(&mut self, link: Option<Moment>) {
         let synced: [bool; NUM_DECKS] =
             std::array::from_fn(|i| self.decks[i].c.sync_enabled.get_bool());
+        let relock = self.master.sync_relock.get_bool();
         self.pick_sync_leader(synced);
         let changed = self.pick_master_deck();
         let source = LeaderSource::from_value(self.leader_source.get());
@@ -1667,8 +1682,24 @@ impl Engine {
             let once = d.sync_edge.pressed(&d.c.beatsync)
                 || (started && !synced[i] && self.master.sync_on_play.get_bool());
             // Set again below while following.
-            d.sync_speed = None;
+            let previous_speed = d.sync_speed.take();
             d.sync_bend = 0.0;
+            if relock {
+                d.phase_offset = 0.0;
+                // A follower promoted when the old master was unloaded
+                // may have been playing beyond its fader range. Carry that
+                // speed until the DJ moves the fader or switches SYNC off.
+                if synced[i]
+                    && !following
+                    && playing
+                    && d.c.rate.get() == d.rate_written
+                    && d.track
+                        .as_ref()
+                        .is_some_and(|t| d.sync_pair.0 == sync_identity(t, true))
+                {
+                    d.sync_speed = previous_speed.filter(|&v| (v - d.speed()).abs() > 1e-9);
+                }
+            }
             // What this deck follows: the outside leader, or a deck.
             let leader = match external {
                 Some(e) => Some(e),
@@ -1680,7 +1711,7 @@ impl Engine {
                         beat: theirs.beat_at(l.seconds()),
                         moving: l.c.play.get_bool(),
                         nudged: l.nudging(),
-                        id: Arc::as_ptr(&theirs) as usize,
+                        id: sync_identity(&theirs, relock),
                         deck: Some(o),
                         bars: false,
                     })
@@ -1695,8 +1726,19 @@ impl Engine {
             if !(following || once) || mine.bpm <= 0.0 || leader.bpm <= 0.0 {
                 continue;
             }
-            let pair = (Arc::as_ptr(&mine) as usize, leader.id);
+            let pair = (sync_identity(&mine, relock), leader.id);
             let fresh = just_synced || once || !was_following || self.decks[i].sync_pair != pair;
+            // A stopped deck has no live beat to chase. Preserve the last
+            // matched speed (possibly beyond the physical fader's range)
+            // and let the listener move their fader during the pause.
+            if relock && following && playing && !once && !leader.moving && leader.deck.is_some() {
+                let d = &mut self.decks[i];
+                if was_following && d.sync_pair.0 == pair.0 && d.c.rate.get() == d.rate_written {
+                    d.sync_speed = previous_speed;
+                }
+                d.rate_written = d.c.rate.get();
+                continue;
+            }
             // With both decks synced, a move of the follower's fader moves
             // the leader, so either fader sets the tempo.
             if let Some(other) = leader.deck.filter(|&o| following && synced[o] && !fresh) {
@@ -1738,7 +1780,8 @@ impl Engine {
             // Beats this deck is behind where it belongs (negative: ahead).
             let behind = phase_error(target + d.phase_offset, beat);
             let playing = d.c.play.get_bool();
-            if once || (just_synced && playing) {
+            let manual = d.nudging() || leader_nudged;
+            if once || (just_synced && playing && !(relock && manual)) {
                 // Lands on the nearest beat in phase, half a beat at most
                 // away (a beat on, at the very start of the track). With a
                 // leader that counts bars (Link, a started clock), on the
@@ -1762,11 +1805,23 @@ impl Engine {
                 };
                 d.set_seconds(to);
                 d.sync_bend = 0.0;
-            } else if !following || !playing || !leader_moving {
+            } else if !following
+                || !playing
+                || !leader_moving
+                || (relock && !d.was_playing && leader.deck.is_some())
+            {
+                // A new start aligns in land_in_phase after the controls
+                // are read. Avoid bending it for its pre-start position.
                 d.sync_bend = 0.0;
-            } else if d.nudging() || leader_nudged {
-                d.phase_offset = phase_error(beat, target);
+            } else if manual {
+                if !relock {
+                    d.phase_offset = phase_error(beat, target);
+                }
                 d.sync_bend = 0.0;
+            } else if relock {
+                // Positive error means this follower is late. Only bend
+                // the follower, easing the correction as the gap closes.
+                d.sync_bend = (behind * 2.5).clamp(-RELOCK_MAX_BEND, RELOCK_MAX_BEND);
             } else {
                 // Closes the gap over about a beat, never faster than
                 // SYNC_MAX_BEND, which is too little to hear.
@@ -1837,6 +1892,25 @@ impl Engine {
         // while it plays.
         let alone = |k: usize| count == 1 && synced[k];
         let current = self.sync_leader.filter(|&k| candidate(k) || alone(k));
+        if self.master.sync_relock.get_bool() {
+            // A pause is not a change of source. Stay paired with the
+            // same track instead of grabbing an unrelated playing deck.
+            if let Some(k) = current.filter(|&k| candidate(k) && !playing(&self.decks[k])) {
+                let follower = |i: usize| synced[i] && i != k && self.decks[i].following;
+                if self.decks[k].track.as_ref().is_some_and(|t| {
+                    t.bpm > 0.0
+                        && (0..NUM_DECKS).any(|i| {
+                            follower(i) && self.decks[i].sync_pair.1 == sync_identity(t, true)
+                        })
+                }) {
+                    return;
+                }
+                if let Some(i) = (0..NUM_DECKS).find(|&i| follower(i) && playing(&self.decks[i])) {
+                    self.sync_leader = Some(i);
+                    return;
+                }
+            }
+        }
         self.sync_leader = current
             .filter(|&k| playing(&self.decks[k]))
             .or_else(|| (0..NUM_DECKS).find(|&k| candidate(k) && playing(&self.decks[k])))
@@ -2002,7 +2076,12 @@ impl Engine {
                 Move::Start => d.following,
                 Move::Jump => d.c.quantize.get_bool() || d.following,
             };
-            if !wanted || !d.c.play.get_bool() || !l.c.play.get_bool() || d.nudging() {
+            if !wanted
+                || !d.c.play.get_bool()
+                || !l.c.play.get_bool()
+                || d.nudging()
+                || (self.master.sync_relock.get_bool() && d.following && l.nudging())
+            {
                 continue;
             }
             let (Some(mine), Some(theirs)) = (&d.track, &l.track) else {

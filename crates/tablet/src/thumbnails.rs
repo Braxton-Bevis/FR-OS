@@ -1,0 +1,192 @@
+//! Visible browser rows only. All tag reads and analysis lookups run off
+//! the UI and audio threads. Results follow the file through sorts, rather
+//! than being delivered to a row number which could now be another song.
+use super::*;
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+
+struct Request {
+    generation: u64,
+    path: PathBuf,
+    album: String,
+}
+
+struct Artwork {
+    request: Request,
+    bins: Vec<[u8; 4]>,
+    cover: Option<opendj_engine::cover::Cover>,
+}
+
+#[derive(Default)]
+struct Images {
+    wave: Option<Image>,
+    cover: Option<Image>,
+}
+
+pub struct BrowserImages {
+    visible: Rc<Cell<(usize, usize)>>,
+    previous: std::ops::Range<usize>,
+    generation: u64,
+    pending: HashSet<PathBuf>,
+    cache: HashMap<PathBuf, Images>,
+    send: SyncSender<Request>,
+    results: Receiver<Artwork>,
+}
+
+fn mini(bins: &[[u8; 4]]) -> Option<Image> {
+    if bins.is_empty() {
+        return None;
+    }
+    const WIDTH: usize = 360;
+    const HEIGHT: usize = 68;
+    let mut img = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WIDTH as u32, HEIGHT as u32);
+    let pixels = img.make_mut_bytes();
+    for x in 0..WIDTH {
+        let start = x * bins.len() / WIDTH;
+        let end = ((x + 1) * bins.len() / WIDTH).max(start + 1);
+        let &[peak, rms, mid, high] = bins[start..end].iter().max_by_key(|s| s[0])?;
+        let total = (usize::from(peak) * 2 + usize::from(rms)) * HEIGHT / (255 * 3);
+        let low = 255usize.saturating_sub(usize::from(mid) + usize::from(high));
+        let bass = total * low / 255;
+        let body = total * (255 - usize::from(high)) / 255;
+        for y in 0..total {
+            let at = 4 * ((HEIGHT - 1 - y) * WIDTH + x);
+            let rgba = if y + 1 >= total || y >= body {
+                [255, 255, 255, 255]
+            } else if y < bass {
+                [0, 88, 255, 255]
+            } else {
+                [255, 166, 0, 255]
+            };
+            pixels[at..at + 4].copy_from_slice(&rgba);
+        }
+    }
+    Some(Image::from_rgba8(img))
+}
+
+impl BrowserImages {
+    pub fn new(window: &AppWindow) -> Self {
+        let visible = Rc::new(Cell::new((0, 18)));
+        let cells = visible.clone();
+        window.on_visible_rows(move |first, count| {
+            cells.set((first.max(0) as usize, count.clamp(1, 36) as usize))
+        });
+        let (send, rx) = sync_channel::<Request>(6);
+        let (tx, results) = sync_channel(6);
+        std::thread::spawn(move || {
+            while let Ok(request) = rx.recv() {
+                let bins = opendj_engine::cache::overview(&request.path).unwrap_or_default();
+                let cover = opendj_engine::cover::find_sized(&request.path, &request.album, 90);
+                if tx
+                    .send(Artwork {
+                        request,
+                        bins,
+                        cover,
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Self {
+            visible,
+            previous: 0..0,
+            generation: 0,
+            cache: HashMap::new(),
+            pending: HashSet::new(),
+            send,
+            results,
+        }
+    }
+    pub fn update(&mut self, w: &AppWindow, state: &State) {
+        if self.generation != state.scan_id {
+            self.generation = state.scan_id;
+            self.cache.clear();
+            self.pending.clear();
+        }
+        for data in self.results.try_iter().take(3) {
+            if data.request.generation != self.generation {
+                continue;
+            }
+            let path = data.request.path;
+            self.pending.remove(&path);
+            let wave = mini(&data.bins);
+            let cover = data.cover.map(|art| {
+                let mut buf =
+                    slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(art.width, art.height);
+                buf.make_mut_bytes().copy_from_slice(&art.rgba);
+                Image::from_rgba8(buf)
+            });
+            if self.cache.len() >= 128 {
+                self.cache.clear();
+            }
+            self.cache.insert(path, Images { wave, cover });
+        }
+        let (first, count) = self.visible.get();
+        let rows = w.get_rows();
+        let visible = first..first.saturating_add(count).min(rows.row_count());
+        // A VecModel retains every row as the user scrolls. Drop GPU image
+        // references on the way out so the cache bounds the working set.
+        for i in std::mem::replace(&mut self.previous, visible.clone()) {
+            if !visible.contains(&i) {
+                if let Some(mut row) = rows.row_data(i) {
+                    if row.has_wave || row.has_cover {
+                        row.wave = Image::default();
+                        row.cover = Image::default();
+                        row.has_wave = false;
+                        row.has_cover = false;
+                        rows.set_row_data(i, row);
+                    }
+                }
+            }
+        }
+        for i in visible {
+            let Some(t) = state.picked(i as i32) else {
+                continue;
+            };
+            let Some(path) = path_of(t).filter(|p| !state.cloud.contains(*p)) else {
+                continue;
+            };
+            let Some(mut row) = rows.row_data(i) else {
+                continue;
+            };
+            let old = (row.has_wave, row.has_cover);
+            if !row.has_wave && row.deck >= 0 {
+                if let Some(deck) = w.get_decks().row_data(row.deck as usize) {
+                    if deck.overview.size().width > 0 && deck.wave_ready {
+                        row.wave = deck.overview;
+                        row.has_wave = true;
+                    }
+                }
+            }
+            if let Some(images) = self.cache.get(path) {
+                if !row.has_wave {
+                    if let Some(wave) = &images.wave {
+                        row.wave = wave.clone();
+                        row.has_wave = true;
+                    }
+                }
+                if !row.has_cover {
+                    if let Some(art) = &images.cover {
+                        row.cover = art.clone();
+                        row.has_cover = true;
+                    }
+                }
+            } else if !self.pending.contains(path)
+                && self
+                    .send
+                    .try_send(Request {
+                        generation: self.generation,
+                        path: path.to_owned(),
+                        album: t.album.clone(),
+                    })
+                    .is_ok()
+            {
+                self.pending.insert(path.to_owned());
+            }
+            if old != (row.has_wave, row.has_cover) {
+                rows.set_row_data(i, row);
+            }
+        }
+    }
+}

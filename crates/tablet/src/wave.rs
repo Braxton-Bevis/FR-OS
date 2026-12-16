@@ -14,12 +14,8 @@
 use opendj_engine::{Track, Waveform};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-/// The waveform well (`Theme.wave-well`).
-const WELL: [f32; 3] = [
-    0x0d as f32 / 255.0,
-    0x0d as f32 / 255.0,
-    0x0e as f32 / 255.0,
-];
+/// The screen and the waveform backing share a pure black level.
+const WELL: [f32; 3] = [0.; 3];
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// RGB's palettes, as low, mid and high (`RGB_PALETTES`): deep red, amber
@@ -30,7 +26,7 @@ const RGB_PALETTES: [[[f32; 3]; 3]; 2] = [
 ];
 /// 3-Band's colours, as low, mid and high (`BAND_PALETTES`): blue, orange
 /// and white.
-const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x0050E0), rgb(0xF8A000), rgb(0xF0E8D0)];
+const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x005CFF), rgb(0xFFA400), WHITE];
 /// Mono's tint: the accent, lilac.
 const MONO_TINT: [f32; 3] = rgb(0xB69CFF);
 
@@ -43,7 +39,7 @@ const EDGE_SHADE: f32 = 0.62;
 /// How far RGB's bass lightens towards white on the centre line.
 const BASS_GLARE: f32 = 0.32;
 /// The large waveforms' tallest peak, as a share of their room.
-const WAVE_TOP: f32 = 0.72;
+const WAVE_TOP: f32 = 0.83;
 /// How much more the lows count than the mids in RGB's colour mix.
 const LOW_WEIGHT: f32 = 1.6;
 /// RGB on the large waveforms: below QUIET_FROM a slice is grey, above
@@ -58,11 +54,11 @@ const ATTACK_RISE: [f32; 2] = [1.6, 2.6];
 const ATTACK_BACK: [f64; 2] = [60.0, 15.0];
 /// 3-Band: the mids and highs against the lows, and how much darker the
 /// mid colour is where they overlap.
-const BAND_MID: f32 = 0.75;
-const BAND_HIGH: f32 = 0.2;
-const BAND_BOTH: [f32; 3] = [0.7, 0.6, 0.6];
-/// The grid behind the large waveforms: amber bars, faint beats.
-const AMBER: [f32; 3] = [0.91, 0.70, 0.23];
+const BAND_MID: f32 = 1.43;
+const BAND_HIGH: f32 = 0.40;
+const BAND_BOTH: [f32; 3] = [1.0, 1.0, 1.0];
+/// Downbeat ticks on the top and bottom of the detail view.
+const DOWNBEAT: [f32; 3] = [1., 0.10, 0.04];
 
 const fn rgb(hex: u32) -> [f32; 3] {
     [
@@ -408,7 +404,7 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
         }
         Style::Bands => {
             let low = height(body(s.rms[0], s.peak[0]));
-            let mid = height(body(s.rms[1], s.peak[1]) * BAND_MID);
+            let mid = height(body(s.rms[1], s.peak[1]) * BAND_MID).sqrt();
             let high = height(body(s.rms[2], s.peak[2]) * BAND_HIGH);
             let back = if low > mid { pal[0] } else { pal[1] };
             let both: [f32; 3] = std::array::from_fn(|k| pal[1][k] * BAND_BOTH[k]);
@@ -471,7 +467,7 @@ fn column(pixels: &mut [Rgba8Pixel], width: u32, height: u32, x: u32, span: f32,
                 blend(p, shaded(*colour, d / h.max(1.0), *glare), fill(h, d));
             }
             Ink::Layers(layers) => {
-                let k = edge_shade(d / tallest.max(1.0));
+                let k = 0.83 + 0.17 * edge_shade(d / tallest.max(1.0));
                 for (reach, colour) in layers {
                     blend(p, scale(*colour, k), fill(reach * span, d));
                 }
@@ -493,25 +489,34 @@ pub fn overview(
         return buffer;
     };
     let per_pixel = finest.len() as f64 / width as f64;
-    let span = height as f32 / 2.0 - 1.0;
+    let span = height.saturating_sub(1) as f32;
     let pixels = buffer.make_mut_slice();
     for x in 0..width {
         let a = x as f64 * per_pixel;
         let s = sample_range(w, a, a + per_pixel);
-        column(
-            pixels,
-            width,
-            height,
-            x,
-            span,
-            &ink(&s, &s, look, true, 0.0),
-        );
+        // The track address grows upward from a single baseline.
+        match ink(&s, &s, look, true, 0.0) {
+            Ink::Layers(layers) => {
+                for (h, color) in layers {
+                    let tall = (span * h).round() as u32;
+                    for y in height.saturating_sub(tall)..height {
+                        pixels[(y * width + x) as usize] = pixel(color);
+                    }
+                }
+            }
+            Ink::Shape { reach, colour, .. } => {
+                let tall = (span * reach.sqrt()).round() as u32;
+                for y in height.saturating_sub(tall)..height {
+                    pixels[(y * width + x) as usize] = pixel(colour);
+                }
+            }
+        }
     }
     buffer
 }
 
-/// `span` seconds of the track centred on `at`, over the beat grid (faint
-/// beats, amber bars) and a faint centre line. The columns are fixed to the
+/// `span` seconds of the track centred on `at`, with short white beat
+/// ticks and red downbeats on both edges. The columns are fixed to the
 /// track and the view moves a whole pixel at a time, as on the desktop, so
 /// the outline doesn't shimmer as it scrolls.
 pub fn detail(
@@ -523,9 +528,12 @@ pub fn detail(
     height: u32,
 ) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = blank(width, height);
-    let pixels = buffer.make_mut_slice();
     let w = &track.waveform;
     let rate = w.bins_per_second;
+    if !rate.is_finite() || rate <= 0.0 || span <= 0.0 || width == 0 || height == 0 {
+        return buffer;
+    }
+    let pixels = buffer.make_mut_slice();
     let per_pixel = span * rate / width as f64;
     // The first column, snapped to whole columns of the track.
     let first = (at * rate / per_pixel).round() - (width / 2) as f64;
@@ -540,20 +548,26 @@ pub fn detail(
         let beat_px = 60.0 / track.bpm * rate / per_pixel;
         if beat_px > 4.0 * k as f64 {
             let mut beat = track.beat_at(start).ceil();
-            loop {
+            // Bound the work even if a malformed imported beat map stops advancing.
+            for _ in 0..=256 {
                 let s = track.seconds_at(beat);
-                if s > end || !s.is_finite() {
+                if s > end || s > track.duration || !s.is_finite() {
                     break;
                 }
                 if s >= 0.0 {
                     let x = (s * rate / per_pixel - first).round() as i64;
                     let bar = (beat as i64).rem_euclid(4) == 0;
-                    let (c, a) = if bar { (AMBER, 0.30) } else { (WHITE, 0.10) };
-                    let wide = k.round().max(1.0) as i64;
+                    let (c, a) = if bar { (DOWNBEAT, 1.) } else { (WHITE, 0.85) };
+                    let wide = if bar { 3 } else { 2 };
                     for xx in x..x + wide {
                         if (0..width as i64).contains(&xx) {
-                            for y in 0..height {
+                            for y in 0..(height / 18).clamp(1, 9) {
                                 blend(&mut pixels[(y * width) as usize + xx as usize], c, a);
+                                blend(
+                                    &mut pixels[((height - 1 - y) * width) as usize + xx as usize],
+                                    c,
+                                    a,
+                                );
                             }
                         }
                     }

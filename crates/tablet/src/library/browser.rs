@@ -1,0 +1,83 @@
+//! Metadata categories in the tablet browser. The track indices refer to
+//! Listing's sorted tracks so load, search and queue use the same indices.
+
+use super::{portable, Arc, HashMap, Node, Opens, Track};
+use opendj_engine::key::Key;
+
+fn group(name: String, key: String) -> Node {
+    Node {
+        name,
+        key,
+        kind: 2,
+        icon: 0,
+        depth: 0,
+        opens: Opens::Tracks(Vec::new()),
+    }
+}
+
+fn append(node: &mut Node, index: usize) {
+    if let Opens::Tracks(ids) = &mut node.opens {
+        ids.push(index);
+    }
+}
+
+pub(super) fn groups(category: i32, tracks: &[Arc<Track>]) -> Vec<Node> {
+    if category == 3 {
+        return keys(tracks);
+    }
+    if !matches!(category, 1 | 2) {
+        return Vec::new();
+    }
+    let mut map = HashMap::new();
+    for (index, t) in tracks.iter().enumerate() {
+        let raw = if category == 1 { &t.artist } else { &t.album };
+        let name = raw.trim();
+        let normalized = name.to_lowercase();
+        let node = map.entry(normalized).or_insert_with_key(|key| {
+            let label = match (name, category) {
+                ("", 1) => "Unknown Artist",
+                ("", _) => "Unknown Album",
+                _ => name,
+            };
+            group(label.to_owned(), format!("category:{category}:{key}"))
+        });
+        append(node, index);
+    }
+    let mut nodes: Vec<_> = map.into_values().collect();
+    nodes.sort_by_cached_key(|n| (portable::sort_key(&n.name), n.key.clone()));
+    nodes
+}
+
+pub(super) fn wheel_slot(key: Key) -> usize {
+    2 * (key.camelot_number() as usize - 1) + usize::from(!key.minor)
+}
+
+pub(super) fn key_order(label: &str) -> usize {
+    Key::parse(label).map_or(24, wheel_slot)
+}
+
+// Keep all 24 positions, even when the selected source has missing keys.
+// The right-hand table can browse neighbouring fifths and relative keys
+// from any position. Wheel order is 1A, 1B, 2A, 2B, ... 12A, 12B.
+fn keys(tracks: &[Arc<Track>]) -> Vec<Node> {
+    let mut groups: Vec<_> = (0..24)
+        .map(|i| {
+            let key = Key::from_index(i).unwrap();
+            let mut node = group(
+                format!("{}   {}", key.camelot(), key.spelt(false)),
+                format!("key:{}", key.camelot()),
+            );
+            node.icon = wheel_slot(key) as i32;
+            node
+        })
+        .collect();
+    groups.sort_by_key(|g| g.icon);
+    for (index, t) in tracks.iter().enumerate() {
+        let slot = key_order(&t.key);
+        if slot == groups.len() {
+            groups.push(group("Unknown Key".into(), "key:unknown".into()));
+        }
+        append(&mut groups[slot], index);
+    }
+    groups
+}

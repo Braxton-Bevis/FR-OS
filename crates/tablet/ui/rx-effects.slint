@@ -1,0 +1,463 @@
+// Unit 5 is the engine's Beat FX rack. These are the controls shared by the
+// mixer, touchscreen and controller mappings, including tempo and routing.
+import { Controls } from "../../app/ui/controls.slint";
+import { EffectList } from "../../app/ui/deck.slint";
+import { FxChoice } from "panels.slint";
+
+global Fx {
+    out property <string> unit: "[EffectRack1_EffectUnit5]";
+    out property <string> slot: "[EffectRack1_EffectUnit5_Effect1]";
+    out property <int> effect: Controls.resolve(slot, "loaded_effect");
+    out property <int> enabled: Controls.resolve(slot, "enabled");
+    out property <int> rack: Controls.resolve(unit, "enabled");
+    out property <int> time: Controls.resolve(slot, "beats");
+    out property <int> depth: Controls.resolve(slot, "meta");
+    out property <int> stereo: Controls.resolve(slot, "parameter3");
+    out property <int> dest: Controls.resolve(unit, "route");
+    out property <int> loaded: round(Controls.value(effect, Controls.tick));
+    out property <int> route: round(Controls.value(dest, Controls.tick));
+    out property <float> level: Controls.parameter(depth, Controls.tick);
+    out property <float> beats: Controls.value(time, Controls.tick);
+    out property <float> tapped: Controls.value(Controls.resolve(unit, "bpm"), Controls.tick);
+    out property <bool> on: Controls.value(enabled, Controls.tick) > 0 && Controls.value(rack, Controls.tick) > 0;
+    out property <bool> ready: loaded > 0 && route != 0;
+    out property <color> blue: #007bd4;
+    out property <color> orange: #ff942c;
+
+    // Ping Pong is Echo with its stereo cross-feedback parameter at full.
+    // -1 is a UI preset only. Never write a negative effect ID to the rack.
+    out property <int> preset: loaded == 1 && Controls.value(stereo, Controls.tick) >= 0.999 ? -1 : loaded;
+    in-out property <bool> pending-stereo;
+    in-out property <[int]> bank: [-1, 6, 10, 35];
+    out property <[string]> targets: ["OFF", "1", "2", "3", "4", "1 + 2", "MASTER"];
+
+    public pure function title(id: int) -> string {
+        id == -1 ? "PING PONG" : id == 10 ? "VINYL BRAKE" :
+            id > 0 && id <= EffectList.names.length ? EffectList.names[id - 1].to-uppercase() : "SELECT FX"
+    }
+    public function choose(id: int) {
+        pending-stereo = id == -1 && loaded != 1;
+        Controls.set-value(effect, id == -1 ? 1 : id);
+        if loaded == 1 && (id == 1 || id == -1) {
+            Controls.set-value(stereo, id == -1 ? 1 : 0);
+        }
+    }
+    public function pulse(index: int) {
+        Controls.set-value(index, 1);
+        Controls.set-value(index, 0);
+    }
+    public function power(active: bool) {
+        if active { Controls.set-value(rack, 1); }
+        Controls.set-value(enabled, active ? 1 : 0);
+    }
+    public pure function fraction(b: float) -> string {
+        let n = abs(b);
+        n == 0 ? "—" : n == 0.75 ? "3/4" : (b < 0 ? "−" : "") + (n < 1 ? "1/" + round(1 / n) : "" + round(n))
+    }
+    public pure function decimal(n: float) -> string {
+        let t = round(n * 10);
+        floor(t / 10) + "." + mod(t, 10)
+    }
+}
+
+component FxText inherits Text {
+    color: #fff;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    overflow: elide;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+component Field inherits Rectangle {
+    in property <string> label;
+    in property <length> size: 16px;
+    in property <bool> lit;
+    in property <bool> available: true;
+    callback activate();
+    background: hit.pressed ? #505050 : lit ? Fx.blue : #070707;
+    FxText {
+        text: root.label;
+        font-size: root.size;
+        color: root.available ? #fff : #777;
+    }
+    hit := TouchArea {
+        enabled: root.available;
+        clicked => { root.activate(); }
+    }
+}
+
+component Readout inherits Rectangle {
+    in property <string> number;
+    in property <string> unit;
+    in property <length> size;
+    FxText {
+        x: 1px; width: parent.width - 39px;
+        text: root.number; font-size: root.size;
+        horizontal-alignment: right;
+        font-weight: 550;
+    }
+    FxText {
+        x: parent.width - 34px; width: 34px;
+        y: (root.size - 10px) * 0.3;
+        text: root.unit; font-size: 10px;
+        horizontal-alignment: left;
+        color: #e0e0e0;
+    }
+}
+
+// Like Engine::process, MASTER follows the first playing deck with a
+// tempo and falls back to deck 1. Routed decks have independent clocks.
+component Timing inherits Rectangle {
+    property <float> first: Controls.value(Controls.resolve("[Channel1]", "bpm"), Controls.tick);
+    property <float> second: Controls.value(Controls.resolve("[Channel2]", "bpm"), Controls.tick);
+    property <float> third: Controls.value(Controls.resolve("[Channel3]", "bpm"), Controls.tick);
+    property <float> fourth: Controls.value(Controls.resolve("[Channel4]", "bpm"), Controls.tick);
+    property <float> master: first > 0 && Controls.value(Controls.resolve("[Channel1]", "play"), Controls.tick) > 0 ? first :
+        second > 0 && Controls.value(Controls.resolve("[Channel2]", "play"), Controls.tick) > 0 ? second :
+        third > 0 && Controls.value(Controls.resolve("[Channel3]", "play"), Controls.tick) > 0 ? third :
+        fourth > 0 && Controls.value(Controls.resolve("[Channel4]", "play"), Controls.tick) > 0 ? fourth : first;
+    property <float> selected: Fx.route == 6 ? master : Fx.route == 4 ? fourth :
+        Fx.route == 3 ? third : Fx.route == 2 ? second : first;
+    // Deck::beat_seconds uses 500 ms for music with no usable beat grid.
+    property <float> bpm: Fx.tapped > 0 ? Fx.tapped : selected > 0 ? max(1, selected) : 120;
+    property <float> other: second > 0 ? max(1, second) : 120;
+    property <bool> pair: Fx.route == 5 && Fx.tapped == 0 && round(bpm * 10) != round(other * 10);
+    property <float> length-ms: abs(Fx.beats) * 60000;
+    background: #070707;
+    Readout {
+        height: 53%; y: 0px;
+        unit: "BPM";
+        size: root.pair ? 14px : min(29px, parent.height * 0.42);
+        number: Fx.route == 0 ? "—" : Fx.decimal(root.bpm) + (root.pair ? " / " + Fx.decimal(root.other) : "");
+    }
+    Readout {
+        height: 47%; y: parent.height * 0.53;
+        unit: "msec";
+        size: root.pair ? 14px : min(23px, parent.height * 0.34);
+        number: !Fx.ready || Fx.beats == 0 ? "—" :
+            "" + round(root.length-ms / root.bpm) + (root.pair ? " / " + round(root.length-ms / root.other) : "");
+    }
+}
+
+component Depth inherits Rectangle {
+    background: #070707;
+    FxText {
+        height: 55%; y: 0px; font-size: 11px;
+        text: "LEVEL   " + round(100 * Fx.level) + "%";
+    }
+    Rectangle {
+        x: 7px; y: parent.height * 0.72 - 2px;
+        width: parent.width - 14px; height: 4px;
+        background: #494949;
+        Rectangle { x: 0px; width: parent.width * Fx.level; background: Fx.orange; }
+        Rectangle {
+            x: parent.width * Fx.level - 2px;
+            width: 4px; height: 12px;
+            background: #fff;
+        }
+    }
+    TouchArea {
+        function slide() {
+            Controls.set-parameter(Fx.depth, clamp((self.mouse-x - 7px) / (self.width - 14px), 0, 1));
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { self.slide(); }
+        }
+        moved => { if self.pressed { self.slide(); } }
+    }
+}
+
+export component RxBeatFx inherits Rectangle {
+    in property <[FxChoice]> choices;
+    background: #191919;
+    // Loading a different effect initializes its parameters on the next
+    // audio block. Apply the preset after that initialization.
+    Timer {
+        interval: 50ms;
+        running: Fx.pending-stereo;
+        triggered => {
+            if Fx.loaded == 1 { Controls.set-value(Fx.stereo, 1); }
+            Fx.pending-stereo = false;
+        }
+    }
+    Rectangle {
+        y: 0px; height: 24px; background: #303030;
+        FxText { text: "BEAT FX"; color: #cecece; letter-spacing: 0.6px; }
+    }
+    // Fixed insets and proportional rows keep every control reachable when
+    // the waveform view is compressed on smaller tablets.
+    body := Rectangle {
+        x: 8px; y: 29px; width: parent.width - 16px; height: parent.height - 34px;
+        Field {
+            y: 0px; height: parent.height * 0.137;
+            label: Fx.title(Fx.preset);
+            size: self.label.character-count > 11 ? 15px : 19px;
+            lit: Fx.on && Fx.ready;
+            activate => { effects.show(); }
+        }
+        FxText {
+            y: parent.height * 0.137; height: 8%;
+            text: "CH SELECT"; color: #aeaeae; font-size: 12px;
+        }
+        Field {
+            y: parent.height * 0.217; height: 13%;
+            label: Fx.targets[clamp(Fx.route, 0, 6)];
+            size: 19px; lit: Fx.route == 6;
+            activate => { routes.show(); }
+        }
+        Timing { y: parent.height * 0.36; height: 22.5%; }
+        Rectangle {
+            y: parent.height * 0.585; height: 13%;
+            background: #070707;
+            Field {
+                x: 0px; width: 25%; label: "‹"; size: 27px;
+                available: Fx.beats != 0;
+                activate => { Fx.pulse(Controls.resolve(Fx.slot, "beats_halve")); }
+            }
+            Readout {
+                x: parent.width * 0.25; width: 50%; number: Fx.fraction(Fx.beats); unit: "BEAT";
+                size: abs(Fx.beats) < 0.1 ? 15px : 18px;
+            }
+            Field {
+                x: parent.width * 0.75; width: 25%; label: "›"; size: 27px;
+                available: Fx.beats != 0;
+                activate => { Fx.pulse(Controls.resolve(Fx.slot, "beats_double")); }
+            }
+        }
+        Rectangle {
+            y: parent.height * 0.725; height: 12%;
+            HorizontalLayout {
+                spacing: 2px;
+                for label[i] in ["AUTO", "TAP"]: Rectangle {
+                    horizontal-stretch: 1;
+                    background: tempo.pressed ? #535353 : #070707;
+                    FxText {
+                        text: label; font-size: 12px;
+                        color: (Fx.tapped == 0) == (i == 0) ? Fx.orange : #d2d2d2;
+                    }
+                    tempo := TouchArea {
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down {
+                                Fx.pulse(Controls.resolve(Fx.unit, i == 0 ? "bpm_auto" : "bpm_tap"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            y: parent.height * 0.855; height: 14.5%;
+            HorizontalLayout {
+                spacing: 3px;
+                Depth { horizontal-stretch: 1; }
+                Field {
+                    width: 58px; size: 12px; label: "ON/OFF";
+                    lit: Fx.on; available: Fx.ready || Fx.on;
+                    activate => { Fx.power(!Fx.on); }
+                }
+            }
+        }
+    }
+    routes := PopupWindow {
+        x: -194px; y: body.y;
+        width: 188px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #1c1c1c; border-width: 1px; border-color: #656565; }
+        VerticalLayout {
+            padding: 5px; spacing: 3px;
+            for target[i] in Fx.targets: Field {
+                height: 41px; lit: Fx.route == i;
+                label: i > 0 && i < 6 ? "CH " + target : target;
+                activate => {
+                    Controls.set-value(Fx.dest, i);
+                    routes.close();
+                }
+            }
+        }
+    }
+    effects := PopupWindow {
+        x: -590px; y: body.y;
+        width: 584px;
+        close-policy: close-on-click-outside;
+        Rectangle { background: #191919; border-width: 1px; border-color: #656565; }
+        VerticalLayout {
+            padding: 6px; spacing: 3px;
+            for r in ceil((root.choices.length + 1) / 4): HorizontalLayout {
+                spacing: 3px;
+                for c in 4: Field {
+                    property <int> at: r * 4 + c - 1;
+                    property <int> id: at == -1 ? -1 : at < root.choices.length ? root.choices[at].number : 0;
+                    horizontal-stretch: 1; height: 38px;
+                    size: 13px; label: id == 0 ? "" : Fx.title(id);
+                    lit: id != 0 && Fx.preset == id; available: id != 0;
+                    activate => {
+                        Fx.choose(id);
+                        effects.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The X-Pad follows the engine's time_parameter ranges, in powers of two.
+// Untimed effects get a continuous LEVEL/DEPTH strip instead of inert beats.
+component XPad inherits Rectangle {
+    property <int> id: Fx.loaded;
+    changed id => { if root.tracking { root.release(); } }
+    property <bool> timed: Fx.beats != 0;
+    property <int> low: id == 4 || id == 6 || id == 25 ? -1 :
+        id == 10 || id == 14 ? 0 : id == 35 ? -3 :
+        id == 1 || id == 7 || id == 8 || (id >= 17 && id <= 19) || id == 21 ? -4 : -2;
+    property <int> high: id == 4 || id == 6 ? 6 :
+        id == 1 || id == 7 || id == 8 || (id >= 17 && id <= 19) || id == 34 ? 4 :
+        id == 10 || id == 25 ? 3 : id == 14 || id == 27 ? 2 :
+        id == 24 || id == 26 || id == 32 || id == 33 || id == 37 ? 1 : id == 21 ? -2 : 0;
+    // Echo and its Ping Pong preset share the eight X-Pad divisions. Keep
+    // longer timings visible when chosen on the controller or stepper.
+    property <[float]> echo-lengths: [1/16, 1/8, 1/4, 1/2, 3/4, 1, 2, 4, 8, 16];
+    property <int> first-pad: id == 1 ? (Fx.beats >= 16 ? 2 : Fx.beats >= 8 ? 1 : 0) :
+        timed && abs(Fx.beats) > pow(2, low + 7) ? low + 1 : low;
+    pure function division(i: int) -> float {
+        id == 1 ? echo-lengths[clamp(base + i, 0, 9)] : pow(2, base + i)
+    }
+    property <int> start-pad;
+    property <int> base: tracking ? start-pad : first-pad;
+    property <int> count: min(8, high - low + 1);
+    property <bool> tracking;
+    property <bool> momentary;
+    property <int> at: clamp(floor(pad.mouse-x / max(1px, root.width) * count), 0, count - 1);
+    background: #050505;
+    function adjust() {
+        if timed {
+            Controls.set-value(Fx.time, (Fx.beats < 0 ? -1 : 1) * division(at));
+        } else {
+            Controls.set-parameter(Fx.depth, clamp(pad.mouse-x / max(1px, root.width), 0, 1));
+        }
+    }
+    public function release() {
+        if momentary { Fx.power(false); }
+        tracking = false;
+        momentary = false;
+    }
+    if timed: HorizontalLayout {
+        spacing: 2px;
+        for i in root.count: Rectangle {
+            property <float> length: root.division(i);
+            property <bool> selected: abs(Fx.beats) == length;
+            horizontal-stretch: 1;
+            background: root.tracking && root.at == i ? Fx.blue : selected ? #dbdbdb : #343434;
+            FxText {
+                text: Fx.fraction(parent.length);
+                font-size: 17px;
+                color: !Fx.ready ? #737373 : parent.selected && !root.tracking ? #080808 : #fff;
+            }
+        }
+    }
+    if !timed: Rectangle {
+        background: #343434;
+        Rectangle { x: 0px; width: parent.width * Fx.level; background: Fx.blue; }
+        FxText { text: Fx.ready ? "LEVEL / DEPTH    " + round(Fx.level * 100) + "%" : "SELECT FX AND CHANNEL"; }
+    }
+    pad := TouchArea {
+        enabled: Fx.ready;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.start-pad = root.first-pad;
+                root.tracking = true;
+                root.momentary = !Fx.on;
+                root.adjust();
+                if root.momentary { Fx.power(true); }
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.release();
+            }
+        }
+        moved => { if root.tracking { root.adjust(); } }
+        changed enabled => { if !self.enabled { root.release(); } }
+    }
+}
+
+export component RxFxBar inherits Rectangle {
+    property <bool> clearing;
+    background: @linear-gradient(180deg, #212121 0%, #111111 100%);
+    for row in 7: Rectangle {
+        y: row * 3px;
+        height: 1px;
+        background: #0000002a;
+    }
+    changed visible => {
+        if !self.visible {
+            strip.release();
+            clearing = false;
+        }
+    }
+    // The bank survives view changes through the shared, per-window model.
+    // Clear one shortcut with the bin, then tap its empty slot to assign
+    // whatever is currently selected in the right column.
+    bank := Rectangle {
+        x: 7px; width: parent.width * 0.47 - 12px;
+        FxText {
+            y: 0px; height: 28%; font-size: 11px;
+            letter-spacing: 0.7px;
+            text: root.clearing ? "SELECT SHORTCUT TO CLEAR" : "BEAT FX SELECT";
+            color: root.clearing ? Fx.orange : #c2c2c2;
+        }
+        Rectangle {
+            y: parent.height * 0.28; height: parent.height * 0.72 - 6px;
+            HorizontalLayout {
+                spacing: 4px;
+                for entry[i] in Fx.bank: Rectangle {
+                    property <bool> current: entry != 0 && Fx.preset == entry;
+                    background: key.pressed ? Fx.blue : #242424;
+                    border-width: current || root.clearing ? 2px : 1px;
+                    border-color: root.clearing && entry != 0 ? Fx.orange : current ? #fff : #787878;
+                    horizontal-stretch: 1;
+                    FxText {
+                        text: entry == 0 ? "+" : Fx.title(entry);
+                        color: entry == 0 ? #939393 : #fff;
+                        font-size: entry == 0 ? 24px : root.width < 1150px ? 13px : 15px;
+                    }
+                    key := TouchArea {
+                        clicked => {
+                            if root.clearing {
+                                Fx.bank[i] = 0;
+                                root.clearing = false;
+                            } else if entry == 0 {
+                                Fx.bank[i] = Fx.preset;
+                            } else {
+                                Fx.choose(entry);
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 42px;
+                    background: bin.pressed ? #575757 : #242424;
+                    border-color: root.clearing ? Fx.orange : #787878;
+                    border-width: 1px;
+                    Path {
+                        width: 22px; height: 22px;
+                        viewbox-width: 24; viewbox-height: 24;
+                        stroke: root.clearing ? Fx.orange : #e6e6e6;
+                        stroke-width: 1.6px;
+                        fill: transparent;
+                        commands: "M3 6 H21 M9 6 V3 H15 V6 M5 6 L6.5 21 H17.5 L19 6 M10 9 V18 M14 9 V18";
+                    }
+                    bin := TouchArea { clicked => { root.clearing = !root.clearing; } }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: bank.x + bank.width + 9px;
+        width: root.width - self.x - 7px;
+        FxText {
+            y: 0px; height: 28%;
+            text: "X-PAD"; font-size: 11px; letter-spacing: 0.7px; color: #c2c2c2;
+        }
+        strip := XPad {
+            y: parent.height * 0.28; height: parent.height * 0.72 - 6px;
+        }
+    }
+}

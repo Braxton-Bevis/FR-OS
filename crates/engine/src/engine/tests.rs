@@ -2459,6 +2459,121 @@ fn sync_catches_up_drift_without_jumping() {
 }
 
 #[test]
+fn sync_relock_recovers_after_jog_scratch_scrub_and_resume() {
+    let (reg, mut engine, _input) = master_rules_setup();
+    let ch = |d: usize, k: &str| reg.get(&crate::deck_group(d), k).unwrap();
+    reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+    ch(0, "play").set_bool(true);
+    ch(1, "sync_enabled").set_bool(true);
+    ch(1, "play").set_bool(true);
+    run(&mut engine, 1.0);
+    for (deck, gesture) in [
+        (1, "scratch2_enable"),
+        (0, "scrub_enable"),
+        (1, "jog_search"),
+        (1, "jog"),
+        (1, "jog_bend"),
+    ] {
+        let control = ch(deck, gesture);
+        let before = engine.decks[0].seconds();
+        if gesture.starts_with("jog") {
+            control.set(match gesture {
+                "jog" => -50.0,
+                "jog_bend" => 300.0,
+                _ => 8.0,
+            });
+            run(&mut engine, 0.5);
+        } else {
+            ch(deck, "scrub_position").set(engine.decks[deck].seconds() / 30.0);
+            control.set_bool(true);
+            run(&mut engine, 0.15);
+            control.set_bool(false);
+        }
+        assert!(phase_gap(&engine) > 0.06, "{gesture}");
+        let start = engine.decks[0].seconds();
+        if deck == 1 {
+            assert!(start > before);
+        }
+        run(&mut engine, 2.1);
+        assert!(
+            phase_gap(&engine) < 0.01,
+            "{gesture}: {}",
+            phase_gap(&engine)
+        );
+        assert_eq!(engine.sync_leader, Some(0));
+        assert!((engine.decks[0].seconds() - start - 2.1).abs() < 0.025);
+        assert!(ch(1, "sync_enabled").get_bool());
+    }
+    ch(1, "play").set_bool(false);
+    run(&mut engine, 0.19);
+    ch(1, "play").set_bool(true);
+    run(&mut engine, 0.05);
+    assert!(phase_gap(&engine) < 0.01);
+}
+
+#[test]
+fn sync_relock_keeps_the_pair_through_master_pause_and_releases_on_disable() {
+    let (reg, mut engine, mut input) = setup();
+    for (deck, bpm) in [90., 116., 144.].into_iter().enumerate() {
+        load(&mut input, deck, short_track(bpm, 30.0));
+    }
+    run(&mut engine, 0.02);
+    let ch = |d: usize, k: &str| reg.get(&crate::deck_group(d), k).unwrap();
+    reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+    ch(0, "play").set_bool(true);
+    ch(1, "sync_enabled").set_bool(true);
+    ch(1, "play").set_bool(true);
+    run(&mut engine, 0.3);
+    ch(2, "play").set_bool(true);
+    ch(0, "play").set_bool(false);
+    run(&mut engine, 0.22);
+    // A paused master cannot hand the follower to the unrelated 144 BPM
+    // deck or drop it back to the end of its limited-range fader.
+    assert_eq!(engine.sync_leader, Some(0));
+    assert!((ch(1, "bpm").get() - 90.0).abs() < 0.01);
+    ch(0, "play").set_bool(true);
+    let start = engine.decks[0].seconds();
+    run(&mut engine, 2.4);
+    assert!((engine.decks[0].seconds() - start - 2.4).abs() < 0.025);
+    assert!(phase_gap(&engine) < 0.01);
+    ch(1, "rate_temp_down").set_bool(true);
+    run(&mut engine, 0.8);
+    ch(1, "rate_temp_down").set_bool(false);
+    ch(1, "sync_enabled").set_bool(false);
+    ch(1, "rate").set(0.25);
+    run(&mut engine, 0.1);
+    assert!(!engine.decks[1].following);
+    assert_eq!(engine.decks[1].sync_bend, 0.);
+    assert!((ch(1, "speed").get() - 1.02).abs() < 1e-9);
+}
+
+#[test]
+fn sync_relock_does_not_chase_replacement_music_or_a_parked_deck() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, short_track(90., 30.));
+    load(&mut input, 1, short_track(116., 30.));
+    run(&mut engine, 0.02);
+    let ch = |d: usize, k: &str| reg.get(&crate::deck_group(d), k).unwrap();
+    reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+    ch(0, "play").set_bool(true);
+    ch(1, "sync_enabled").set_bool(true);
+    ch(1, "play").set_bool(true);
+    run(&mut engine, 0.3);
+    ch(0, "play").set_bool(false);
+    run(&mut engine, 0.1);
+    ch(0, "rate").set(-0.75);
+    run(&mut engine, 0.1);
+    assert!((ch(1, "bpm").get() - 90.).abs() < 0.01);
+    load(&mut input, 0, short_track(150., 30.));
+    run(&mut engine, 0.15);
+    assert_eq!(engine.sync_leader, Some(1));
+    assert!((ch(1, "bpm").get() - 90.).abs() < 0.01);
+    ch(1, "rate").set(0.);
+    run(&mut engine, 0.1);
+    assert!((ch(1, "bpm").get() - 116.).abs() < 0.01);
+}
+
+#[test]
 fn a_nudge_on_a_synced_deck_is_kept() {
     let (reg, mut engine, mut input) = setup();
     load(&mut input, 0, short_track(124.0, 30.0));
