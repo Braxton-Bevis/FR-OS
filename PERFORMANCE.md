@@ -1,5 +1,22 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (8) iPhone and iPad
+
+Commit `33d1cf1` adds a landscape phone layout and paired LAN Library Link.
+Catalog discovery opens official provider pages independently. Apple accepted
+the universal internal-only archive at 12:56 PM Central. App Store Connect
+showed Testing with the internal testers group at 1:12 PM Central.
+
+- The signed archive targets device families 1 and 2 and excludes practice media.
+- Both [Simulator launches](docs/screenshots/ipad/build-8) showed the empty library.
+  The iPhone 17 Pro screen mask covered some first-deck labels.
+- 17 local link and decoder tests, six provider URL tests, six Windows
+  companion tests and 33 archived controller script checks passed.
+- The Mac harness listed 20 existing songs on the Windows companion.
+  A separate licensed 6,566,713-byte transfer matched its source hash and decoded
+  to 205.14 seconds. No streaming-provider recording was extracted.
+- Physical phones, iPad audio, USB, pairing and MIDI remain device tests.
+
 ## 2026-12-16 · After the build 6 archive
 
 Two fixes in the branch postdate the signed build 6 archive.

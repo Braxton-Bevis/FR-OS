@@ -1,22 +1,22 @@
-# FR-OS for tablets (iPad first)
+# FR-OS on iPhone and iPad
 
-This standalone client runs openDJ on the tablet. It does not need a PC
+This standalone client runs openDJ on iPhone and iPad in landscape. It does not need a PC
 after installation. It opens in **2 CH** with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
-See the [performance notes](../../PERFORMANCE.md), [build 6 layout previews](../../docs/screenshots/ipad/build-6) and
+See the [performance notes](../../PERFORMANCE.md), [build 8 layout previews](../../docs/screenshots/ipad/build-8) and
 [build 3 Simulator screenshots](../../docs/screenshots/ipad/build-3). iPad requests
 a 512-frame buffer by default. Change it in **MENU → Audio Output**.
 
-## First session on iPad
+## First session
 
 Accept the internal invitation and open **TestFlight → FR-OS → Install**
-or **Update** on the iPad. FR-OS opens without sample music. Connect
+or **Update** on the device. FR-OS opens without sample music. Connect
 your drive, tap **SOURCE → USB 1 → Choose USB 1 in Files** and choose
-its root. Repeat with **USB 2** for a second drive. You can also copy audio into **On My iPad → FR-OS**.
+its root. Repeat with **USB 2** for a second drive. You can also copy audio into **Files → On My iPhone or On My iPad → FR-OS**.
 
-The iPad starts on **Waveform**. The layout follows the [XDJ-RX3
+FR-OS starts on **Waveform**. The layout follows the [XDJ-RX3
 display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
 Navigation runs along the top. The touch transports sit below the two
 players. Open **MENU** for audio, crossfader and tempo settings.
@@ -55,8 +55,7 @@ tracks. During a session each library retains its category, selection,
 search and sort order. See [the USB guide](../../docs/ipad-usb.md).
 **FOLDER** includes recognized USB playlists and physical folders.
 **RESCAN** refreshes the list. The app tries to reopen the saved folders
-on reconnect. For provider pages or direct links to your own audio, see
-[Online sources](../../docs/ipad-streaming.md).
+on reconnect. To browse a paired computer, tap **SOURCE → Library Link → Computer** and enter the private LAN address and pairing code from the [Windows companion](../../tools/library-link/README.md). Select a file, tap **Copy track**, then tap a deck's **LOAD** button. The TIDAL and SoundCloud tabs open each provider's search and discovery pages. See [Library Link and catalog search](../../docs/ipad-streaming.md).
 
 Loading into a playing deck is allowed by default only at zero on that
 channel’s volume fader. To require a paused deck, set **MENU → Load on
@@ -252,6 +251,8 @@ changes, and engine overloads while switching panels. Also set
 loop, X-Pad, effect readout, both scrub gestures, Source, Key, SYNC
 and Settings on the bundled set. This mode is compiled only into the Simulator build.
 
+See the [public release assessment](../../docs/ios-public-release.md) for the separate licensing and distribution considerations.
+
 For the account owner's private TestFlight build, the iOS app record
 uses the explicit Apple bundle identifier `FR-OS`. Sign in to Xcode and supply
 `TEAM_ID` and a fresh numeric `BUILD_NUMBER` in the local environment.
@@ -263,7 +264,7 @@ produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
 
-Version 0.8.0 build 6 reached **Testing** in the internal group on
+Version 0.8.0 build 8 reached **Testing** in the internal group on
 December 16, 2026. In TestFlight, open **FR-OS** and tap **Update**
 if an older build is installed. Use a new build number for later uploads.
 If automatic distribution is off, open the

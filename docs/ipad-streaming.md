@@ -1,10 +1,21 @@
-# FR-OS on iPad · Online sources
+# FR-OS on iPhone and iPad · Library Link and catalog search
 
 **Test now** with your own audio and the provider links. **Get written approval from each provider before testing its catalog on a deck**, including on internal TestFlight builds. Confirm production rights separately before public release.
 
-## iPad test
+## Connect to a computer
 
-1. Pause all decks, then open **SOURCE → Online**. Try **TIDAL**, then **SoundCloud**. Each opens the provider’s own page for search and listening. Provider tracks cannot load into FR-OS. Return and check that all decks are unchanged.
+Install the [Windows companion](../tools/Library-Link-Windows.zip) on a PC on the same private network. Follow its [setup instructions](../tools/library-link/README.md) to select a folder of files you have permission to copy. The phone and computer can use Wi-Fi and Ethernet on the same LAN.
+
+1. Open **SOURCE → Library Link → Computer**. Type the private IPv4 address and the 16-character pairing code displayed on that PC. Allow local network access. Pair again after restarting FR-OS. Never share a pairing code with other testers.
+2. Search by artist or title. **All files**, **TIDAL files**, **SoundCloud files** and **Other files** are filters for the paired computer’s existing files. A label describes the folder or local file metadata. It does not establish rights.
+3. Select one track and tap **Copy track**. Wait for verification and choose **LOAD 1–4**. The local copy stays in **Files → On My iPhone / On My iPad → FR-OS → Library Link**. Disconnecting leaves the copies in place.
+4. After adding a file on the PC, allow about 45 seconds for the next scan and tap **Refresh**. Check failed transfers with a deliberately wrong code or by disconnecting Wi-Fi mid-copy. Existing tracks and transport state should remain intact.
+
+Library Link is read-only on the computer. The first request retrieves the local certificate without sending the code. The app checks the pairing fingerprint, then uses HTTPS for the file list and audio. The PC only listens on the chosen private address. The app works without a cloud account or VPN on the same LAN.
+
+## Find new music
+
+1. Pause all decks, then open **SOURCE → Library Link**. Try **TIDAL**, then **SoundCloud**. Type an artist or title and tap Search, or leave the field empty and tap Browse. Each opens the provider’s own page for search and listening. Provider tracks cannot load into FR-OS. Return and check that all decks are unchanged.
 2. In **My audio**, enter a direct HTTPS link to your own MP3 or WAV, or another file you have permission to mix. Choose a paused deck. Use the direct file URL without redirects. FR-OS buffers up to 64 MiB in memory before loading. The duration limit is 12 minutes up to 48 kHz, or 6 minutes at 96 kHz. No permanent media cache is created. Check the waveform, play, cue and loop.
 3. Try a provider share link in **My audio**, then a missing file. Check that neither replaces the loaded track. Omit credentials and private links from test reports.
 
