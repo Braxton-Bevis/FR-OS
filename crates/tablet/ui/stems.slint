@@ -8,7 +8,7 @@ export global StemUi {
     // Engine order is drums, bass, instruments and vocals.
     out property <[int]> order: [4, 3, 2, 1];
     out property <[string]> names: ["Drums", "Bass", "Instruments", "Vocals"];
-    out property <[color]> colors: [#ff6963, #55beff, #c5a0ff, #ffdb58];
+    out property <[color]> colors: [#329bff, #f355c6, #ff594b, #36e69b];
 
     public pure function ready(group: string) -> bool {
         Controls.value(Controls.resolve(group, "stem_ready"), Controls.tick) > 0
@@ -20,22 +20,15 @@ export global StemUi {
 }
 
 // One owner per deck publishes whether its active touch surface needs
-// stems. Follow a new physical SLIP selection once, so a tap back to CUES
-// always wins until the next hardware change.
+// stems. Changing the waveform never replaces the hot cue controls.
 export component StemBinding inherits Rectangle {
     in property <int> channel;
     in property <bool> player-visible;
     in property <bool> mixer-visible;
-    callback reveal();
     width: 0; height: 0;
     property <string> group: "[Channel" + (channel + 1) + "]";
-    property <bool> hardware: Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
     property <bool> requested: (player-visible && StemUi.player[channel])
         || (mixer-visible && StemUi.mixer[channel]);
-    changed hardware => {
-        StemUi.player[root.channel] = root.hardware;
-        if root.hardware { root.reveal(); }
-    }
     changed requested => {
         Controls.set-value(Controls.resolve(root.group, "stem_panel"), root.requested ? 1 : 0);
         if root.requested && !StemUi.ready(root.group) { StemUi.prepare(root.group); }
@@ -48,7 +41,7 @@ export component StemWaiting inherits Rectangle {
     property <bool> busy: Controls.value(Controls.resolve(group, "stem_busy"), Controls.tick) > 0;
     property <float> download: Controls.value(Controls.resolve(group, "stem_download"), Controls.tick);
     property <bool> fetching: loaded && busy && download >= 0;
-    property <bool> hardware: Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
+    property <bool> hardware: Controls.value(Controls.resolve(group, "stem_controller"), Controls.tick) > 0;
     background: #13191e;
     border-width: 1px; border-color: #34404d;
     VerticalLayout {
@@ -123,7 +116,7 @@ export component StemButtons inherits Rectangle {
     property <float> revision: Controls.value(Controls.resolve(group, "stem_revision"), Controls.tick);
     property <bool> choosing;
     changed revision => { root.choosing = false; }
-    property <bool> hardware: solo-tools && Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
+    property <bool> hardware: solo-tools && Controls.value(Controls.resolve(group, "stem_controller"), Controls.tick) > 0;
     property <length> gap: solo-tools ? 4px : 1px;
     property <length> tool: min(64px, root.width * 0.119);
     property <length> part: (root.width - (solo-tools ? 2 * tool + 5 * gap : 3 * gap)) / 4;

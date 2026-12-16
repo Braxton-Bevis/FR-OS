@@ -188,6 +188,49 @@ fn read_limited(path: &Path, max: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// USB performance browsing accepts matched modern and legacy rekordbox rows by
+/// default. Preserve the original file indices used by each playlist.
+/// Local collections and the export inspector still accept all formats.
+pub fn usb(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
+    let index: Vec<_> = sidecars
+        .iter()
+        .filter(|p| {
+            p.file_name().is_some_and(|n| {
+                n.eq_ignore_ascii_case("exportLibrary.db") || n.eq_ignore_ascii_case("export.pdb")
+            }) || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dat"))
+        })
+        .cloned()
+        .collect();
+    let mut found = read(root, audio, &index);
+    if found.tags.is_empty() {
+        found.note = "No matching rekordbox tracks".into();
+    }
+    found
+}
+
+/// The export tree arrives in depth-first order. Keep exactly the ancestors
+/// of populated lists, without conflating two folders with the same name.
+pub fn hide_empty(entries: &mut Vec<Entry>) {
+    let mut child_depth = 0;
+    entries.reverse();
+    entries.retain(|entry| {
+        let populated = !entry.tracks.is_empty() || (entry.folder && child_depth > entry.depth);
+        if populated {
+            child_depth = entry.depth;
+        }
+        populated
+    });
+    entries.reverse();
+}
+
+pub fn usb_visible(index: &Sources, i: usize, path: &Path, loose: bool) -> bool {
+    index.tags.contains_key(&i)
+        || (loose
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mp3")))
+}
+
 pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
     let mut result = Sources::default();
     if sidecars.is_empty() {
@@ -879,6 +922,51 @@ mod tests {
     }
 
     #[test]
+    fn usb_keeps_only_ancestors_of_playable_lists() {
+        let mut entries: Vec<_> = [
+            (1, true),
+            (2, true),
+            (3, false),
+            (2, true),
+            (3, false),
+            (1, true),
+            (2, false),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (depth, folder))| Entry {
+            depth,
+            folder,
+            name: i.to_string(),
+            tracks: if i == 4 { vec![1, 1] } else { vec![] },
+            ..Default::default()
+        })
+        .collect();
+        hide_empty(&mut entries);
+        assert_eq!(
+            entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            ["0", "3", "4"]
+        );
+        assert_eq!(entries[2].tracks, [1, 1]);
+    }
+
+    #[test]
+    fn usb_excludes_unmatched_files_unless_mp3_is_requested() {
+        let mut source = Sources::default();
+        source.tags.insert(2, Tags::default());
+        assert!(usb_visible(
+            &source,
+            2,
+            Path::new("Export/Set/song.wav"),
+            false
+        ));
+        assert!(!usb_visible(&source, 0, Path::new("A/no tags.mp3"), false));
+        assert!(usb_visible(&source, 0, Path::new("A/no tags.MP3"), true));
+        assert!(!usb_visible(&source, 1, Path::new("A/other.wav"), true));
+        assert!(!usb_visible(&source, 1, Path::new("A/song.mp3.tmp"), true));
+    }
+
+    #[test]
     fn local_lists_survive_unsupported_or_damaged_export() {
         let dir = std::env::temp_dir().join(format!("fr-os-usb-{}", std::process::id()));
         let db = dir.join("PIONEER/rekordbox/export.pdb");
@@ -889,6 +977,9 @@ mod tests {
         std::fs::write(&playlist, "Contents/A.wav").unwrap();
         std::fs::write(&db, fixture()).unwrap();
         let sidecars = [db.clone(), modern, playlist];
+        let legacy = usb(&dir, &audio, &sidecars);
+        assert_eq!(legacy.rekordbox[2].tracks, [1, 0, 1]);
+        assert!(legacy.local.is_empty());
         let result = read(&dir, &audio, &sidecars);
         assert_eq!(result.rekordbox[2].tracks, [1, 0, 1]);
         assert_eq!(result.local[0].tracks, [0]);

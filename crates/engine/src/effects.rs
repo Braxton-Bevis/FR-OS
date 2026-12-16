@@ -1028,10 +1028,10 @@ impl SlotControls {
             }
         }
         if kind != self.kind || (kind.is_none() && plugin.is_none() && self.loaded.get_bool()) {
-            // Switching between effects that both have a length keeps it, as
-            // near as the new effect allows.
-            let had_length =
-                self.kind.and_then(time_parameter).is_some() && self.beats.get() != 0.0;
+            // A non-timed effect normally has zero beats. Preserve a nonzero
+            // period explicitly written with the new selection (e.g. the
+            // tablet's four-bar Phaser), but ignore the registry seed at init.
+            let had_length = self.kind.is_some() && self.beats.get() != 0.0;
             self.kind = kind;
             // A newly loaded effect starts from its defaults, then follows meta.
             let defaults = kind.map_or(&[][..], |k| MANIFESTS[k as usize].defaults);

@@ -3,7 +3,7 @@
   "version": 2,
   "name": "Numark NS6II",
   "author": "Swiftb0y",
-  "description": "Four-deck NS6II mapping. SLIP switches FX 1, FX 2, FX 3 and TAP to vocals, music, bass and drums. Tap SHIFT + SLIP for Slip or hold for Quantize. VIEW toggles the browser.",
+  "description": "Four decks. FX1 bass + drums, FX2 instruments, FX3 vocals, TAP restores all. On iOS touch knobs run FX and SLIP switches waveforms. On desktop SLIP selects the stem bank. VIEW toggles the browser.",
   "device": "Numark NS6II",
   "controller": {
     "name": "Numark NS6II",

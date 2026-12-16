@@ -160,6 +160,13 @@ pub fn placeholder_for(path: &Path) -> Option<PathBuf> {
 /// Audio, cloud-only audio, and local playlist/index files. Only enumerate
 /// the chosen tree. Never probe a sibling of a selected Contents folder.
 pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
+    scan_files(dir, None)
+}
+
+pub fn scan_files(
+    dir: &Path,
+    mut directories: Option<&mut Vec<PathBuf>>,
+) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
     let mut playlists = Vec::new();
     let mut local_lists = 0;
     let mut analyses = 0;
@@ -186,6 +193,17 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
                     && dir == crate::local_music_folder()
                 {
                     continue;
+                }
+                if let Some(dirs) = directories.as_mut() {
+                    if let Ok(rel) = path.strip_prefix(dir) {
+                        // Do not expose Pioneer analysis directories as music folders.
+                        if !rel.components().any(|c| {
+                            c.as_os_str().eq_ignore_ascii_case("PIONEER")
+                                || c.as_os_str().eq_ignore_ascii_case(".PIONEER")
+                        }) {
+                            dirs.push(rel.to_owned());
+                        }
+                    }
                 }
                 stack.push((path, depth + 1));
             } else if kind.is_file() && opendj_engine::scan::is_audio(&path) {
@@ -246,10 +264,9 @@ mod ios {
     use objc2::runtime::{AnyClass, Bool, ProtocolObject};
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
     use objc2_foundation::{
-        NSArray, NSData, NSFileManager, NSNumber, NSObject, NSObjectProtocol, NSString,
-        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLLocalizedNameKey,
-        NSURLVolumeIsEjectableKey, NSURLVolumeIsInternalKey, NSURLVolumeIsRemovableKey,
-        NSURLVolumeLocalizedNameKey, NSURLVolumeNameKey, NSURLVolumeUUIDStringKey, NSURL,
+        NSArray, NSData, NSFileManager, NSObject, NSObjectProtocol, NSString,
+        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLVolumeUUIDStringKey,
+        NSURL,
     };
     use objc2_ui_kit::{
         UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIViewController,
@@ -380,26 +397,6 @@ mod ios {
             Some(self)
         }
 
-        /// File providers may use opaque component names for mount points.
-        /// Ask the granted URL itself for its volume label and display name.
-        fn remember_label(&self) -> String {
-            let text = |key: &NSString| {
-                let mut value = None;
-                // SAFETY: the requested display keys contain NSStrings.
-                unsafe { self.url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
-                value?.downcast::<NSString>().ok().map(|s| s.to_string())
-            };
-            // SAFETY: Foundation constants, immutable and available on iOS.
-            unsafe {
-                let external = flag(&self.url, NSURLVolumeIsRemovableKey) == Some(true)
-                    || flag(&self.url, NSURLVolumeIsEjectableKey) == Some(true)
-                    || flag(&self.url, NSURLVolumeIsInternalKey) == Some(false);
-                let volume = text(NSURLVolumeLocalizedNameKey).or_else(|| text(NSURLVolumeNameKey));
-                super::drive::label(external, volume, text(NSURLLocalizedNameKey))
-            }
-            .unwrap_or_else(|| crate::folder_name(&self.path))
-        }
-
         fn readable(&self) -> bool {
             self.identity.is_some()
                 && self.identity == self.directory_id()
@@ -450,13 +447,6 @@ mod ios {
         }
     }
 
-    fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
-        let mut value = None;
-        // SAFETY: the given NSURL resource keys return boolean NSNumbers.
-        unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
-        Some(value?.downcast::<NSNumber>().ok()?.boolValue())
-    }
-
     #[link(name = "AVFoundation", kind = "framework")]
     unsafe extern "C" {}
 
@@ -479,26 +469,14 @@ mod ios {
             unsafe { msg_send![&*session, externalStorageDevices] };
         let mut visible = Volumes::new();
         for (index, device) in devices.iter().enumerate() {
-            // SAFETY: each device is an AVExternalStorageDevice. Its name
-            // and identifier may be nil while connection details load.
-            let (connected, name, uuid): (
-                bool,
-                Option<Retained<NSString>>,
-                Option<Retained<NSObject>>,
-            ) = unsafe {
-                (
-                    msg_send![&*device, isConnected],
-                    msg_send![&*device, displayName],
-                    msg_send![&*device, uuid],
-                )
-            };
+            // SAFETY: each device is an AVExternalStorageDevice. Only
+            // compare the identifier. Never request a personal drive name.
+            let (connected, uuid): (bool, Option<Retained<NSObject>>) =
+                unsafe { (msg_send![&*device, isConnected], msg_send![&*device, uuid]) };
             if !connected {
                 continue;
             }
-            let name = name
-                .map(|s| s.to_string())
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "External drive".into());
+            let name = "USB".to_string();
             let id = if let Some(uuid) = uuid {
                 // SAFETY: the uuid property is an NSUUID with a non-null UUIDString.
                 let text: Retained<NSString> = unsafe { msg_send![&*uuid, UUIDString] };
@@ -539,10 +517,6 @@ mod ios {
         wanted: Option<usize>,
     }
 
-    fn label_file(i: usize) -> Option<PathBuf> {
-        Some(super::bookmark_file(i)?.with_extension("name"))
-    }
-
     fn preference() -> Option<PathBuf> {
         super::config_file("tablet-source-slot")
     }
@@ -554,10 +528,7 @@ mod ios {
             for i in 0..2 {
                 if super::bookmark_file(i).is_some_and(|p| p.is_file()) {
                     state.slots[i].saved = true;
-                    state.slots[i].name = label_file(i)
-                        .and_then(|p| std::fs::read_to_string(p).ok())
-                        .filter(|s| !s.trim().is_empty())
-                        .unwrap_or_else(|| "Remembered folder".into());
+                    state.slots[i].name = super::drive::slot_label(i);
                     if !state.resolve(i) {
                         state.watches[i] = Watch::awaiting_restore();
                     }
@@ -571,12 +542,7 @@ mod ios {
         }
 
         fn install(&mut self, i: usize, access: Access, saved: bool) {
-            let name = access.remember_label();
-            if saved && name != self.slots[i].name {
-                if let Some(path) = label_file(i) {
-                    let _ = std::fs::write(path, &name);
-                }
-            }
+            let name = super::drive::slot_label(i);
             self.slots[i] = Slot {
                 root: Some(access.path.clone()),
                 name,
@@ -734,7 +700,12 @@ mod ios {
                 Some(Change::Attached(name))
                     if !initial || !self.slots.iter().any(|s| s.online) =>
                 {
-                    Some(Event::Notify(1, name, super::free_slot(&self.slots)))
+                    let slot = super::free_slot(&self.slots);
+                    Some(Event::Notify(
+                        1,
+                        slot.map(super::drive::slot_label).unwrap_or(name),
+                        slot,
+                    ))
                 }
                 _ => None,
             }
@@ -750,11 +721,21 @@ mod ios {
             .and_then(|mut cache| cache.replace(slots.clone()));
         if let Some(old) = previous {
             let changed = |i: usize| old[i].generation != slots[i].generation;
+            // Replacing a drive starts with the OneLibrary filter again.
+            // Preserve a choice made before assigning a previously empty slot.
             if changed(0) {
+                if old[0].root.is_some() && old[0].root != slots[0].root {
+                    ui.set_empty_one(false);
+                    ui.set_mp3_one(false);
+                }
                 ui.set_usb1_tracks(-1);
                 ui.set_usb1_playlists(-1);
             }
             if changed(1) {
+                if old[1].root.is_some() && old[1].root != slots[1].root {
+                    ui.set_empty_two(false);
+                    ui.set_mp3_two(false);
+                }
                 ui.set_usb2_tracks(-1);
                 ui.set_usb2_playlists(-1);
             }
@@ -795,13 +776,7 @@ mod ios {
                 ))
             });
             if done
-                .send((
-                    sources.active,
-                    sources.slots.clone(),
-                    initial,
-                    true,
-                    String::new(),
-                ))
+                .send((sources.active, sources.slots.clone(), initial, true))
                 .is_err()
             {
                 return;
@@ -810,13 +785,7 @@ mod ios {
                 let poll = matches!(request, Request::Poll);
                 let event = objc2::rc::autoreleasepool(|_| sources.apply(request));
                 if done
-                    .send((
-                        sources.active,
-                        sources.slots.clone(),
-                        event,
-                        poll,
-                        sources.devices.detected(),
-                    ))
+                    .send((sources.active, sources.slots.clone(), event, poll))
                     .is_err()
                 {
                     break;
@@ -869,10 +838,9 @@ mod ios {
                 }
                 let Some(w) = weak.upgrade() else { return };
                 let ui = w.global::<crate::SourceUi>();
-                if let Ok((active, slots, event, poll, detected)) = rx.try_recv() {
+                if let Ok((active, slots, event, poll)) = rx.try_recv() {
                     busy.set(false);
                     publish(&ui, active, slots);
-                    ui.set_detected(detected.into());
                     let manual = ui.get_shown() && ui.get_mode() == 0;
                     match event {
                         Some(Event::Notify(_, _, _))
@@ -1079,7 +1047,11 @@ mod tests {
         let (audio, _, sidecars) = audio_files(&contents);
         assert_eq!(audio, std::slice::from_ref(&track));
         assert_eq!(sidecars, std::slice::from_ref(&playlist));
-        let (audio, _, sidecars) = audio_files(&dir);
+        std::fs::create_dir_all(dir.join("No tracks/Empty")).unwrap();
+        let mut dirs = Vec::new();
+        let (audio, _, sidecars) = scan_files(&dir, Some(&mut dirs));
+        assert!(dirs.contains(&PathBuf::from("No tracks/Empty")));
+        assert!(!dirs.iter().any(|p| p.starts_with("Set/.PIONEER")));
         assert_eq!(audio, [track]);
         let mut expected = vec![playlist, export, old, analysis, engine];
         expected.sort();

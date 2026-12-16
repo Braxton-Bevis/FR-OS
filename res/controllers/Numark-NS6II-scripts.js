@@ -157,8 +157,10 @@ NS6II.Deck = function(channelOffset) {
         }
     };
 
-    // SLIP selects the top-row stem layer. SLIP + wheel still slides
-    // the grid. Shift + SLIP taps toggle Slip, holds toggle Quantize.
+    // iOS keeps stems on the three buttons and FX on the touch knobs.
+    // SLIP selects the waveform, never a modifier for stem mutes.
+    const tablet = engine.getValue("[Master]", "tablet_stems") === 1;
+    const toggle = key => engine.setValue(theDeck.group, key, !engine.getValue(theDeck.group, key));
     this.slip = new components.Button({
         midi: [0x90 + channelOffset, 0x1F],
         outKey: "stem_mode",
@@ -171,7 +173,7 @@ NS6II.Deck = function(channelOffset) {
                 if (control === 0x04) {
                     this.timer = engine.beginTimer(550, () => {
                         this.timer = undefined;
-                        engine.setValue(theDeck.group, "quantize", !engine.getValue(theDeck.group, "quantize"));
+                        toggle(tablet ? "slip_enabled" : "quantize");
                     }, true);
                 } else {
                     this.held = true;
@@ -180,11 +182,19 @@ NS6II.Deck = function(channelOffset) {
             } else if (this.timer) {
                 engine.stopTimer(this.timer);
                 this.timer = undefined;
-                engine.setValue(theDeck.group, "slip_enabled", !engine.getValue(theDeck.group, "slip_enabled"));
+                toggle(tablet ? "quantize" : "slip_enabled");
             } else if (this.held) {
                 this.held = false;
                 if (!this.moved) {
-                    NS6II.EffectUnits[1 + channelOffset % 2].toggleStems(channelOffset);
+                    if (!tablet) {
+                        NS6II.EffectUnits[1 + channelOffset % 2].toggleStems(channelOffset);
+                    } else if (engine.getValue(theDeck.group, "stem_ready") ||
+                               engine.getValue(theDeck.group, "stem_busy")) {
+                        toggle("stem_original");
+                    } else {
+                        engine.setValue(theDeck.group, "stem_original", 0);
+                        engine.setValue(theDeck.group, "prepare_stems", 1);
+                    }
                 }
             }
         },
@@ -1677,7 +1687,9 @@ NS6II.FxBank = function(bank) {
         const target = stemGroup(deck, stem);
         return !engine.getValue(target, "mute") && engine.getValue(target, "volume") > 0;
     });
-    let stemMode = false;
+    // Only desktop changes button banks. On iOS stem_mode is the
+    // waveform indicator published by the renderer for each deck.
+    let stemMode = tablet;
     const lamp = n => function(value) {
         return stemMode ? (fullyOn(parts(n)) ? 127 : 0) : components.Button.prototype.outValueScale.call(this, value);
     };
@@ -1713,12 +1725,14 @@ NS6II.FxBank = function(bank) {
     };
     this.selectDeck = index => {
         if (index !== deck) {
-            if (stemMode) {
+            if (!tablet && stemMode) {
                 engine.setValue(deckGroup(), "stem_mode", 0);
                 NS6II.decks[deck].slip.trigger();
             }
             deck = index;
-            engine.setValue(deckGroup(), "stem_mode", stemMode);
+            if (!tablet) {
+                engine.setValue(deckGroup(), "stem_mode", stemMode);
+            }
         }
         unit.refreshLamps();
     };
@@ -1730,7 +1744,7 @@ NS6II.FxBank = function(bank) {
         if (stemMode) {
             unit.fxCaps.forEach(cap => cap.release());
             unit.effectFocusButton.cancelTap();
-            if (readyCount() < (tablet ? 4 : 1)) {
+            if (readyCount() < 1) {
                 requestPreparation();
             }
         }
@@ -1752,6 +1766,7 @@ NS6II.FxBank = function(bank) {
         };
         watches.push(engine.makeConnection(NS6II.decks[index].group, "stem_count", refreshActive));
         if (tablet) {
+            engine.setValue(NS6II.decks[index].group, "stem_controller", 1);
             watches.push(engine.makeConnection(NS6II.decks[index].group, "stem_ready", refreshActive));
         }
         for (let stem = 1; stem <= 5; stem++) {
@@ -1761,7 +1776,12 @@ NS6II.FxBank = function(bank) {
     }
     this.shutdown = () => {
         watches.forEach(connection => connection.disconnect());
-        if (stemMode) {
+        if (tablet) {
+            for (const index of [bank - 1, bank + 1]) {
+                engine.setValue(NS6II.decks[index].group, "stem_controller", 0);
+            }
+        }
+        if (!tablet && stemMode) {
             engine.setValue(deckGroup(), "stem_mode", 0);
         }
         unit.effectFocusButton.cancelTap();
@@ -1779,7 +1799,7 @@ NS6II.FxBank = function(bank) {
     }
     for (let n = 1; n <= 3; n++) {
         this.fxCaps[n] = NS6II.Touch([note, 0x1F + n], slot(n), "enabled",
-            () => NS6II.knobCapBehavior.state > 0 && !stemMode && !unit.isShifted && (!unit.single || n === 1));
+            () => NS6II.knobCapBehavior.state > 0 && (tablet || !stemMode) && !unit.isShifted && (!unit.single || n === 1));
         this.enableButtons[n] = new components.Button({
             midi: [note, n - 1],
             group: slot(n),
@@ -1858,6 +1878,9 @@ NS6II.FxBank = function(bank) {
             }
         },
     });
+    if (tablet) {
+        refresh();
+    }
     const division = (key, value) => {
         for (let n = 1; n <= (unit.single ? 1 : 3); n++) {
             engine.setValue(slot(n), key, value);

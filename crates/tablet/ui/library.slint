@@ -222,6 +222,7 @@ export component TabletLibrary inherits Rectangle {
             }
         }
     }
+    property <bool> scanning: SourceUi.scanning-slot >= 0 && SourceUi.scanning-slot == SourceUi.active-slot;
     body := Rectangle {
         x: root.rail-w; y: 0px; width: root.browser-w; height: root.height;
         clip: true;
@@ -237,12 +238,20 @@ export component TabletLibrary inherits Rectangle {
             property <bool> usb: root.can-switch-source && self.width >= 505px
                 && (!root.search-open || self.width - actions >= 398px);
             property <length> slot-w: clamp((self.width - 416px) * 0.20, 76px, 146px);
-            property <length> options-x: self.width - actions - (usb ? 2 * (slot-w + 3px) : 0px);
+            property <length> left-room: self.width - actions - (usb ? 2 * (slot-w + 3px) : 0px);
+            property <bool> filter-usb: SourceUi.active-slot >= 0 && !root.search-open && left-room >= (back ? 180px : 135px);
+            property <length> options-x: left-room - (filter-usb ? 119px : 0px);
+            if header.filter-usb: BrowserButton {
+                x: header.options-x; width: 116px; height: parent.height;
+                active: SourceUi.loose(SourceUi.active-slot);
+                text: self.active ? "✓ Load MP3s" : "Load MP3s";
+                tap => { SourceUi.toggle-mp3(SourceUi.active-slot); }
+            }
             property <bool> totals: !root.browsing && !root.search-open && options-x >= 390px;
             for i in (header.usb ? 2 : 0): UsbChoice {
                 compact: true; slot: i;
                 width: header.slot-w; height: header.height;
-                x: header.options-x + i * (header.slot-w + 3px);
+                x: header.left-room + i * (header.slot-w + 3px);
                 select => {
                     sort-menu.close();
                     keyboard.focus();
@@ -261,7 +270,7 @@ export component TabletLibrary inherits Rectangle {
                 color: root.announce-source ? #68dfff : #fafafa;
                 font-size: root.phone ? 15px : 20px; font-weight: 600;
             }
-            if header.totals: RowText {
+            if header.totals && !root.scanning: RowText {
                 x: header.options-x - 164px; width: 152px; font-size: 14px; color: #bec5ca;
                 horizontal-alignment: right;
                 text: root.rows.length + (root.rows.length == 1 ? " track" : " tracks") + "   " + root.duration;
@@ -414,10 +423,10 @@ export component TabletLibrary inherits Rectangle {
                     }
                 }
             }
-            if root.rows.length == 0: RowText {
+            if !root.scanning && root.rows.length == 0: RowText {
                 x: 12px; width: parent.width - 24px;
                 font-size: root.phone ? 15px : 19px; wrap: word-wrap;
-                text: root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : "No tracks here. Select a source or choose another folder.";
+                text: root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : SourceUi.active-slot >= 0 && !SourceUi.loose(SourceUi.active-slot) ? "No exported tracks here. Try Load MP3s in SOURCE." : "No tracks here. Select a source or choose another folder.";
                 horizontal-alignment: center; color: #c9ccce;
             }
             if root.show-info && root.valid: TrackInfo {
@@ -433,6 +442,12 @@ export component TabletLibrary inherits Rectangle {
             ColumnTitle {
                 x: 0px; y: 0px; width: picker.left; height: root.head-h;
                 label: root.section == 0 ? "LIBRARY" : root.names[root.section];
+            }
+            if SourceUi.active-slot >= 0 && (root.section == 0 || root.section == 4 || root.section == 5): BrowserButton {
+                x: parent.width - self.width; y: 0px; width: 147px; height: root.head-h;
+                text: self.active ? "✓ Show empty" : "Show empty";
+                active: SourceUi.show-empty(SourceUi.active-slot);
+                tap => { SourceUi.toggle-empty(SourceUi.active-slot); }
             }
             tree := ListView {
                 x: 0px; y: root.head-h; width: picker.left; height: parent.height - root.head-h;
@@ -478,7 +493,7 @@ export component TabletLibrary inherits Rectangle {
                     }
                 }
             }
-            if root.folders.length == 0: RowText {
+            if !root.scanning && root.folders.length == 0: RowText {
                 x: 14px; width: parent.width - 28px;
                 text: root.section == 4 ? "No playlists found. Choose the USB root containing a OneLibrary, rekordbox, Engine DJ or M3U export." : "No tracks in this category.";
                 horizontal-alignment: center; color: #c9ccce; wrap: word-wrap;
@@ -516,6 +531,26 @@ export component TabletLibrary inherits Rectangle {
                 }
                 Rectangle { x: 0px; width: 1px; height: parent.height; background: #565656; }
             }
+        }
+        if root.scanning: Rectangle {
+            x: 0px; y: root.head-h; width: parent.width; height: root.available-h;
+            background: #090f15;
+            accessible-role: progress-indicator;
+            accessible-label: message.text;
+            message := Text {
+                y: parent.height / 2 - 29px; height: 28px; width: parent.width;
+                horizontal-alignment: center; color: #f4f8fa; font-size: root.phone ? 16px : 20px;
+                text: "Loading USB " + (SourceUi.scanning-slot + 1) + "…";
+            }
+            Rectangle {
+                y: parent.height / 2 + 12px; height: 3px; width: min(260px, parent.width * 0.65);
+                background: #203240;
+                Rectangle {
+                    x: (parent.width - self.width) * abs(mod(animation-tick() / 1ms, 1800) / 900 - 1);
+                    width: parent.width * 0.32; height: parent.height; background: #1ccaff;
+                }
+            }
+            TouchArea { }
         }
         if root.status != "": Rectangle {
             x: 0px; y: parent.height - 27px; height: 27px; width: parent.width;

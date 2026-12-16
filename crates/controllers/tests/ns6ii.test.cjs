@@ -506,6 +506,73 @@ test("NS6II SLIP stem layer routes both FX rows, preserves FX and follows 1/3 an
     assert.equal(get("[Channel2]", "stem_mode"), 0);
 });
 
+test("NS6II tablet per-deck waveform, Quantize, Slip and grid adjustment are independent", () => {
+    const {send, tap, get, update, light, finishTimers} = rig({tablet: true});
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const key = "9" + i + " ";
+        send(key + "08");
+        update(deck, "stem_ready", 1);
+        update(deck, "stem_mode", 1);
+        tap(key + "1F");
+        assert.equal(get(deck, "stem_original"), 1);
+        assert.equal(get(deck, "slip_enabled"), 0);
+        assert.equal(light(0x90 + i, 0x1f), 127);
+        send(key + "1F");
+        send("B" + i + " 06", 4);
+        send("8" + i + " 1F", 64);
+        assert.ok(get(deck, "beats_translate_by") > 0);
+        assert.equal(get(deck, "stem_original"), 1);
+        tap("9" + (4 + i) + " 04");
+        assert.equal(get(deck, "quantize"), 1);
+        send("9" + (4 + i) + " 04");
+        finishTimers();
+        send("8" + (4 + i) + " 04", 64);
+        assert.equal(get(deck, "quantize"), 1);
+        assert.equal(get(deck, "slip_enabled"), 1);
+        tap(key + "1F");
+        assert.equal(get(deck, "stem_original"), 0);
+        assert.equal(get(deck, "prepare_stems"), 0);
+        update(deck, "stem_ready", 0);
+        tap(key + "1F");
+        assert.equal(get(deck, "prepare_stems"), 1);
+        update(deck, "stem_busy", 1);
+        tap(key + "1F");
+        assert.equal(get(deck, "stem_original"), 1);
+        assert.equal(get("[Channel" + ((i + 1) % 4 + 1) + "]", "stem_original"), i === 3 ? 1 : 0);
+    }
+});
+
+test("NS6II tablet capacitive FX and direct stem buttons work at the same time", () => {
+    const {send, tap, get, update, light} = rig({tablet: true});
+    send("9F 59", 64);
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const side = i % 2;
+        const row = "9" + (8 + side) + " ";
+        send("9" + i + " 08");
+        update(deck, "stem_count", 5);
+        update(deck, "stem_ready", 1);
+        for (let n = 0; n < 3; n++) {
+            const slot = "[EffectRack1_EffectUnit" + (side + 1) + "_Effect" + (n + 1) + "]";
+            const stem = "[Channel" + (i + 1) + "_Stem" + [2, 3, 4][n] + "]";
+            send(row + "2" + n);
+            assert.equal(get(slot, "enabled"), 1);
+            tap(row + "0" + n);
+            assert.equal(get(stem, "mute"), 1);
+            assert.equal(get(slot, "enabled"), 1);
+            update(slot, "enabled", 1);
+            assert.equal(light(0x98 + side, n), 0);
+            send("8" + (8 + side) + " 2" + n, 64);
+            assert.equal(get(slot, "enabled"), 0);
+            assert.equal(get(stem, "mute"), 1);
+            tap(row + "04");
+            assert.equal(get(stem, "mute"), 0);
+            assert.equal(light(0x98 + side, n), 127);
+        }
+    }
+});
+
 test("NS6II tablet stem lamps follow playhead readiness and unready buttons retry without muting", () => {
     const {tap, set, get, update, light, writes} = rig({tablet: true});
     for (const side of [0, 1]) {
@@ -515,9 +582,8 @@ test("NS6II tablet stem lamps follow playhead readiness and unready buttons retr
         const row = 0x98 + side;
         const notes = [0, 1, 2, 4];
         const lights = () => notes.map(note => light(row, note));
-        const slip = "9" + side + " 1F";
         set(deck, "stem_count", 4); // allocated but empty
-        tap(slip);
+        tap(fx + 2);
         assert.equal(get(deck, "prepare_stems"), 1);
         assert.deepEqual(lights(), [0, 0, 0, 0]);
         set(deck, "prepare_stems", 0);
@@ -562,7 +628,6 @@ test("NS6II FX1 restores bass, drums and hats after any was muted independently"
     const {tap, set, get, update, light} = rig({tablet: true});
     set("[Channel1]", "stem_count", 5);
     set("[Channel1]", "stem_ready", 1);
-    tap("90 1F");
     assert.equal(get("[Channel1]", "prepare_stems"), 0);
     for (const part of [1, 2, 5]) {
         const stem = "[Channel1_Stem" + part + "]";
@@ -597,7 +662,7 @@ for (const tablet of [false, true]) {
             set(prefix + "]", "stem_count", parts.length);
             if (tablet) set(prefix + "]", "stem_ready", 1);
             send(key + "08");
-            if (i < 2) tap(key + "1F");
+            if (!tablet && i < 2) tap(key + "1F");
             for (const [note, group] of [["00", parts.filter(n => n !== 3 && n !== 4)],
                 ["01", [3]], ["02", [4]]]) {
                 tap(row + note);
@@ -640,7 +705,6 @@ test("NS6II tablet restores a silent stem and preserves custom mix levels", () =
     const {tap, set, get, update, light} = rig({tablet: true});
     set("[Channel2]", "stem_count", 5);
     set("[Channel2]", "stem_ready", 1);
-    tap("91 1F");
     const bass = "[Channel2_Stem2]";
     const fx = "[QuickEffectRack1_" + bass + "]";
     update(bass, "volume", 0);

@@ -581,7 +581,7 @@ const LOCAL_SOURCE: usize = 2;
 
 fn source_label(path: &std::path::Path) -> SharedString {
     if let Some(slot) = folder::slot_for(path) {
-        format!("USB {} · {}", slot + 1, folder::source_name(path)).into()
+        format!("USB {}", slot + 1).into()
     } else if path == local_music_folder() {
         "Local".into()
     } else {
@@ -888,23 +888,55 @@ fn scan(
             s.source_generation,
         )
     };
-    if source_index < LOCAL_SOURCE && folder::granted(source_index).as_ref() != Some(&folder) {
+    let usb = source_index < LOCAL_SOURCE;
+    let loose = usb
+        && window.upgrade().is_some_and(|w| {
+            let ui = w.global::<SourceUi>();
+            if source_index == 0 {
+                ui.get_mp3_one()
+            } else {
+                ui.get_mp3_two()
+            }
+        });
+    let show_empty = usb
+        && window.upgrade().is_some_and(|w| {
+            let ui = w.global::<SourceUi>();
+            if source_index == 0 {
+                ui.get_empty_one()
+            } else {
+                ui.get_empty_two()
+            }
+        });
+    if usb && folder::granted(source_index).as_ref() != Some(&folder) {
         if let Some(w) = window.upgrade() {
+            w.global::<SourceUi>().set_scanning_slot(-1);
             w.set_status("Drive offline. Reconnect it or choose another source.".into());
         }
         return;
     }
     if let Some(w) = window.upgrade() {
-        w.set_status("Reading your tracks…".into());
+        w.global::<SourceUi>()
+            .set_scanning_slot(if usb { source_index as i32 } else { -1 });
+        w.set_status(if usb {
+            "".into()
+        } else {
+            "Reading your tracks…".into()
+        });
         if state.borrow().tracks.is_empty() {
-            w.set_folder(folder_name(&folder).into());
+            w.set_folder(if usb {
+                source_label(&folder)
+            } else {
+                folder_name(&folder).into()
+            });
         }
         w.set_source_name(source_label(&folder));
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let requested = folder.clone();
     std::thread::spawn(move || {
-        let (mut files, cloud, playlists) = folder::audio_files(&folder);
+        let mut dirs = Vec::new();
+        let (mut files, mut cloud, playlists) =
+            folder::scan_files(&folder, show_empty.then_some(&mut dirs));
         // Only an explicitly built Simulator fixture bundle may supply tracks.
         // A production install always opens the user's own library.
         let documents = local_music_folder();
@@ -926,20 +958,35 @@ fn scan(
         }
         // The Mac's library, from the newest backup in the music folder
         // or the app's own folder.
-        let mac = shared::Shared::load(&[&folder, &documents]);
+        let mac = if usb {
+            Ok(None)
+        } else {
+            shared::Shared::load(&[&folder, &documents])
+        };
         let found = match &mac {
             Ok(Some(m)) => m.matches(&files),
             _ => HashMap::new(),
         };
         let mut source = if demo {
             library::portable::Sources::default()
+        } else if usb {
+            library::portable::usb(&folder, &files, &playlists)
         } else {
             library::portable::read(&folder, &files, &playlists)
         };
+        if usb && !show_empty {
+            library::portable::hide_empty(&mut source.rekordbox);
+        }
+        if usb && loose {
+            source.note.push_str(" · MP3s included");
+        }
         let mut tracks: Vec<Arc<Track>> = files
             .iter()
             .enumerate()
-            .map(|(i, p)| {
+            .filter_map(|(i, p)| {
+                if usb && !library::portable::usb_visible(&source, i, p, loose) {
+                    return None;
+                }
                 if let Some((bpm, key)) = p
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -965,9 +1012,9 @@ fn scan(
                     t.info.fixed_grid = true;
                     t.info.grid_locked = true;
                     t.info.key_detected = Some(false);
-                    return Arc::new(t);
+                    return Some(Arc::new(t));
                 }
-                Arc::new(match (&mac, found.get(&i)) {
+                Some(Arc::new(match (&mac, found.get(&i)) {
                     (Ok(Some(m)), Some(&t)) => shared::on_ipad(&m.tracks[t], i, p),
                     _ => {
                         let mut t = opendj_engine::scan::read_track(i, p);
@@ -997,9 +1044,13 @@ fn scan(
                         }
                         t
                     }
-                })
+                }))
             })
             .collect();
+        if usb && !cloud.is_empty() {
+            let visible: HashSet<_> = tracks.iter().filter_map(|t| path_of(t)).collect();
+            cloud.retain(|path| visible.contains(path.as_path()));
+        }
         if demo {
             // Use the numbered original file names for the starting deck order.
             tracks.sort_by(|a, b| path_of(a).cmp(&path_of(b)));
@@ -1036,7 +1087,16 @@ fn scan(
             }
         }
         let cloud: HashSet<PathBuf> = cloud.into_iter().collect();
-        let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo, analysis));
+        let _ = tx.send((
+            tracks,
+            cloud.clone(),
+            lists,
+            from_mac,
+            note,
+            demo,
+            analysis,
+            dirs,
+        ));
         for path in &cloud {
             folder::download(path);
         }
@@ -1058,16 +1118,18 @@ fn scan(
             {
                 keep.stop();
                 if let Some(w) = window.upgrade() {
+                    w.global::<SourceUi>().set_scanning_slot(-1);
                     w.set_status("Drive changed. Waiting for a connected source.".into());
                 }
                 return;
             }
-            let (tracks, cloud, lists, from_mac, note, demo, analysis) = match rx.try_recv() {
+            let (tracks, cloud, lists, from_mac, note, demo, analysis, dirs) = match rx.try_recv() {
                 Ok(result) => result,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     keep.stop();
                     if let Some(w) = window.upgrade() {
+                        w.global::<SourceUi>().set_scanning_slot(-1);
                         w.set_status(
                             "Couldn't finish reading this source. Check Files and tap RESCAN."
                                 .into(),
@@ -1081,6 +1143,7 @@ fn scan(
                 return;
             };
             let mut s = state.borrow_mut();
+            w.global::<SourceUi>().set_scanning_slot(-1);
             if s.folder != requested {
                 return;
             }
@@ -1092,7 +1155,11 @@ fn scan(
                 }
             }
             w.set_status(if tracks.is_empty() {
-                if folder::CAN_PICK {
+                if usb && !loose {
+                    "No matching rekordbox tracks. Choose the USB root or turn on Load MP3s.".into()
+                } else if usb {
+                    "No matching rekordbox tracks or MP3s found in this folder.".into()
+                } else if folder::CAN_PICK {
                     "Tap SOURCE and select your USB drive or music folder in Files".into()
                 } else {
                     "No tracks yet: copy music into the folder, then Rescan".into()
@@ -1122,7 +1189,12 @@ fn scan(
             s.from_mac = from_mac;
             s.mac_note = note;
             let s = &mut *s;
-            s.listing.refresh(&s.folder, &s.tracks, s.lists.as_ref());
+            if show_empty {
+                s.listing
+                    .refresh_with_folders(&s.folder, &s.tracks, s.lists.as_ref(), dirs);
+            } else {
+                s.listing.refresh(&s.folder, &s.tracks, s.lists.as_ref());
+            }
             let row = selected.and_then(|mark| s.listing.find_selection(&mark, &s.tracks));
             w.set_selected(row.unwrap_or(0));
             show_library(&w, s);
@@ -1211,7 +1283,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         opendj_engine::separation::set_on_load(false);
     }
-    // Loading a track never starts stem separation by default. SLIP requests stems.
+    // Loading a track never starts stem separation by default. Use a stem control to request separation.
     if cfg!(target_os = "ios") {
         opendj_engine::separation::set_on_load(false);
     }
@@ -1290,6 +1362,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
+    window.set_show_set_timer(
+        settings::load()["show_set_timer"]
+            .as_bool()
+            .unwrap_or(false),
+    );
+    window.on_save_set_timer(|on| settings::save(|v| v["show_set_timer"] = serde_json::json!(on)));
     online::setup(&window, engine.clone(), decks.clone());
     // Desktop test rigs start with unloaded tracks and need the browser.
     #[cfg(not(target_os = "ios"))]
@@ -1655,6 +1733,22 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let (window_weak, state) = (window.as_weak(), state.clone());
         window.on_rescan(move || scan(window_weak.clone(), state.clone(), None));
+    }
+    {
+        let (weak, state) = (window.as_weak(), state.clone());
+        window.global::<SourceUi>().on_filter_usb(move |slot| {
+            if !(0..2).contains(&slot) {
+                return;
+            }
+            let slot = slot as usize;
+            let mut s = state.borrow_mut();
+            // A cached browser must not put filtered files back on screen.
+            s.saved[slot] = None;
+            if s.active_source == slot {
+                drop(s);
+                scan(weak.clone(), state.clone(), None);
+            }
+        });
     }
     {
         // The tree's refresh button: the newest backup, and the folder, again.
@@ -2055,12 +2149,20 @@ fn main() -> Result<(), slint::PlatformError> {
                     let id = Arc::as_ptr(track) as usize;
                     let finest = track.waveform.levels.first().map_or(0, Vec::len);
                     let signal = stem_bank.waves.waveform(d, track);
+                    let deck_look = if Arc::ptr_eq(signal, &track.waveform) {
+                        look.get()
+                    } else {
+                        wave::Look {
+                            style: wave::Style::Stems,
+                            palette: 0,
+                        }
+                    };
                     let (drawn, size, image) = &mut s.overviews[d];
                     let half = (width / 2).max(1);
                     if drawn.as_ptr() != Arc::as_ptr(signal) || *size != (half, overview_height) {
                         *image = Image::from_rgba8(wave::overview(
                             signal,
-                            look.get(),
+                            deck_look,
                             half,
                             overview_height,
                         ));
@@ -2102,7 +2204,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         details[d].draw(
                             track,
                             signal,
-                            look.get(),
+                            deck_look,
                             center,
                             span,
                             (width, wave_height),

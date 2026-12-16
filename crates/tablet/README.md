@@ -54,7 +54,7 @@ tempo and loading settings. **MENU → Waveform** controls display colors.
   or depth. With FX off, a touch applies the effect only while held.
   Echo and Ping Pong have a 3/4-beat pad. Use the bin then a shortcut to
   clear it. Tap an empty slot to store the active effect for this session.
-- Tap the stopwatch for a countdown or elapsed timer. The end alert is
+- Enable **Settings → Waveform → Set timer → Show** and tap the clock for a countdown or stopwatch. The end alert is
   visual so it stays out of the master mix. **INFO** shows the loaded
   tracks and opens the controller list, rescan and color controls.
 
@@ -75,7 +75,7 @@ for saved loops, rolls and other pages.
 
 ## Sources and loading
 
-**SOURCE** lists two USB slots and the local library. Tap the drive name
+**SOURCE** lists two USB slots and the local library. Tap a USB slot
 to browse. Tap **Info** on its right to inspect the song and playlist counts
 without switching, then use **Change USB** to assign another folder.
 **Selected** marks the active browser source. **Ready** means an available
@@ -83,7 +83,7 @@ alternative. The USB keys beside **SORT** switch libraries without replacing
 loaded tracks. Each source keeps its category, selection, search and sort
 order during the session.
 
-A **Detected** name means the system reported a drive. Only Files can grant
+The slots show generic USB numbers. Only Files can grant
 folder access. When available, FR-OS remembers the folder and drive identity.
 **Temporary access** means you will need to choose the folder again next time.
 An **Offline** slot remains assigned. Reconnecting the active drive triggers
@@ -92,9 +92,9 @@ the notice to keep the current library. Use **Retry USB** if a saved folder
 is temporarily unavailable. If the system omits a drive notice, open **SOURCE**
 manually. Keep a drive connected while using its tracks or writing an export.
 
-**FOLDER** includes recognized USB playlists and physical folders. Use
+**FOLDER** shows modern and legacy rekordbox playlists and physical folders with matching songs. **Show empty** reveals empty branches. Turn on **Load MP3s** at the top of SOURCE or Browse to include loose MP3 files for that slot. Use
 **RESCAN** after adding music. The [USB guide](../../docs/ipad-usb.md)
-covers database formats and playlist order. Use the build 10 buttons above
+covers database formats and playlist order. Use the build 11 buttons above
 when older screenshots or instructions differ.
 
 To browse a paired computer, tap **SOURCE → Library Link → Computer** and
@@ -156,29 +156,25 @@ three slot selections for each deck, including empty slots. The live on/off
 state and knob positions reset on relaunch. Hold a pad on the Pad FX page
 for a temporary effect.
 
-**Sweep** starts in FX1 on each deck unless you have selected a different
-effect or cleared the slot. Turn the slot on. The Sweep knob leaves the
+**Phaser** starts in FX1 with a 16-beat cycle, **Reverb** in FX2 and **Gate** in FX3. They start switched off. Tap a slot name to choose a different effect, including Sweep. The Sweep knob leaves the
 signal dry at center. Turning left gates quieter sounds and turning right
 narrows the frequency band. **Level** sets the effect strength. The live
 dial shows **Gate**, **Dry** or **Band** as you turn the knob. It also
 appears for changes to trim, EQ, Color FX, beat effects and deck effects
 from touch or a mapped controller.
 
-Tap **SLIP** on an NS6II to enable stem controls on that side.
+On an NS6II the three FX buttons control stems directly. The capacitive knobs still operate effects in Touch FX or Touch All mode.
 **FX1** switches bass and the full drum kit together. **FX2** switches
 instruments and **FX3** switches vocals. **TAP** restores all parts.
 A lit group means all its parts are ready at the current position and on.
 **STATUS → STEMS** provides four independent parts on screen. Tap **SOLO**, then a part, to isolate it.
 Tap **ALL** for the original mix. Every new load clears stem mutes and
-effects and restores each level to unity on that deck. Tap **SLIP** again to
-restore the FX controls. Use **SHIFT + SLIP** for ordinary Slip and hold
-that combination for Quantize. SLIP with a jog still adjusts the grid.
+effects and restores each level to unity on that deck. Tap **SLIP** to prepare a track or alternate between the colored stems and original mix display. Use **SHIFT + SLIP** for Quantize and hold that combination for Slip. SLIP with a jog still adjusts the grid.
 
 As you mute, isolate or change the level of a part, the scrolling waveform
 and deck overview redraw for the selected mix, including while paused.
 The app processes areas near the playhead first. Other sections fill in
-as stems become available. Muting all parts gives a flat display. Restore
-all parts at normal level to see the original waveform. Library previews
+as stems become available. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
 represent the track, independent of the deck’s stem mix.
 
 Fast separation uses Spleeter on the device. It starts at the play position

@@ -13,7 +13,7 @@ Use the text inside each linked file, excluding its trailing newline. The limits
 | Promotional text | [Transition and set preparation](promotional-text.txt) | 127 characters | 170 characters |
 | Description | [Customer description](description.txt) | 1,190 characters | 4,000 characters, plain text |
 | Keywords | [English search terms](keywords.txt) | 92 UTF-8 bytes | 100 bytes, each keyword longer than two characters |
-| Review notes | [Private review walkthrough](review-notes.txt) | 2,710 UTF-8 bytes | 4,000 bytes |
+| Review notes | [Private review walkthrough](review-notes.txt) | 2,708 UTF-8 bytes | 4,000 bytes |
 | What's New | Omit on the first public release | — | 4,000 characters on updates |
 
 The title reflects the existing app record. Keep the target's bundle ID and SKU unchanged. Match the public version to the signed archive selected for submission. A fresh review contact belongs in Apple’s private fields.

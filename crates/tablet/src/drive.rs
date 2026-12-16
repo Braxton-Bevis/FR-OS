@@ -31,12 +31,8 @@ pub fn matches_volume(expected: Option<&str>, observed: Option<&str>) -> bool {
     expected.is_none() || expected == observed
 }
 
-/// Prefer the actual volume label for removable media. iCloud and local
-/// folders should retain their own names instead of the system data volume.
-pub fn label(external: bool, volume: Option<String>, folder: Option<String>) -> Option<String> {
-    volume
-        .filter(|name| external && !name.trim().is_empty())
-        .or_else(|| folder.filter(|name| !name.trim().is_empty()))
+pub fn slot_label(slot: usize) -> String {
+    format!("USB {}", slot + 1)
 }
 
 #[derive(Debug, PartialEq)]
@@ -64,6 +60,7 @@ impl Watch {
         }
     }
 
+    #[cfg(test)]
     pub fn detected(&self) -> String {
         self.volumes
             .values()
@@ -170,13 +167,9 @@ mod tests {
     }
 
     #[test]
-    fn names_distinguish_the_usb_volume_from_a_folder() {
-        let usb = Some("MY DJ USB".into());
-        let music = Some("Contents".into());
-        assert_eq!(label(true, usb.clone(), music.clone()), usb);
-        assert_eq!(label(false, Some("Data".into()), music.clone()), music);
-        assert_eq!(label(true, Some("  ".into()), music.clone()), music);
-        assert_eq!(label(true, None, None), None);
+    fn slot_names_do_not_depend_on_a_volume_or_folder_name() {
+        assert_eq!(slot_label(0), "USB 1");
+        assert_eq!(slot_label(1), "USB 2");
     }
 
     #[test]

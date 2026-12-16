@@ -286,6 +286,16 @@ impl Listing {
     /// Tracks; with the Mac's library, its crates, playlists and imported
     /// lists; then the music folder's folders.
     pub fn refresh(&mut self, root: &Path, tracks: &[Arc<Track>], lists: Option<&Lists>) {
+        self.refresh_with_folders(root, tracks, lists, Vec::new());
+    }
+
+    pub fn refresh_with_folders(
+        &mut self,
+        root: &Path,
+        tracks: &[Arc<Track>],
+        lists: Option<&Lists>,
+        extra: Vec<PathBuf>,
+    ) {
         let open = self.nodes.get(self.open_node).map(|n| n.key.clone());
         let mut nodes = vec![Node {
             key: "all".into(),
@@ -301,7 +311,7 @@ impl Listing {
         }
         // Include intermediate folders even when every song lives deeper.
         // Sort component by component to keep each subtree contiguous.
-        let mut folders = BTreeSet::new();
+        let mut folders: BTreeSet<_> = extra.into_iter().collect();
         for track in tracks {
             if let Some(dir) = path_of(track)
                 .and_then(|p| p.strip_prefix(root).ok())

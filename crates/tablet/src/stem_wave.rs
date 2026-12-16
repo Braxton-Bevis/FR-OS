@@ -4,7 +4,6 @@
 
 use crate::DECKS;
 use opendj_control::{ControlHandle, ControlRegistry};
-use opendj_engine::analysis::WaveformMaker;
 use opendj_engine::stems::{Stems, HIHAT_STEM, MAX_STEMS};
 use opendj_engine::track::WaveformBin;
 use opendj_engine::{deck_group, stem_group, Audio, Track, Waveform};
@@ -25,12 +24,17 @@ struct Part {
 struct View {
     parts: [Part; MAX_STEMS],
     position: ControlHandle,
+    original: ControlHandle,
+    visible: ControlHandle,
+    track_revision: ControlHandle,
+    last_track: f64,
     audio: Weak<Audio>,
     gains: Option<Gains>,
     revision: u64,
     pending: bool,
     last_sent: Option<Instant>,
     image: Option<Arc<Waveform>>,
+    coverage: Vec<usize>,
 }
 
 impl View {
@@ -50,8 +54,7 @@ impl View {
             levels[HIHAT_STEM] = 0.;
         }
         levels[n..].fill(0.);
-        (audio.is_complete() && !audio.is_empty() && levels[..n].iter().any(|&v| v != 1.))
-            .then_some(levels)
+        (audio.is_complete() && !audio.is_empty() && n >= 4).then_some(levels)
     }
 }
 
@@ -67,6 +70,7 @@ struct Update {
     deck: usize,
     revision: u64,
     image: Arc<Waveform>,
+    coverage: Vec<usize>,
 }
 
 pub struct Waves {
@@ -93,12 +97,17 @@ impl Waves {
                     }
                 }),
                 position: reg.get(&deck_group(d), "playposition").unwrap(),
+                original: reg.free(&deck_group(d), "stem_original"),
+                visible: reg.free(&deck_group(d), "stem_mode"),
+                track_revision: reg.free(&deck_group(d), "stem_revision"),
+                last_track: 0.,
                 gains: None,
                 audio: Weak::new(),
                 revision: 0,
                 pending: false,
                 last_sent: None,
                 image: None,
+                coverage: Vec::new(),
             }),
             requests,
             updates,
@@ -113,6 +122,11 @@ impl Waves {
         for (deck, view) in self.views.iter_mut().enumerate() {
             let audio = tracks[deck].as_ref().and_then(|t| t.audio.as_ref());
             let identity = audio.map(Arc::downgrade).unwrap_or_default();
+            let revision = view.track_revision.get();
+            if revision != view.last_track {
+                view.original.set_bool(false);
+                view.last_track = revision;
+            }
             let gains = audio.and_then(|a| view.gains(a));
             if !view.audio.ptr_eq(&identity) || view.gains != gains {
                 // Continuous 14-bit isolator moves must not flash silence or
@@ -122,8 +136,7 @@ impl Waves {
                 if !view.audio.ptr_eq(&identity) || view.gains.map(mask) != gains.map(mask) {
                     view.revision = view.revision.wrapping_add(1);
                     view.last_sent = None;
-                    // Until the new PCM arrives, the original track is a
-                    // safe fallback only when every part remains audible.
+                    // A mute must not leave the old colours on screen.
                     view.image = gains.and_then(|g| {
                         let n = audio?.stems()?.count();
                         g[..n].contains(&0.).then(|| self.silent.clone())
@@ -143,7 +156,7 @@ impl Waves {
                     revision: view.revision,
                     audio: view.audio.clone(),
                     position: view.position.clone(),
-                    gains: gains.filter(|g| g.iter().any(|&v| v != 0.)),
+                    gains,
                 };
                 match self.requests.try_send(request) {
                     Ok(()) => {
@@ -162,7 +175,38 @@ impl Waves {
             let view = &mut self.views[frame.deck];
             if view.revision == frame.revision {
                 view.image = Some(frame.image);
+                view.coverage = frame.coverage;
             }
+        }
+        for (deck, view) in self.views.iter().enumerate() {
+            let available = tracks[deck]
+                .as_ref()
+                .and_then(|t| t.audio.as_ref())
+                .is_some_and(|a| {
+                    let frame = (view.position.get().clamp(0., 1.)
+                        * a.len().saturating_sub(1) as f64)
+                        as usize;
+                    let frames = (a.sample_rate as usize).max(1) * SECONDS;
+                    let tile = frame / frames;
+                    let rendered = view.coverage.get(tile).copied().unwrap_or_default();
+                    // A seek may land in audio the separator finished more
+                    // recently than the waveform worker. Keep the USB view
+                    // until this tile is current rather than drawing a gap.
+                    a.stems().is_some_and(|s| {
+                        s.ready_at(frame)
+                            && (view
+                                .image
+                                .as_ref()
+                                .is_some_and(|w| Arc::ptr_eq(w, &self.silent))
+                                || (rendered > 0
+                                    && rendered
+                                        == s.preview_revision(
+                                            tile * frames..((tile + 1) * frames).min(a.len()),
+                                        )))
+                    })
+                });
+            view.visible
+                .set_bool(!view.original.get_bool() && available && view.image.is_some());
         }
     }
 
@@ -170,7 +214,7 @@ impl Waves {
         let view = &self.views[deck];
         // A load can finish between the control snapshot and drawing.
         if let (Some(audio), Some(image)) = (&track.audio, &view.image) {
-            if view.audio.as_ptr() == Arc::as_ptr(audio) {
+            if view.visible.get_bool() && view.audio.as_ptr() == Arc::as_ptr(audio) {
                 return image;
             }
         }
@@ -181,10 +225,13 @@ impl Waves {
 struct Work {
     job: Selection,
     gains: Gains,
-    bins: Vec<WaveformBin>,
+    // Linear per-part peaks. Muting or moving an isolator needs only a
+    // fresh composite, never another full walk over the decoded recording.
+    bins: Vec<[u16; MAX_STEMS]>,
+    remix: bool,
     bins_per_tile: usize,
     frames_per_tile: usize,
-    versions: Vec<Option<usize>>,
+    versions: Vec<usize>,
     progress: Option<(usize, usize)>,
     todo: Vec<usize>,
     last: Option<Instant>,
@@ -204,10 +251,11 @@ impl Work {
         Some(Self {
             job,
             gains,
-            bins: vec![[0; 8]; length],
+            bins: vec![[0; MAX_STEMS]; length],
+            remix: false,
             bins_per_tile,
             frames_per_tile,
-            versions: vec![None; tiles],
+            versions: vec![0; tiles],
             progress: None,
             todo: Vec::new(),
             last: None,
@@ -227,7 +275,7 @@ impl Work {
         self.progress = Some(progress);
         self.todo.clear();
         for (tile, version) in self.versions.iter().enumerate() {
-            if *version != Some(stems.preview_revision(self.frames(tile, len))) {
+            if *version != stems.preview_revision(self.frames(tile, len)) {
                 self.todo.push(tile);
             }
         }
@@ -244,36 +292,63 @@ impl Work {
         self.refresh(stems, audio.len());
         let head = self.job.position.get().clamp(0., 1.) * audio.len() as f64;
         let here = head as usize / self.frames_per_tile;
-        let (index, _) = self
+        let rate = self.bins_per_tile as f64 / SECONDS as f64;
+        if let Some((index, _)) = self
             .todo
             .iter()
             .enumerate()
-            .min_by_key(|(_, t)| t.abs_diff(here))?;
-        let tile = self.todo.swap_remove(index);
-        let range = self.frames(tile, audio.len());
-        self.versions[tile] = Some(stems.preview_revision(range.clone()));
-        let rate = self.bins_per_tile as f64 / SECONDS as f64;
-        let mut maker = WaveformMaker::new(audio.sample_rate, rate);
-        for i in range {
-            maker.push(stems.preview_mix(i, &self.gains, || audio.frame(i)));
+            .min_by_key(|(_, t)| t.abs_diff(here))
+        {
+            let tile = self.todo.swap_remove(index);
+            let range = self.frames(tile, audio.len());
+            self.versions[tile] = stems.preview_revision(range.clone());
+            let start = tile * self.bins_per_tile;
+            let end = (start + self.bins_per_tile).min(self.bins.len());
+            self.bins[start..end].fill([0; MAX_STEMS]);
+            for (offset, i) in range.enumerate() {
+                if let Some(parts) = stems.preview_parts(i) {
+                    let bin =
+                        &mut self.bins[start + offset * self.bins_per_tile / self.frames_per_tile];
+                    for (peak, [l, r]) in bin.iter_mut().zip(parts) {
+                        *peak = (*peak).max(l.unsigned_abs()).max(r.unsigned_abs());
+                    }
+                }
+            }
+        } else if !self.remix {
+            return None;
         }
-        let block = maker.finish_relative(1.);
-        let start = tile * self.bins_per_tile;
-        let count = block.len().min(self.bins.len() - start);
-        self.bins[start..start + count].copy_from_slice(&block[..count]);
         let now = Instant::now();
         let initial = self.last.is_none() && self.versions.len() - self.todo.len() >= 3;
         let due = self
             .last
             .is_some_and(|last| now.duration_since(last) >= Duration::from_millis(150));
-        if !initial && !due && !self.todo.is_empty() {
+        if !self.remix && !initial && !due && !self.todo.is_empty() {
             return None;
         }
+        self.remix = false;
         self.last = Some(now);
+        let split = stems.drums_split();
+        let bins = self
+            .bins
+            .iter()
+            .map(|peaks| {
+                let mut out: WaveformBin = [0; 8];
+                let level = |i: usize| f32::from(peaks[i]) * self.gains[i] / 32768.;
+                for (i, value) in out[..4].iter_mut().enumerate() {
+                    let mut v = level(i);
+                    if i == 0 && split {
+                        v = v.max(level(HIHAT_STEM));
+                    }
+                    *value = (v.sqrt() * 255.).round() as u8;
+                }
+                out
+            })
+            .collect();
         Some(Update {
             deck: self.job.deck,
             revision: self.job.revision,
-            image: Arc::new(Waveform::from_finest(rate, self.bins.clone())),
+            image: Arc::new(Waveform::from_finest(rate, bins)),
+            coverage: self.versions.clone(),
         })
     }
 }
@@ -295,12 +370,10 @@ fn render(rx: mpsc::Receiver<Selection>, tx: mpsc::SyncSender<Update>) {
         for job in first.into_iter().chain(rx.try_iter()).take(DECKS) {
             let deck = job.deck;
             if let (Some(work), Some(gains)) = (&mut slots[deck], job.gains) {
-                if work.job.revision == job.revision {
-                    // Same track and parts. Refresh the playhead first
-                    // and retain the rest until its tiles are redrawn.
+                if work.job.audio.ptr_eq(&job.audio) {
+                    work.job = job;
                     work.gains = gains;
-                    work.versions.fill(None);
-                    work.progress = None;
+                    work.remix = true;
                     continue;
                 }
             }
@@ -402,6 +475,51 @@ mod tests {
     }
 
     #[test]
+    fn automatic_stem_view_and_original_override_are_deck_local() {
+        let reg = registry();
+        let mut bank = Waves::new(&reg);
+        let mut t = opendj_engine::scan::read_track(0, std::path::Path::new("none.mp3"));
+        t.audio = Some(fixture());
+        let track = Arc::new(t);
+        let mut tracks: [Option<Arc<Track>>; DECKS] = Default::default();
+        tracks[0] = Some(track.clone());
+        tracks[1] = Some(track.clone());
+        let standard = |b: &Waves, d| Arc::ptr_eq(b.waveform(d, &track), &track.waveform);
+        let wait = |b: &mut Waves| {
+            for _ in 0..200 {
+                b.update(&tracks);
+                if b.views[..2]
+                    .iter()
+                    .all(|v| v.image.as_ref().is_some_and(|w| !w.is_empty()))
+                {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            panic!("stem worker did not publish");
+        };
+        wait(&mut bank);
+        assert!(!standard(&bank, 0) && !standard(&bank, 1));
+        assert_eq!(
+            &bank.waveform(0, &track).levels[0][10][..4],
+            &[180, 0, 0, 128]
+        );
+        reg.get(&deck_group(0), "stem_original")
+            .unwrap()
+            .set_bool(true);
+        bank.update(&tracks);
+        assert!(standard(&bank, 0) && !standard(&bank, 1));
+        reg.get(&stem_group(0, 3), "mute").unwrap().set_bool(true);
+        wait(&mut bank);
+        assert!(standard(&bank, 0));
+        reg.get(&deck_group(0), "stem_revision").unwrap().set(1.);
+        bank.update(&tracks);
+        assert!(!standard(&bank, 0));
+        assert_eq!(bank.waveform(0, &track).levels[0][10][3], 0);
+        assert_eq!(bank.waveform(1, &track).levels[0][10][3], 128);
+    }
+
+    #[test]
     fn drums_include_hats_and_all_and_reload_clear_previous_mix() {
         let reg = registry();
         let mut bank = Waves::new(&reg);
@@ -413,7 +531,7 @@ mod tests {
         let mute = |i| reg.get(&stem_group(0, i), "mute").unwrap();
         let original = |t: &Track, bank: &Waves| Arc::ptr_eq(bank.waveform(0, t), &t.waveform);
         bank.update(&tracks);
-        assert!(original(&first, &bank));
+        assert_eq!(bank.views[0].gains, Some([1.; MAX_STEMS]));
         mute(0).set_bool(true);
         bank.update(&tracks);
         assert_eq!(bank.views[0].gains, Some([0., 1., 1., 1., 0.]));
@@ -421,7 +539,12 @@ mod tests {
             mute(i).set_bool(true);
         }
         bank.update(&tracks);
-        assert!(bank.waveform(0, &first).levels.is_empty());
+        assert!(bank
+            .waveform(0, &first)
+            .levels
+            .iter()
+            .flatten()
+            .all(|b| *b == [0; 8]));
         let mut second = (*first).clone();
         second.audio = Some(fixture());
         assert!(
@@ -432,7 +555,7 @@ mod tests {
             mute(i).set_bool(false);
         }
         bank.update(&tracks);
-        assert!(original(&first, &bank));
+        assert_eq!(bank.views[0].gains, Some([1.; MAX_STEMS]));
         tracks[0] = None;
         bank.update(&tracks);
         assert!(bank.views[0].image.is_none());

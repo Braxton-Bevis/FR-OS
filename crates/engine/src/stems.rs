@@ -469,6 +469,15 @@ impl Stems {
             .sum()
     }
 
+    /// Read the separated channels together for background waveform analysis.
+    /// Missing frames stay absent instead of attributing the full mix to a stem.
+    #[inline]
+    pub fn preview_parts(&self, i: usize) -> Option<&[[i16; 2]; MAX_STEMS]> {
+        self.ready_upgrade()
+            .and_then(|up| up.frame_at(i))
+            .or_else(|| self.frame_at(i))
+    }
+
     /// Steady-state tablet mix for a visual preview. Use the same isolated
     /// estimates and dry fallback as playback, without the short transition
     /// ramps or a second copy of the separated PCM.

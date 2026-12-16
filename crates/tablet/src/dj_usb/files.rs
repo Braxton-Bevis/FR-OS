@@ -365,7 +365,7 @@ pub(super) fn plan(set: &Set) -> Result<Plan> {
         )
     };
     let location = if external {
-        format!("USB {target} · {}", folder::source_name(&root))
+        format!("USB {target}")
     } else {
         "Files / FR-OS / DJ USB Exports".into()
     };

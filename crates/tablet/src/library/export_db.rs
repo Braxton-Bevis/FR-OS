@@ -321,6 +321,11 @@ mod tests {
             base.join("PIONEER/rekordbox/export.pdb"),
         ];
         let index = read(&root, &files, &candidates);
+        let usb = super::super::usb(&root, &files, &candidates);
+        assert_eq!(usb.tags.len(), 2);
+        assert_eq!(usb.analysis.get(&files[0]), Some(&dat));
+        assert!(!super::super::usb_visible(&usb, 2, &files[2], false));
+        assert!(super::super::usb_visible(&usb, 2, &files[2], true));
         assert!(index.note.contains("OneLibrary"), "{}", index.note);
         assert_eq!(index.tags.len(), 2);
         let tags = &index.tags[&0];

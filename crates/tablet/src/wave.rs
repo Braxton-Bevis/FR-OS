@@ -90,6 +90,8 @@ pub enum Style {
     Bands,
     /// One tint, dim where the lows lead, near white where the highs do.
     Mono,
+    /// Deck-only view of separated audio. Never persisted as a global palette.
+    Stems,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -146,7 +148,7 @@ impl Look {
     fn to_text(self) -> String {
         match self.style {
             Style::Rgb => format!("rgb {}", self.palette),
-            Style::Bands => format!("bands {}", self.palette),
+            Style::Bands | Style::Stems => format!("bands {}", self.palette),
             Style::Mono => format!("mono {}", self.palette),
         }
     }
@@ -182,7 +184,7 @@ impl Look {
     pub fn picks(&self) -> (i32, i32) {
         let style = match self.style {
             Style::Rgb => 0,
-            Style::Bands => 1,
+            Style::Bands | Style::Stems => 1,
             Style::Mono => 2,
         };
         (style, self.palette as i32)
@@ -388,7 +390,7 @@ enum Ink {
         colour: [f32; 3],
         glare: f32,
     },
-    Layers([(f32, [f32; 3]); 3]),
+    Layers([(f32, [f32; 3]); 4]),
 }
 
 /// The ink of slice `s` in `look`. `overview` for the whole-track view
@@ -402,6 +404,23 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
         shape(s, close)
     };
     match look.style {
+        Style::Stems => {
+            // Drum transients on the outside, vocals at the centre. Use the
+            // same colours as StemUi. Missing and muted parts occupy no area.
+            let colours = [rgb(0x329bff), rgb(0xf355c6), rgb(0xff594b), rgb(0x36e69b)];
+            let levels = s.peak.map(f32::sqrt);
+            let sum = levels.iter().sum::<f32>();
+            let scale = (sum * 0.56).min(1.) / sum.max(1e-6);
+            let mut edge = 0.;
+            let mut layers = [(0., [0.; 3]); 4];
+            for i in (0..4).rev() {
+                if levels[i] > 0. {
+                    edge += levels[i] * scale;
+                    layers[i] = (edge, colours[i]);
+                }
+            }
+            Ink::Layers(layers)
+        }
         Style::Rgb => Ink::Shape {
             reach,
             colour: if overview {
@@ -424,6 +443,7 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
                 (reach, pal[2]),
                 (reach * (b[0] + b[1]) / sum, pal[1]),
                 (reach * b[0] / sum, pal[0]),
+                (0., pal[0]),
             ])
         }
         Style::Bands => {
@@ -432,7 +452,12 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
             let high = height(body(s.rms[2], s.peak[2]) * BAND_HIGH);
             let back = if low > mid { pal[0] } else { pal[1] };
             let both: [f32; 3] = std::array::from_fn(|k| pal[1][k] * BAND_BOTH[k]);
-            Ink::Layers([(low.max(mid), back), (low.min(mid), both), (high, pal[2])])
+            Ink::Layers([
+                (low.max(mid), back),
+                (low.min(mid), both),
+                (high, pal[2]),
+                (0., pal[2]),
+            ])
         }
     }
 }
@@ -497,6 +522,9 @@ fn column(pixels: &mut [Rgba8Pixel], width: u32, height: u32, x: u32, span: f32,
             Ink::Layers(layers) => {
                 let k = 0.83 + 0.17 * edge_shade(d / tallest.max(1.0));
                 for (reach, colour) in layers {
+                    if *reach <= 0. {
+                        continue;
+                    }
                     blend(p, scale(*colour, k), fill(reach * span, d));
                 }
             }
@@ -802,7 +830,7 @@ mod tests {
     #[test]
     fn draws_around_the_play_position_in_every_look() {
         let t = track();
-        for style in [Style::Rgb, Style::Bands, Style::Mono] {
+        for style in [Style::Rgb, Style::Bands, Style::Mono, Style::Stems] {
             let look = Look { style, palette: 0 };
             let img = detail(&t, look, 5.0, 4.0, 400, 100);
             assert_eq!((img.width(), img.height()), (400, 100));
@@ -814,7 +842,7 @@ mod tests {
     fn scrolling_matches_full_frames_in_both_directions_and_across_seeks() {
         let t = Arc::new(track());
         let mut cache = ScrollCache::default();
-        for style in [Style::Rgb, Style::Bands, Style::Mono] {
+        for style in [Style::Rgb, Style::Bands, Style::Mono, Style::Stems] {
             let look = Look { style, palette: 1 };
             for (span, w, h) in [(4., 400, 84), (1.7, 511, 57), (0.25, 401, 99)] {
                 for at in [
@@ -854,6 +882,29 @@ mod tests {
         assert!(off.iter().any(|p| p.a > 0), "beat grid remains visible");
         let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
         assert!(original.as_slice() == cache.previous.as_ref().unwrap().pixels.as_slice());
+    }
+
+    #[test]
+    fn stem_colours_are_absent_for_silent_parts() {
+        let look = Look {
+            style: Style::Stems,
+            palette: 0,
+        };
+        let colours = [0x329bff, 0xf355c6, 0xff594b, 0x36e69b];
+        for mask in 0..16 {
+            let mut bin = [0; 8];
+            for (i, value) in bin[..4].iter_mut().enumerate() {
+                if mask & (1 << i) != 0 {
+                    *value = 196;
+                }
+            }
+            let wave = Waveform::from_finest(1., vec![bin]);
+            let image = overview(&wave, look, 1, 80);
+            for (i, colour) in colours.iter().enumerate() {
+                let seen = image.as_slice().contains(&pixel(rgb(*colour)));
+                assert_eq!(seen, mask & (1 << i) != 0, "mask {mask}, channel {i}");
+            }
+        }
     }
 
     #[test]

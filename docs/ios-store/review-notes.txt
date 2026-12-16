@@ -1,8 +1,8 @@
 FR-OS is a landscape DJ mixer for user-selected audio. No FR-OS account, music subscription, external hardware or local network permission is required for the two-deck test. It starts with an empty library. The review materials include two original instrumental WAVs, Amber Transit and Night Crossing.
 
-1. Launch FR-OS once. In Files, save both WAVs to On My iPhone or On My iPad → FR-OS. If supplied as a ZIP, tap it in Files to extract the tracks. Alternatively, keep the WAVs together in another local folder and choose that folder in SOURCE → Connect USB 1. This folder picker also accepts a local test folder.
+1. Launch FR-OS once. In Files, save both WAVs to On My iPhone or On My iPad → FR-OS. If supplied as a ZIP, tap it in Files to extract the tracks. USB slots show matched OneLibrary and legacy rekordbox exports. Show empty reveals empty folders. Enable Load MP3s to include loose MP3s on a USB slot. Use the local library for the supplied WAVs.
 
-2. In SOURCE, choose the local device or the folder you just selected. Open BROWSE and rescan if needed. Select Amber Transit and tap LOAD 1. Open BROWSE again and load Night Crossing on deck 2. Tracks start paused. Keep device volume low, tap Play on deck 1, then start deck 2. Open MIXER to change channel levels and the crossfader.
+2. In SOURCE, choose the local device. Open BROWSE and rescan if needed. Select Amber Transit and tap LOAD 1. Open BROWSE again and load Night Crossing on deck 2. Tracks start paused. Keep device volume low, tap Play on deck 1, then start deck 2. Open MIXER to change channel levels and the crossfader.
 
 3. In the waveform view, seek by dragging a waveform. Use IN and OUT to loop a short passage. Open STATUS to set a hot cue. Try SYNC, pause the follower and resume it. Allow both tracks to finish analysis before checking alignment. Background audio allows an active mix to continue with the screen locked.
 

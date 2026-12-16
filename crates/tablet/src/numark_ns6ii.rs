@@ -137,13 +137,14 @@ fn deck_layers_transport_library_and_displays() {
 }
 
 #[test]
-fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
+fn direct_stems_with_independent_touch_effects_and_waveform_toggle() {
     let reg = ControlRegistry::new();
     let _engine = Engine::new(&reg, 48_000.);
     reg.free("[Master]", "tablet_stems").set_bool(true);
     let ready = reg.free("[Channel1]", "stem_ready");
     reg.free("[Channel1]", "stem_busy");
-    let mode = reg.free("[Channel1]", "stem_mode");
+    reg.free("[Channel1]", "stem_mode");
+    let original = reg.free("[Channel1]", "stem_original");
     let prepare = reg.free("[Channel1]", "prepare_stems");
     let mut map = controller(&reg);
     let muted = |n| {
@@ -151,8 +152,8 @@ fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
             .unwrap()
             .get_bool()
     };
-    press(&mut map, 0x90, 0x1f);
-    assert!(mode.get_bool() && prepare.get_bool());
+    press(&mut map, 0x98, 0);
+    assert!(prepare.get_bool());
     press(&mut map, 0x98, 0x00);
     assert!(!muted(1) && !muted(2) && !muted(5));
     // Allocating the five internal bands doesn't make them playable.
@@ -177,12 +178,18 @@ fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
     let fx = reg
         .get("[EffectRack1_EffectUnit1_Effect1]", "enabled")
         .unwrap();
-    let before = fx.get_bool();
     press(&mut map, 0x90, 0x1f);
-    assert!(!mode.get_bool());
+    assert!(original.get_bool());
+    map.receive(&[0x9f, 0x59, 64]);
+    map.receive(&[0x98, 0x20, 127]);
+    assert!(fx.get_bool());
     press(&mut map, 0x98, 0x00);
-    assert_ne!(fx.get_bool(), before);
-    assert!(muted(4));
+    assert!(muted(1) && muted(4) && fx.get_bool());
+    map.receive(&[0x88, 0x20, 64]);
+    assert!(!fx.get_bool());
+    press(&mut map, 0x90, 0x1f);
+    assert!(!original.get_bool());
+    assert!(muted(1) && muted(4));
     map.shutdown();
     assert!(map.errors().is_empty(), "{:?}", map.errors());
 }

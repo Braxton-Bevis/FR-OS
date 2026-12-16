@@ -7,14 +7,15 @@ use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
 struct Side {
-    mode: ControlHandle,
+    controller: ControlHandle,
+    original: ControlHandle,
     prepare: ControlHandle,
     panel: ControlHandle,
     usable: ControlHandle,
     busy: ControlHandle,
     download: ControlHandle,
     position: ControlHandle,
-    active: bool,
+    last_original: bool,
     requested: Weak<Audio>,
     pending: bool,
     queued: bool,
@@ -84,7 +85,8 @@ impl Bank {
             sides: std::array::from_fn(|deck| {
                 let g = deck_group(deck);
                 Side {
-                    mode: reg.free(&g, "stem_mode"),
+                    original: reg.free(&g, "stem_original"),
+                    controller: reg.free(&g, "stem_controller"),
                     prepare: reg.free(&g, "prepare_stems"),
                     panel: reg.free(&g, "stem_panel"),
                     usable: reg.free(&g, "stem_ready"),
@@ -95,7 +97,7 @@ impl Bank {
                         c
                     },
                     position: reg.get(&g, "playposition").unwrap(),
-                    active: false,
+                    last_original: false,
                     requested: Weak::new(),
                     pending: false,
                     queued: false,
@@ -135,22 +137,19 @@ impl Bank {
             } else {
                 -1.
             });
-            let mode = side.mode.get_bool();
-            let changed = mode != side.active;
-            side.active = mode;
+            let original = side.original.get_bool();
+            let changed = original != side.last_original;
+            side.last_original = original;
             let press = crate::take(&side.prepare) > 0.;
             let panel = side.panel.get_bool();
             let deck = i + 1;
-            if changed && !mode && notice.is_none() {
-                notice = Some(format!("DECK {deck}    FX controls"));
-            }
             let Some(audio) = tracks[i].as_ref().and_then(|t| t.audio.as_ref()) else {
                 side.requested = Weak::new();
                 side.pending = false;
                 side.queued = false;
                 side.busy.set_bool(false);
                 side.usable.set_bool(false);
-                if (changed && mode) || press {
+                if press {
                     notice = Some(format!("DECK {deck}    STEMS · Load a track"));
                 }
                 continue;
@@ -164,18 +163,28 @@ impl Bank {
                 side.queued = false;
                 side.usable.set_bool(false);
             }
-            let requested = press || (mode && (changed || switched)) || (panel && switched);
+            let requested = press || (panel && switched);
             let frame =
                 (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
             let ready = audio.stems().is_some_and(|s| s.ready_at(frame));
             let was_ready = side.usable.get_bool();
             side.usable.set_bool(ready);
+            if changed && !switched {
+                let view = if original {
+                    "Original waveform"
+                } else if ready {
+                    "Stem waveform"
+                } else {
+                    "Preparing stem waveform…"
+                };
+                notice = Some(format!("DECK {deck}    {view}"));
+            }
             if ready {
-                if requested || (!was_ready && (mode || panel || side.queued)) {
-                    notice = Some(if mode {
+                if requested || (!was_ready && (panel || side.queued)) {
+                    notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
                     } else {
-                        format!("DECK {deck}   STEMS   Vocals / Instruments / Bass / Drums")
+                        format!("DECK {deck}   Stems ready")
                     });
                 }
                 side.busy.set_bool(false);
@@ -190,7 +199,7 @@ impl Bank {
                 }
                 continue;
             }
-            if requested || (was_ready && (mode || panel)) {
+            if requested || (was_ready && panel) {
                 notice = Some(format!("DECK {deck}    Preparing stems at the playhead…"));
                 if !side.queued && audio.stems().is_none() {
                     side.pending = true;

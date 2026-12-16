@@ -12,6 +12,8 @@ component Label inherits Text {
 }
 
 component WaveOptions inherits Rectangle {
+    in property <bool> show-set-timer;
+    callback pick-set-timer(bool);
     in property <int> style;
     in property <int> palette;
     callback pick(int, int);
@@ -45,6 +47,16 @@ component WaveOptions inherits Rectangle {
                     }
                 }
                 hit := TouchArea { clicked => {root.pick(r,c);} }
+            }
+        }
+        HorizontalLayout {
+            height: root.compact ? 34px : 40px; spacing: 12px;
+            Text { text: "SET TIMER"; color: #c8cfd8; font-size: root.compact ? 14px : 18px; font-weight: 700; vertical-alignment: center; }
+            Segments {
+                height: root.compact ? 34px : 40px;
+                choices: ["Hidden", "Show"];
+                chosen: root.show-set-timer ? 1 : 0;
+                picked(i) => { root.pick-set-timer(i == 1); }
             }
         }
         Text {
@@ -107,6 +119,8 @@ export component Settings inherits Rectangle {
     callback set-crossfader-reverse(bool);
     callback set-tempo-inverted(bool);
     callback set-tempo-range(int);
+    in property <bool> show-set-timer;
+    callback pick-set-timer(bool);
     callback set-load-faded(bool);
     callback close();
     property <bool> load-faded: Controls.value(Controls.resolve("[Controls]", "AllowLoadWithFaderDown"), Controls.tick) > 0;
@@ -159,6 +173,8 @@ export component Settings inherits Rectangle {
         if root.page == 1: WaveOptions {
             compact: root.compact;
             vertical-stretch: 1;
+            show-set-timer: root.show-set-timer;
+            pick-set-timer(on) => { root.pick-set-timer(on); }
             style: root.wave-style; palette: root.wave-palette;
             pick(style, palette) => { root.wave-look(style, palette); }
         }

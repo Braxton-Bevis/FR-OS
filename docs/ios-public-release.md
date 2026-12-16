@@ -6,11 +6,11 @@ Builds 8–10 target internal testing only. Leave the current beta private. [App
 
 The [marketing page](https://barometer.bar/fr-os), [support](https://barometer.bar/support/fr-os) and [privacy policy](https://barometer.bar/privacy/fr-os) are public. The build 10 privacy panel links to that policy. Keep the web pages current when changing provider, export or model behavior. The [store materials](ios-store/README.md) include proposed copy, a reviewer walkthrough, original music generator and privacy review worksheet.
 
-The app record is configured for free US distribution and manual release. Availability is conditional on a future approved release. The version record is 1.0. Internal builds use 0.8.0. Create a separately qualified distribution archive with matching version 1.0 before selecting it for this record.
+The app record is configured for free US distribution and manual release. Availability is conditional on a future approved release. The version record is 1.0. The earlier internal builds use 0.8.0. Build 11 targets 1.0 for testing and potential review. An upload eligible for App Store review can remain private while permissions and disclosures are checked.
 
 ## Decisions still needed before public review
 
-- Authorize public submission separately after clearance. Keep the provided App Review contact details in private Apple fields, outside the source tree. Verify the contact number with the account holder.
+- The private review contact is saved in App Store Connect. Keep contact details outside the source tree. Resolve the outstanding permissions and disclosures before submission.
 - Confirm rights to the app name, icon, fonts, demo music, recordings used in screenshots and any third-party content. Approve the privacy disclosures, age-rating answers and applicable export compliance answers for the final binary.
 - Choose how to satisfy the code licenses. The [project notice](../NOTICE) conditions its store permission on keeping corresponding source available under GPL-2.0-or-later. A public build needs a source distribution plan or alternative permission. The [bundled controller mappings](../crates/tablet/controllers.txt) include [Mixxx material](../res/controllers/README.md) outside that permission. Obtain permission, replace with independently licensed implementations or exclude them. Verify Slint eligibility, credit requirements and all other shipped dependencies with the rights holders or counsel.
 - Review the DJ USB dependencies added to the mobile target in build 9, including the [modified rbox-core package](../third_party/rbox-core/FR-OS.md) under GPL-3.0-only. Include the corresponding modifications and required notices in any approved source distribution.

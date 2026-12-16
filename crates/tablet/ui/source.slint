@@ -10,7 +10,6 @@ export global SourceUi {
     in-out property <int> active-slot: -1;
     in-out property <int> highlight: -1;
     in-out property <int> free-slot: -1;
-    in-out property <string> detected;
     in-out property <int> usb1-tracks: -1;
     in-out property <int> usb2-tracks: -1;
     in-out property <int> usb1-playlists: -1;
@@ -19,6 +18,28 @@ export global SourceUi {
     in-out property <string> usb2-name;
     in-out property <bool> usb1-online;
     in-out property <bool> usb2-online;
+    in-out property <int> scanning-slot: -1;
+    in-out property <bool> empty-one;
+    in-out property <bool> empty-two;
+    public pure function show-empty(slot: int) -> bool {
+        slot == 0 ? empty-one : slot == 1 && empty-two
+    }
+    public function toggle-empty(slot: int) {
+        if slot == 0 { empty-one = !empty-one; }
+        if slot == 1 { empty-two = !empty-two; }
+        filter-usb(slot);
+    }
+    in-out property <bool> mp3-one;
+    in-out property <bool> mp3-two;
+    callback filter-usb(int);
+    public pure function loose(slot: int) -> bool {
+        slot == 0 ? mp3-one : slot == 1 && mp3-two
+    }
+    public function toggle-mp3(slot: int) {
+        if slot == 0 { mp3-one = !mp3-one; usb1-tracks = -1; }
+        if slot == 1 { mp3-two = !mp3-two; usb2-tracks = -1; }
+        filter-usb(slot);
+    }
     callback select-slot(int);
     callback choose-slot(int);
 }
@@ -56,7 +77,7 @@ export component UsbChoice inherits Rectangle {
     property <color> lamp: online ? #6de1a0 : assigned ? #ffad43 : #7c848d;
     property <length> inset: compact ? 6px : 12px;
     accessible-role: button;
-    accessible-label: root.label + " " + root.name + " " + root.state;
+    accessible-label: root.label + " " + root.state;
     accessible-action-default => { root.select(); }
     clip: true;
     border-radius: compact ? 2px : 4px; border-width: 1px;
@@ -84,7 +105,7 @@ export component UsbChoice inherits Rectangle {
         width: parent.width - 2 * root.inset; height: parent.height - self.y - 2px;
         color: root.assigned ? #fff : #b3c0ca;
         font-size: root.compact ? 13px : 17px; font-weight: 600;
-        text: root.name != "" ? root.name : root.online ? "Connected" : root.compact ? "Choose…" : "Choose a folder";
+        text: SourceUi.scanning-slot == root.slot ? "Loading…" : !root.assigned ? "Choose…" : !root.online ? "Offline" : SourceUi.loose(root.slot) ? "+ MP3" : "Exports";
         vertical-alignment: center; overflow: elide;
     }
     press := TouchArea { clicked => { root.select(); } }
@@ -119,10 +140,11 @@ component SourceScreen inherits Rectangle {
     Rectangle {
         x: 0; y: 0; height: root.phone ? 33px : 46px; background: black;
         SourceLabel { x: 15px; width: 88px; text: "SOURCE"; font-weight: 700; }
-        SourceLabel {
-            x: 105px; width: max(0px, parent.width - self.x - 245px);
-            text: SourceUi.detected == "" ? "" : "Detected   " + SourceUi.detected;
-            color: #74dcff; font-size: root.phone ? 14px : 16px;
+        if !root.local: SourceButton {
+            x: 105px; width: min(195px, parent.width - 352px); height: parent.height;
+            primary: SourceUi.loose(root.slot);
+            label: (self.primary ? "✓  " : "") + "Load MP3s  ·  USB " + (root.slot + 1);
+            activate => { SourceUi.toggle-mp3(root.slot); }
         }
         SourceButton { x: parent.width - 237px; width: 119px; height: root.phone ? 33px : 44px;
             primary: true; label: "DJ USB"; activate => { SourceUi.shown = false; Prep.open(); } }
@@ -130,7 +152,7 @@ component SourceScreen inherits Rectangle {
     }
     Rectangle {
         x: 0; y: root.phone ? 34px : 47px; height: root.phone ? 19px : 28px; background: #323232;
-        SourceLabel { x: 15px; width: root.left - 24px; color: #ccc; font-size: 13px; text: "DEVICE NAME"; }
+        SourceLabel { x: 15px; width: root.left - 24px; color: #ccc; font-size: 13px; text: "SOURCE"; }
         SourceLabel { x: root.left + 15px; width: parent.width - self.x; color: #ccc; font-size: 13px; text: "INFO"; }
     }
     Rectangle {
@@ -159,7 +181,7 @@ component SourceScreen inherits Rectangle {
             }
             SourceLabel {
                 x: root.phone ? 65px : 86px; width: parent.width - self.x - (root.phone ? 123px : 156px);
-                text: parent.name != "" ? parent.name : "Connect drive…";
+                text: i == 2 ? root.local-name : parent.name == "" ? "Connect drive…" : SourceUi.loose(i) ? "Exports + MP3" : "Exports";
                 font-size: root.phone ? 15px : 18px; color: parent.highlighted || parent.online ? white : #bababa;
             }
             SourceLabel {

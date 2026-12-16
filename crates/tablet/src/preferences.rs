@@ -86,16 +86,34 @@ impl DeckEffects {
                 let group = effect_group(deck, slot);
                 let handle = reg.get(&group, "loaded_effect").expect("FX slot");
                 let name = config["deck_effects"][slots.len()].as_str();
+                // A pre-11 save snapshots untouched defaults on every deck.
+                // Replace those defaults once, preserving other custom choices.
+                let old = config["deck_fx_version"].as_u64().unwrap_or_default() < 11;
+                let name = match (slot, name) {
+                    (0, Some("Sweep" | "Echo")) | (1, Some("Echo")) if old => None,
+                    _ => name,
+                };
                 let choice = match name {
                     Some("") => Some(0),
                     _ => name
                         .and_then(|n| AVAILABLE_EFFECTS.iter().position(|s| *s == n))
                         .map(|i| i + 1),
                 };
-                if let Some(id) = choice.or_else(|| (slot == 0).then_some(39)) {
+                let default = match slot {
+                    0 => Some(6), // Phaser
+                    1 => Some(2), // Reverb
+                    _ => None,
+                };
+                if let Some(id) = choice.or(default) {
                     handle.set(id as f64);
-                    if opendj_engine::effect_name(id as f64) == "Sweep" {
-                        write(reg, &group, "meta", 0.5);
+                    match opendj_engine::effect_name(id as f64) {
+                        "Phaser" if slot == 0 => {
+                            write(reg, &group, "beats", 16.);
+                            write(reg, &group, "meta", 0.35);
+                        }
+                        "Reverb" if slot == 1 => write(reg, &group, "meta", 0.3),
+                        "Sweep" => write(reg, &group, "meta", 0.5),
+                        _ => (),
                     }
                 }
                 slots.push(handle);
@@ -124,7 +142,10 @@ impl DeckEffects {
 
     pub fn keep(&mut self) {
         if let Some(choices) = self.changed() {
-            settings::save(|v| v["deck_effects"] = json!(choices));
+            settings::save(|v| {
+                v["deck_effects"] = json!(choices);
+                v["deck_fx_version"] = json!(11);
+            });
         }
     }
 }
@@ -197,28 +218,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sweep_starts_centered_and_slot_changes_survive_a_restart() {
+    fn house_defaults_survive_the_first_audio_buffer_and_saved_slots_win() {
         let reg = ControlRegistry::new();
-        let _engine = opendj_engine::engine::Engine::new(&reg, 48_000.);
+        let (mut engine, _input) = opendj_engine::engine::Engine::new(&reg, 48_000.);
         let mut choices = DeckEffects::restore(&reg, &json!({}));
+        engine.process(&mut [0.; 1024], 2);
         for d in 0..DECKS {
+            for (slot, name) in ["Phaser", "Reverb", "Gate"].iter().enumerate() {
+                let group = opendj_engine::effect_group(d, slot);
+                assert_eq!(
+                    opendj_engine::effect_name(reg.get(&group, "loaded_effect").unwrap().get()),
+                    *name
+                );
+                assert!(!reg.get(&group, "enabled").unwrap().get_bool());
+            }
             let slot = opendj_engine::effect_group(d, 0);
-            assert_eq!(
-                opendj_engine::effect_name(reg.get(&slot, "loaded_effect").unwrap().get()),
-                "Sweep"
-            );
-            assert_eq!(reg.get(&slot, "meta").unwrap().get(), 0.5);
-            assert!(!reg.get(&slot, "enabled").unwrap().get_bool());
+            assert_eq!(reg.get(&slot, "beats").unwrap().get(), 16.);
+            assert_eq!(reg.get(&slot, "meta").unwrap().get(), 0.35);
         }
         assert!(choices.changed().is_none());
-        choices.slots[0].set(1.);
+        choices.slots[0].set(39.);
         choices.slots[1].set(0.);
         let saved = choices.changed().unwrap();
-        choices.slots[0].set(2.);
-        choices.slots[1].set(2.);
-        let after = DeckEffects::restore(&reg, &json!({"deck_effects":saved}));
-        assert_eq!(after.last[0..3], [1, 0, 7]);
-        assert_eq!(after.last[3], 39);
+        let after =
+            DeckEffects::restore(&reg, &json!({"deck_effects":saved, "deck_fx_version": 11}));
+        assert_eq!(after.last[0..3], [39, 0, 7]);
+        assert_eq!(
+            reg.get(&opendj_engine::effect_group(0, 0), "meta")
+                .unwrap()
+                .get(),
+            0.5
+        );
+        let old = DeckEffects::restore(
+            &reg,
+            &json!({"deck_effects":["Sweep","Echo","Gate","Filter","Reverb","Gate"]}),
+        );
+        assert_eq!(old.last[..6], [6, 2, 7, 3, 2, 7]);
     }
 
     #[test]
