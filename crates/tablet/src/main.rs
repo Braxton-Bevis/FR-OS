@@ -28,6 +28,7 @@ mod automix;
 #[path = "../../app/src/automix_phrases.rs"]
 mod automix_phrases;
 mod cues;
+mod feedback;
 mod folder;
 mod library;
 mod models;
@@ -228,21 +229,34 @@ fn audio_setup(channels: u16) -> AudioSetup {
     setup
 }
 
-/// What the AUDIO pill says for `channels`.
-fn outputs_text(channels: u16) -> String {
-    settings::audio().fitted(channels).text()
-}
-
-/// Shows the AUDIO menu's state: the output, its channels, the picks.
-fn show_audio(w: &AppWindow, channels: u16) {
-    let audio = settings::audio().fitted(channels);
-    w.set_outputs(outputs_text(channels).into());
+/// Show the actual output, even when an override request was rejected.
+fn show_audio(w: &AppWindow, output: &session::Output, engine: &AudioEngine) {
+    let audio = settings::audio().fitted(output.channels);
+    let name = if output.name.is_empty() {
+        "No output"
+    } else {
+        output.name.as_str()
+    };
+    w.set_outputs(name.into());
     w.set_phones(audio.phones.is_some());
-    w.set_audio_device(session::output_name().into());
-    w.set_audio_channels(channels as i32);
+    w.set_audio_device(name.into());
+    w.set_audio_channels(output.channels as i32);
     w.set_audio_master(audio.master as i32);
     w.set_audio_phones(audio.phones.map_or(-1, i32::from));
     w.set_audio_buffer(audio.buffer as i32);
+    w.set_audio_status(format!("{}\n{}", audio.text(), audio_status(engine)).into());
+    w.set_speaker_override(output.speaker_override);
+    w.set_speaker_notice(output.speaker_notice().into());
+}
+
+/// A USB controller and the iPad can both report two output channels.
+/// Check the port identity and rate as well when deciding to reopen audio.
+fn update_audio(engine: &AudioEngine, current: &RefCell<session::Output>, force: bool) {
+    let next = session::output();
+    if force || *current.borrow() != next {
+        engine.set_outputs(&audio_setup(next.channels));
+        current.replace(next);
+    }
 }
 
 /// What the engine says about its output: the device, rate and buffer it
@@ -285,6 +299,7 @@ struct DeckControls {
     rate_dir: ControlHandle,
     loop_size: ControlHandle,
     looping: ControlHandle,
+    loop_pending: ControlHandle,
     loop_start: ControlHandle,
     loop_end: ControlHandle,
     /// A controller's LOAD button for this deck.
@@ -309,6 +324,7 @@ impl DeckControls {
             rate_dir: get("rate_dir"),
             loop_size: get("beatloop_size"),
             looping: get("loop_enabled"),
+            loop_pending: get("loop_in_pending"),
             loop_start: get("loop_start_position"),
             loop_end: get("loop_end_position"),
             load: reg.free(&g, "LoadSelectedTrack"),
@@ -518,6 +534,8 @@ struct State {
     /// Each deck's cover, and the track (by address) it is for.
     covers: [(usize, Option<Image>); DECKS],
     status: Option<(String, Instant)>,
+    /// Only the latest request can publish a scan, even on a quick reconnect.
+    scan_id: u64,
     /// The folder the tracks are in.
     folder: PathBuf,
     /// Tracks still in iCloud Drive, being downloaded.
@@ -690,7 +708,7 @@ fn show_library(w: &AppWindow, s: &State) {
     w.set_ascending(!s.listing.descending);
     w.set_folders(s.listing.tree());
     w.set_current_folder(s.listing.current);
-    w.set_shared(s.lists.is_some());
+    w.set_shared(s.lists.as_ref().is_some_and(|l| !l.lists.is_empty()));
     w.set_rows(s.listing.rows(&s.tracks, &s.cloud, &s.on_decks));
     w.set_folder(s.listing.name().into());
     w.set_duration(s.listing.duration(&s.tracks));
@@ -739,10 +757,7 @@ fn mac_lists(
         };
         lists.insert(p.id, of);
     }
-    library::Lists {
-        lists: mac.lists.clone(),
-        tracks: lists,
-    }
+    library::Lists::from_mac(mac.lists.clone(), lists)
 }
 
 /// Reads the folder's tracks off the UI thread, then lists them. Tracks
@@ -752,7 +767,11 @@ fn scan(
     state: Rc<RefCell<State>>,
     startup: Option<(Rc<AudioEngine>, Rc<RefCell<cues::CueStore>>)>,
 ) {
-    let folder = state.borrow().folder.clone();
+    let (folder, scan_id) = {
+        let mut s = state.borrow_mut();
+        s.scan_id = s.scan_id.wrapping_add(1);
+        (s.folder.clone(), s.scan_id)
+    };
     if let Some(w) = window.upgrade() {
         w.set_status("Reading your tracks…".into());
         w.set_folder(folder_name(&folder).into());
@@ -760,7 +779,7 @@ fn scan(
     let (tx, rx) = std::sync::mpsc::channel();
     let requested = folder.clone();
     std::thread::spawn(move || {
-        let (mut files, cloud) = folder::audio_files(&folder);
+        let (mut files, cloud, playlists) = folder::audio_files(&folder);
         // Only fall back in our own empty container. Never copy demo files to
         // a picked drive or conceal an empty external library.
         let documents = local_music_folder();
@@ -782,6 +801,11 @@ fn scan(
         let found = match &mac {
             Ok(Some(m)) => m.matches(&files),
             _ => HashMap::new(),
+        };
+        let mut source = if demo {
+            library::portable::Sources::default()
+        } else {
+            library::portable::read(&folder, &files, &playlists)
         };
         let mut tracks: Vec<Arc<Track>> = files
             .iter()
@@ -816,7 +840,25 @@ fn scan(
                 }
                 Arc::new(match (&mac, found.get(&i)) {
                     (Ok(Some(m)), Some(&t)) => shared::on_ipad(&m.tracks[t], i, p),
-                    _ => opendj_engine::scan::read_track(i, p),
+                    _ => {
+                        let mut t = opendj_engine::scan::read_track(i, p);
+                        if let Some(tags) = source.tags.remove(&i) {
+                            if !tags.title.is_empty() {
+                                t.title = tags.title;
+                            }
+                            if !tags.artist.is_empty() {
+                                t.artist = tags.artist;
+                            }
+                            if tags.bpm > 0. && tags.bpm <= 1000. {
+                                t.bpm = tags.bpm;
+                            }
+                            if !tags.key.is_empty() {
+                                t.key = tags.key;
+                                t.info.key_detected = Some(false);
+                            }
+                        }
+                        t
+                    }
                 })
             })
             .collect();
@@ -824,13 +866,15 @@ fn scan(
             // Use the numbered original file names for the starting deck order.
             tracks.sort_by(|a, b| path_of(a).cmp(&path_of(b)));
         } else {
-            tracks.sort_by(|a, b| {
-                (a.artist.to_lowercase(), a.title.to_lowercase())
-                    .cmp(&(b.artist.to_lowercase(), b.title.to_lowercase()))
+            tracks.sort_by_cached_key(|t| {
+                (
+                    library::portable::sort_key(&t.artist),
+                    library::portable::sort_key(&t.title),
+                )
             });
         }
         let from_mac: HashSet<PathBuf> = found.keys().map(|&i| files[i].clone()).collect();
-        let (lists, note) = match mac {
+        let (mut lists, mut note) = match mac {
             Ok(Some(m)) => {
                 let lists = mac_lists(&m, &files, &found, &tracks);
                 let note = format!(
@@ -844,6 +888,7 @@ fn scan(
             Ok(None) => (None, String::new()),
             Err(e) => (None, e),
         };
+        library::add_playlists(&mut lists, &mut note, source, &tracks);
         let cloud: HashSet<PathBuf> = cloud.into_iter().collect();
         let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo));
         for path in &cloud {
@@ -857,8 +902,20 @@ fn scan(
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
         move || {
-            let Ok((tracks, cloud, lists, from_mac, note, demo)) = rx.try_recv() else {
+            if state.borrow().scan_id != scan_id {
+                keep.stop();
                 return;
+            }
+            let (tracks, cloud, lists, from_mac, note, demo) = match rx.try_recv() {
+                Ok(result) => result,
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    keep.stop();
+                    if let Some(w) = window.upgrade() {
+                        w.set_status("Couldn't finish reading this source. Check Files and tap RESCAN.".into());
+                    }
+                    return;
+                }
             };
             keep.stop();
             let Some(w) = window.upgrade() else {
@@ -982,11 +1039,13 @@ fn main() -> Result<(), slint::PlatformError> {
     // High-quality stems only when asked for (+ HQ on the Stems pads): on a
     // tablet they take minutes of GPU and memory the decks need.
     opendj_engine::separation::set_hq_auto(false);
-    let mut channels = session::channels();
+    let output = Rc::new(RefCell::new(session::output()));
     let registry = ControlRegistry::new();
-    let engine = Rc::new(start_engine(registry.clone(), audio_setup(channels)));
+    let setup = audio_setup(output.borrow().channels);
+    let engine = Rc::new(start_engine(registry.clone(), setup));
 
     preferences::restore(&registry);
+    let mut master_tempo = preferences::MasterTempo::new(&registry);
     // The browser's controls, before any controller mapping looks for them.
     let decks: [DeckControls; DECKS] = std::array::from_fn(|d| DeckControls::new(&registry, d));
     let decks = Rc::new(decks);
@@ -1045,7 +1104,7 @@ fn main() -> Result<(), slint::PlatformError> {
     theme.set_lilac_text(light);
     theme.set_key(light);
     theme.set_automix(light);
-    theme.set_loop(light);
+    theme.set_loop(slint::Color::from_rgb_u8(0xff, 0xd3, 0x21));
     theme.set_on_selection(slint::Color::from_rgb_u8(255, 255, 255));
     theme.set_on_selection_dim(slint::Color::from_argb_u8(0xb0, 255, 255, 255));
     {
@@ -1090,19 +1149,35 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     window.set_can_pick_folder(folder::CAN_PICK);
-    show_audio(&window, channels);
+    window.set_can_pick_speaker(cfg!(target_os = "ios"));
+    show_audio(&window, &output.borrow(), &engine);
     {
-        let (engine, window_weak) = (engine.clone(), window.as_weak());
+        let (engine, output, weak) = (engine.clone(), output.clone(), window.as_weak());
+        window.on_speaker_pick(move |on| {
+            let error = session::request_speaker(on).err().unwrap_or_default();
+            update_audio(&engine, &output, true);
+            if let Some(w) = weak.upgrade() {
+                w.set_speaker_error(error.into());
+                show_audio(&w, &output.borrow(), &engine);
+            }
+        });
+    }
+    {
+        let (engine, output, weak) = (engine.clone(), output.clone(), window.as_weak());
         window.on_audio_pick(move |master, phones, buffer| {
-            settings::set_audio(settings::Audio {
+            let choice = settings::Audio {
                 master: master.max(0) as u16,
                 phones: u16::try_from(phones).ok(),
                 buffer: buffer.max(0) as usize,
-            });
-            let channels = session::channels();
-            engine.set_outputs(&audio_setup(channels));
-            if let Some(w) = window_weak.upgrade() {
-                show_audio(&w, channels);
+            };
+            let saved = settings::audio();
+            let picked = saved.picked(output.borrow().channels, choice);
+            if saved != picked {
+                settings::set_audio(picked);
+                update_audio(&engine, &output, true);
+            }
+            if let Some(w) = weak.upgrade() {
+                show_audio(&w, &output.borrow(), &engine);
             }
         });
     }
@@ -1115,6 +1190,7 @@ fn main() -> Result<(), slint::PlatformError> {
         covers: Default::default(),
         status: None,
         folder: music_folder(),
+        scan_id: 0,
         cloud: HashSet::new(),
         lists: None,
         from_mac: HashSet::new(),
@@ -1183,13 +1259,11 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let decks = decks.clone();
-        let engine = engine.clone();
         window.on_seek(move |d, at| {
-            let deck = &decks[d as usize];
-            if deck.play.get_bool() {
-                engine.alert("Pause the deck before seeking".into());
-            } else {
-                deck.position.set(at.clamp(0.0, 1.0) as f64);
+            // The engine handles a live seek, including leaving a loop if
+            // the new position falls outside it. Never toggle the transport.
+            if let Some(deck) = decks.get(d as usize).filter(|_| at.is_finite()) {
+                deck.position.set(f64::from(at.clamp(0., 1.)));
             }
         });
     }
@@ -1296,7 +1370,7 @@ fn main() -> Result<(), slint::PlatformError> {
             .global::<LibraryEdit>()
             .on_update_collection(move || scan(window_weak.clone(), state.clone(), None));
     }
-    window.on_pick_folder(folder::pick);
+    let _source_monitor = folder::monitor(&window);
 
     // Automix: the desktop's, on the tablet's list.
     let automix = Rc::new(RefCell::new(automix::AutoMix::new(&registry)));
@@ -1366,6 +1440,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let window_weak = window.as_weak();
         let visual = engine.visual_positions();
         let loaded = engine.loaded_tracks();
+        let mut feedback = feedback::Monitor::new(&registry);
         let mut frames = 0u32;
         let mut last_frame = Instant::now();
         let mut shown_queue = u64::MAX;
@@ -1396,9 +1471,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     };
                     automix.borrow_mut().tick(&mut host, &tracks, dt.min(0.1));
                 }
-                // A call or Siri stopped the outputs and has ended.
-                if frames.is_multiple_of(30) && session::take_resumed() {
-                    engine.set_outputs(&audio_setup(channels));
+                master_tempo.keep();
+                // Follow changes and interruptions even in the background.
+                if frames.is_multiple_of(30) {
+                    update_audio(&engine, &output, session::take_resumed());
                 }
                 // Hot cues set or cleared, from the screen or a controller.
                 {
@@ -1418,16 +1494,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 // In the background (the music playing on), only follow
                 // the audio route: iPadOS stops an app that draws there.
                 if !session::on_screen() {
-                    if frames.is_multiple_of(30) {
-                        let now_channels = session::channels();
-                        if now_channels != channels {
-                            channels = now_channels;
-                            engine.set_outputs(&audio_setup(channels));
-                        }
-                    }
                     return;
                 }
 
+                feedback.update(&w, now);
                 // The desktop parts redraw when a control they read changes.
                 let version = controls_version();
                 if version != last_version {
@@ -1439,6 +1509,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 // A folder just picked: list its tracks.
                 if let Some(picked) = folder::take_picked() {
                     state.borrow_mut().folder = picked;
+                    w.set_panel(0);
                     scan(window_weak.clone(), state.clone(), None);
                 }
                 // Every few seconds: the iCloud tracks that have arrived.
@@ -1527,13 +1598,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         w.set_controller_rows(ModelRc::new(VecModel::from(rows.clone())));
                         last_rows = rows;
                     }
-                    let now_channels = session::channels();
-                    if now_channels != channels {
-                        channels = now_channels;
-                        engine.set_outputs(&audio_setup(channels));
-                    }
-                    show_audio(&w, channels);
-                    w.set_audio_status(audio_status(&engine).into());
+                    show_audio(&w, &output.borrow(), &engine);
                     session::keep_awake();
                 }
 
@@ -1550,7 +1615,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let row = w.get_channel_height();
                 let performance = w.get_panel() == 3;
                 let wave_height = ((row
-                    - if performance {
+                    - if performance || four {
                         2.
                     } else if row >= 149.0 {
                         84.0
@@ -1661,6 +1726,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         playing,
                         tempo: c.tempo_text().into(),
                         loop_size: c.loop_text(track).into(),
+                        looping: c.looping.get_bool(),
+                        loop_pending: c.loop_pending.get_bool(),
+                        loop_start: c.loop_start.get() as f32,
+                        loop_end: c.loop_end.get() as f32,
                         count,
                         cue_lit: c.cue_lit.get_bool(),
                         has_cover: cover.is_some(),

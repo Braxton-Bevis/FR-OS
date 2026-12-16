@@ -126,54 +126,128 @@ pub fn keep_awake() {
     }
 }
 
-/// The output channels the route has now, after asking for all of them.
-/// Called again whenever the route may have changed (a controller plugged
-/// in or out), as the preferred count only holds for the route it was set on.
+/// Compare actual ports and sample rates, even on a stereo-to-stereo switch.
+/// Speaker routing is temporary and the system can revoke it at any time.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Output {
+    pub channels: u16,
+    pub name: String,
+    pub speaker_override: bool,
+    pub speaker: bool,
+    uid: String,
+    sample_rate: u32,
+}
+
+impl Output {
+    pub fn speaker_notice(&self) -> &'static str {
+        if self.speaker_override && !self.speaker {
+            "iPadOS is using another output. Tap iPad Speakers to retry."
+        } else if self.speaker {
+            "Speakers play the master mix only."
+        } else if self.channels == 0 {
+            "No active output. Check the audio route in Control Center."
+        } else {
+            "Auto follows the output selected in Control Center."
+        }
+    }
+}
+
 #[cfg(target_os = "ios")]
-pub fn channels() -> u16 {
-    use objc2_avf_audio::AVAudioSession;
-    // SAFETY: as in `start`.
+pub fn output() -> Output {
+    use objc2_avf_audio::{
+        AVAudioSession, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionPortBuiltInSpeaker,
+    };
+    // SAFETY: the UI thread reads the session and retained route descriptions.
     unsafe {
         let session = AVAudioSession::sharedInstance();
+        let port = session.currentRoute().outputs().firstObject();
+        let speaker = port.as_ref().is_some_and(|p| {
+            AVAudioSessionPortBuiltInSpeaker.is_some_and(|kind| &*p.portType() == kind)
+        });
+        let speaker_override =
+            AVAudioSessionCategoryPlayAndRecord.is_some_and(|cat| &*session.category() == cat);
+        // Request every USB pair, but never expose the built-in drivers as
+        // separate master and headphone buses.
         let most = session.maximumOutputNumberOfChannels();
-        if most > session.outputNumberOfChannels() {
+        if !speaker && most > session.outputNumberOfChannels() {
             let _ = session.setPreferredOutputNumberOfChannels_error(most);
         }
-        session.outputNumberOfChannels().clamp(0, u16::MAX as isize) as u16
+        let channels = session.outputNumberOfChannels().clamp(0, u16::MAX as isize) as u16;
+        Output {
+            channels: if speaker { channels.min(2) } else { channels },
+            name: if speaker {
+                "iPad Speakers".to_string()
+            } else {
+                port.as_ref()
+                    .map(|p| p.portName().to_string())
+                    .unwrap_or_default()
+            },
+            speaker,
+            speaker_override,
+            uid: port.map(|p| p.UID().to_string()).unwrap_or_default(),
+            sample_rate: session.sampleRate().round() as u32,
+        }
     }
 }
 
-/// The output's name, as iPadOS calls it ("DDJ-FLX4", "Headphones",
-/// "Speaker").
+/// AVAudioSession's speaker override is valid only in PlayAndRecord.
+/// There are no input streams. Auto returns to the Playback category.
+/// Never force the speaker on a subsequent launch or accessory change.
 #[cfg(target_os = "ios")]
-pub fn output_name() -> String {
-    use objc2_avf_audio::AVAudioSession;
-    // SAFETY: as in `start`; reading the current route.
+pub fn request_speaker(on: bool) -> Result<(), String> {
+    use objc2_avf_audio::{
+        AVAudioSession, AVAudioSessionCategoryPlayAndRecord, AVAudioSessionCategoryPlayback,
+        AVAudioSessionPortOverride,
+    };
+    // SAFETY: the app thread owns changes to the shared session.
     unsafe {
-        let route = AVAudioSession::sharedInstance().currentRoute();
-        let outputs = route.outputs();
-        outputs
-            .firstObject()
-            .map(|port| port.portName().to_string())
-            .unwrap_or_default()
+        let session = AVAudioSession::sharedInstance();
+        let playback = AVAudioSessionCategoryPlayback.ok_or("Playback category unavailable")?;
+        let automatic = || {
+            if AVAudioSessionCategoryPlayAndRecord.is_some_and(|cat| &*session.category() == cat) {
+                let _ = session.overrideOutputAudioPort_error(AVAudioSessionPortOverride::None);
+            }
+            session.setCategory_error(playback)?;
+            session.setActive_error(true)
+        };
+        if !on {
+            return automatic().map_err(|e| e.localizedDescription().to_string());
+        }
+        let category = AVAudioSessionCategoryPlayAndRecord.ok_or("Speaker override unavailable")?;
+        let result = session
+            .setCategory_error(category)
+            .and_then(|_| session.setActive_error(true))
+            .and_then(|_| {
+                session.overrideOutputAudioPort_error(AVAudioSessionPortOverride::Speaker)
+            });
+        if let Err(error) = result {
+            let _ = automatic();
+            return Err(format!(
+                "Speaker unavailable. {}",
+                error.localizedDescription()
+            ));
+        }
+        Ok(())
     }
 }
 
-/// Asks for callbacks of `frames` frames (at 48 kHz), which the engine's
-/// buffer setting can't set on iPadOS by itself.
+/// Ask for the requested frame count at the active route's sample rate.
 #[cfg(target_os = "ios")]
 pub fn set_buffer(frames: u32) {
     use objc2_avf_audio::AVAudioSession;
     // SAFETY: as in `start`.
     unsafe {
-        let _ = AVAudioSession::sharedInstance()
-            .setPreferredIOBufferDuration_error(f64::from(frames) / 48_000.0);
+        let session = AVAudioSession::sharedInstance();
+        let rate = session.sampleRate();
+        if rate > 0.0 {
+            let _ = session.setPreferredIOBufferDuration_error(f64::from(frames) / rate);
+        }
     }
 }
 
 #[cfg(not(target_os = "ios"))]
-pub fn output_name() -> String {
-    "Default output".into()
+pub fn request_speaker(_on: bool) -> Result<(), String> {
+    Err("Choose the output in system settings.".into())
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -196,11 +270,18 @@ pub fn keep_awake() {}
 /// On the desktop: `OPENDJ_CHANNELS` to try the four-channel routing, else
 /// the master only.
 #[cfg(not(target_os = "ios"))]
-pub fn channels() -> u16 {
-    std::env::var("OPENDJ_CHANNELS")
-        .ok()
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(2)
+pub fn output() -> Output {
+    Output {
+        channels: std::env::var("OPENDJ_CHANNELS")
+            .ok()
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(2),
+        name: "Default output".into(),
+        uid: String::new(),
+        sample_rate: 0,
+        speaker: false,
+        speaker_override: false,
+    }
 }
 
 /// Whether the app is on screen. iPadOS stops an app that draws with the
@@ -220,4 +301,25 @@ pub fn on_screen() -> bool {
 #[cfg(not(target_os = "ios"))]
 pub fn on_screen() -> bool {
     true
+}
+
+#[cfg(all(test, not(target_os = "ios")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stereo_output_change_and_unavailable_override_are_visible() {
+        let mut first = output();
+        first.channels = 2;
+        first.uid = "USB".into();
+        let mut next = first.clone();
+        next.uid = "Headphones".into();
+        assert_ne!(first, next);
+        next.speaker_override = true;
+        assert!(next.speaker_notice().contains("retry"));
+        next.speaker = true;
+        assert!(next.speaker_notice().contains("master mix only"));
+        next.speaker_override = false;
+        assert!(!next.speaker_notice().contains("retry"));
+    }
 }

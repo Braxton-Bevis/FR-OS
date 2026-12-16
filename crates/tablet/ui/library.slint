@@ -14,6 +14,7 @@ export component TabletLibrary inherits Rectangle {
     in property <int> current-folder;
     // The Mac's library is here: the tree is headed Library, not Folders.
     in property <bool> shared;
+    in property <bool> show-queue;
     in property <[TrackRow]> rows;
     in-out property <int> selected;
     in property <string> folder-name;
@@ -46,7 +47,7 @@ export component TabletLibrary inherits Rectangle {
     HorizontalLayout {
         spacing: 1px;
         FolderTree {
-            width: 200px;
+            width: root.show-queue ? 200px : 268px;
             folders: root.folders;
             current: root.current-folder;
             // With the Mac's library, as the desktop's Library (its refresh
@@ -70,17 +71,17 @@ export component TabletLibrary inherits Rectangle {
             sort(i) => { root.sort(i); }
             folder-name: root.folder-name;
             duration: root.duration;
-            empty-title: root.searching ? "No matches" : root.rows.length == 0 ? "No tracks here" : "";
+            empty-title: root.rows.length > 0 ? "" : root.searching ? "No matches" : "No tracks here";
             empty-text: root.searching ? "Clear the search or try a different title, artist or key." : "Tap Source to pick your music, or copy it into the FR-OS folder in the Files app.";
             search(text) => { root.search(text); }
             activate(i) => {
                 root.activate(i);
             }
         }
-        SidePanel {
+        if root.show-queue: SidePanel {
             width: 330px;
             panel-width: 330px;
-            queue-hint: "Select a track and tap + Automix to add it to the queue.";
+            queue-hint: "Select a track and tap + ADD to add it to the queue.";
             tab: 0;
             rows: root.side-rows;
             total: root.side-total;

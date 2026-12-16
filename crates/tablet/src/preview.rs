@@ -81,6 +81,11 @@ impl Preview {
             return;
         }
         if self.stage > 6 {
+            if self.stage <= 14 && std::env::var_os("FROS_SIM_CONTROLS").is_some() {
+                self.controls(w, registry, elapsed);
+            } else {
+                self.stage = 15;
+            }
             return;
         }
         self.times.push(1000. * dt);
@@ -133,6 +138,100 @@ impl Preview {
                 let q = |p| self.times[self.times.len() * p / 100];
                 eprintln!("FROS check: seconds={elapsed:.3} delta={delta:?} updates={} median_ms={:.2} p95_ms={:.2} overloads={} peak={}",
                     self.times.len(), q(50), q(95), get("audio_latency_overload_count") - self.initial_overloads, get("audio_latency_peak"));
+            }
+            _ => return,
+        }
+        self.stage += 1;
+    }
+}
+
+// Exercise the real Slint touch handlers without a MIDI device. This runs
+// only in a Simulator on the four bundled practice tracks.
+fn drag(w: &AppWindow, from: f32, to: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    let button = PointerEventButton::Left;
+    w.window().dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(from, y),
+        button,
+    });
+    for i in 1..=4 {
+        w.window().dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(from + (to - from) * i as f32 / 4., y),
+        });
+    }
+    w.window().dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(to, y),
+        button,
+    });
+}
+
+impl Preview {
+    fn controls(&mut self, w: &AppWindow, reg: &ControlRegistry, elapsed: f64) {
+        let deck = |key| reg.get("[Channel1]", key).unwrap();
+        let fx = |key| reg.get("[EffectRack1_EffectUnit5_Effect1]", key).unwrap();
+        let logical = w.window().size().to_logical(w.window().scale_factor());
+        let width = logical.width;
+        let height = logical.height;
+        let time = elapsed - 18.;
+        let row = w.get_decks().row_data(0).unwrap();
+        match self.stage {
+            7 => {
+                w.set_panel(3);
+                w.set_four_channels(true);
+                w.invoke_play(0);
+                eprintln!(
+                    "FROS controls: start {width} by {height} keylock={}",
+                    deck("keylock").get()
+                );
+            }
+            8 if time > 0.8 => {
+                deck("beatloop_size").set(4.);
+                deck("beatloop_activate").set(1.);
+                fx("meta").set(0.68);
+                fx("enabled").set(1.);
+            }
+            9 if time > 1.15 => {
+                deck("beatloop_activate").set(0.);
+                let dial = w.get_dial();
+                eprintln!(
+                    "FROS controls: loop active={} range={}..{} dial={} {} {}",
+                    row.looping, row.loop_start, row.loop_end, dial.caption, dial.title, dial.value
+                );
+            }
+            10 if time > 3.0 => {
+                fx("enabled").set(0.);
+                drag(w, width * 0.1, width * 0.32, height - 76.);
+            }
+            11 if time > 3.65 => {
+                eprintln!(
+                    "FROS controls: overview live={} loop={} playhead={} position={}",
+                    row.playing, row.looping, row.playhead, row.seconds
+                );
+                self.first[0] = row.seconds as f64;
+                drag(
+                    w,
+                    width * 0.62,
+                    width * 0.28,
+                    94. + w.get_channel_height() / 2.,
+                );
+            }
+            12 if time > 4.1 => {
+                eprintln!(
+                    "FROS controls: scrub live={} delta={:.3}",
+                    row.playing,
+                    row.seconds as f64 - self.first[0]
+                );
+                deck("play").set(0.);
+                w.invoke_pick_folder();
+            }
+            13 if time > 5.5 => {
+                w.global::<SourceUi>().set_shown(false);
+                drag(w, 275., 275., 22.);
+                eprintln!("FROS controls: settings");
+            }
+            14 if time > 7.0 => {
+                eprintln!("FROS controls: complete");
             }
             _ => return,
         }

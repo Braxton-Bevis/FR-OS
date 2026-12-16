@@ -113,7 +113,21 @@ fn pair_name(pair: u16) -> String {
 }
 
 impl Audio {
-    /// "Master 1-2 · Phones 3-4", for the AUDIO pill.
+    /// A buffer change on a stereo route must not erase the saved USB
+    /// channel pairs. Likewise preserve unavailable pairs on smaller hubs.
+    pub fn picked(self, channels: u16, choice: Self) -> Self {
+        let shown = self.fitted(channels);
+        if (shown.master, shown.phones) == (choice.master, choice.phones) {
+            Self {
+                buffer: choice.buffer,
+                ..self
+            }
+        } else {
+            choice.fitted(channels)
+        }
+    }
+
+    /// Master and cue routing shown with the current device.
     pub fn text(&self) -> String {
         match self.phones {
             Some(p) => format!(
@@ -163,6 +177,24 @@ mod tests {
         }
         .fitted(2);
         assert_eq!((a.master, a.phones, a.buffer), (0, None, 2));
+    }
+
+    #[test]
+    fn stereo_buffer_changes_keep_the_usb_cue_pair() {
+        let usb = Audio {
+            master: 1,
+            phones: Some(0),
+            buffer: 2,
+        };
+        let speakers = Audio {
+            master: 0,
+            phones: None,
+            buffer: 0,
+        };
+        let saved = usb.picked(2, speakers);
+        assert_eq!(saved.fitted(2), speakers);
+        assert_eq!(saved.fitted(4), Audio { buffer: 0, ..usb });
+        assert_eq!(saved.picked(4, speakers), speakers);
     }
 
     #[test]

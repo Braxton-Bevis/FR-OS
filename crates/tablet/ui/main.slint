@@ -3,6 +3,8 @@
 // and waveform colours (see crates/app/ui). Landscape, touch first.
 
 import { ListView } from "std-widgets.slint";
+import { SourceUi, SourcePrompt } from "source.slint";
+import { DialValue, DialOverlay } from "performance.slint";
 import { Settings } from "settings.slint";
 import { Theme } from "../../app/ui/theme.slint";
 // The desktop's control-bound parts: they read and press engine controls
@@ -14,7 +16,7 @@ import { SideKnob, Knob, ModeMenu } from "../../app/ui/mixer.slint";
 import { TabletLibrary } from "library.slint";
 import { ColumnUi, FilesUi, Folder, HealthUi, LibraryEdit, RailOrder, SideRow, SideTabs, TrackRow } from "../../app/ui/library_state.slint";
 
-export { Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
+export { SourceUi, DialValue, Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
 import { FilterUi } from "../../app/ui/filters.slint";
 
 export struct DeckView {
@@ -46,6 +48,10 @@ export struct DeckView {
     tempo: string,
     // The loop length the loop unit sets, "4".
     loop-size: string,
+    looping: bool,
+    loop-pending: bool,
+    loop-start: float,
+    loop-end: float,
     // The beat and phrase counter in the header.
     count: BeatCount,
     // The track's stems, as the desktop's deck has them (only `loaded` and
@@ -113,9 +119,149 @@ component PlayButton inherits Rectangle {
     }
 }
 
+// Positions are in source seconds. Clip before sizing the fill so long loops
+// never produce huge off-screen rectangles at the closest zoom.
+component LoopRegion inherits Rectangle {
+    in property <DeckView> deck;
+    in property <float> cursor;
+    in property <bool> overview;
+    property <float> span: max(0.001, overview ? deck.duration : deck.span);
+    property <float> start: (overview ? 0 : cursor - deck.seconds / span) + deck.loop-start / span;
+    property <float> finish: (overview ? 0 : cursor - deck.seconds / span) + (deck.loop-pending ? max(deck.loop-start, deck.seconds) : deck.loop-end) / span;
+    property <length> left: self.width * clamp(start, 0, 1);
+    property <length> right: self.width * clamp(finish, 0, 1);
+    property <color> ink: #ffda29;
+    visible: deck.loaded && (deck.looping || deck.loop-pending) && deck.loop-start >= 0 && start <= 1 && finish >= 0;
+    width: 100%;
+    height: 100%;
+    clip: true;
+    Rectangle {
+        x: root.left; y: 0;
+        width: max(3px, root.right - root.left);
+        height: root.height;
+        background: root.loop-in-progress ? #ffd42c20 : #ffd42c48;
+        Rectangle { y: 0; height: 2px; background: root.ink; }
+        Rectangle { y: parent.height - 2px; height: 2px; background: root.ink; }
+    }
+    property <bool> loop-in-progress: deck.loop-pending;
+    if root.start >= 0: Rectangle {
+        x: root.left; width: 2px; height: root.height; background: root.ink;
+    }
+    if !root.loop-in-progress && root.finish <= 1: Rectangle {
+        x: max(root.left + 1px, root.right - 2px); width: 2px; height: root.height; background: root.ink;
+    }
+    if !root.overview && root.height >= 52px: Rectangle {
+        x: clamp(root.left, 0px, root.width - self.width);
+        y: root.height - self.height;
+        width: 74px; height: 18px;
+        background: root.ink;
+        Text { text: root.loop-in-progress ? "LOOP IN" : "LOOP  " + root.deck.loop-size; color: #141209; font-size: 11px; font-weight: 800; }
+    }
+}
+
+// Drag a scrolling waveform like a record. Capture the position and scale at
+// contact, so the deck's moving playhead never feeds back into the gesture.
+// The smaller, full-track overview uses absolute positions instead.
+component WaveTouch inherits TouchArea {
+    in property <DeckView> deck;
+    in property <bool> overview;
+    callback select();
+    callback seek(float);
+    property <float> anchor;
+    property <float> span;
+    property <bool> dragging;
+    function move-head() {
+        if root.deck.loaded && root.width > 0px {
+            root.seek(clamp(root.overview ? root.mouse-x / root.width :
+                root.anchor + (root.pressed-x - root.mouse-x) / root.width * root.span, 0, 1));
+        }
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down {
+            root.dragging = false;
+            root.anchor = root.deck.playhead;
+            root.span = root.deck.span / max(0.001, root.deck.duration);
+        } else if e.kind == PointerEventKind.up {
+            if root.dragging || root.overview { root.move-head(); } else { root.select(); }
+            root.dragging = false;
+        } else if e.kind == PointerEventKind.cancel {
+            root.dragging = false;
+        }
+    }
+    moved => {
+        if self.pressed && (root.dragging || abs(self.pressed-x - self.mouse-x) >= 6px) {
+            root.dragging = true;
+            root.move-head();
+        }
+    }
+}
+
+component CompactChannel inherits Rectangle {
+    in property <DeckView> deck;
+    in property <int> channel;
+    in property <bool> active;
+    in property <bool> transport;
+    callback select();
+    callback play();
+    callback cue(bool);
+    property <color> tint: Theme.deck-color(channel);
+    background: active ? #18212c : #10141a;
+    Rectangle { x: 0; width: 4px; background: root.active ? root.tint : root.tint.darker(0.55); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+        Rectangle {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 9px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 4px;
+                    width: 31px;
+                    Rectangle {
+                        height: 31px;
+                        background: root.active ? root.tint.darker(0.32) : #2a343f;
+                        border-radius: 3px;
+                        Text { text: root.channel + 1; font-size: 20px; font-weight: 700; color: #fff; }
+                    }
+                    Rectangle { height: 3px; background: root.deck.playing ? #48e498 : #515a64; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+                    if root.transport: Text {
+                        text: root.deck.loaded ? root.deck.title : "Load track";
+                        font-size: 15px; font-weight: 600; color: #eef2f6; overflow: elide;
+                    }
+                    HorizontalLayout {
+                        spacing: 7px;
+                        Text { text: root.deck.bpm; color: #f4f6f8; font-size: 18px; font-weight: 700; }
+                        Text { text: root.deck.key; color: #81c1ff; font-size: 13px; vertical-alignment: center; }
+                        if root.transport: Text { text: root.deck.remaining; font-size: 14px; color: #c8d0da; vertical-alignment: center; }
+                    }
+                    if !root.transport: Text {
+                        text: root.deck.loaded ? root.deck.remaining : "Empty"; color: #b7c2d0; font-size: 14px;
+                    }
+                }
+            }
+            TouchArea { clicked => { root.select(); } }
+        }
+        if root.transport: VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                height: 44px; spacing: 5px;
+                PlayButton { width: 54px; playing: root.deck.playing; tint: #42d788; toggle => { root.play(); } }
+                Button { text: "CUE"; lit: root.deck.cue-lit; tint: Theme.cue; down => { root.cue(true); } up => { root.cue(false); } }
+            }
+        }
+    }
+}
+
 // The loop unit, as the desktop's in the deck's bottom bar but sized for
 // fingers: IN on the nearest beat (lit while the loop's end is open), OUT
-// closes the loop (lilac while looping), then ‹ the length › with a press
+// closes the loop (yellow while looping), then ‹ the length › with a press
 // on the length to loop that many beats or stop.
 component LoopBar inherits Rectangle {
     in property <string> group;
@@ -128,12 +274,12 @@ component LoopBar inherits Rectangle {
     border-color: Theme.border;
     clip: true;
     HorizontalLayout {
-        StepperPart { width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px; fill: pending ? Theme.pill-hover : transparent; label-color: pending ? Theme.text : Theme.text-dim; }
+        StepperPart { width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px; fill: pending ? #ffda29 : transparent; label-color: pending ? #16120a : looping ? #ffda29 : Theme.text-dim; }
         Rectangle { width: 1px; background: Theme.border; }
-        StepperPart { width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px; fill: looping ? Theme.lit-fill : transparent; label-color: looping ? Theme.lilac-text : Theme.text-dim; }
+        StepperPart { width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px; fill: looping ? #473b10 : transparent; label-color: looping ? #ffda29 : Theme.text-dim; }
         Rectangle { width: 1px; background: Theme.border; }
         StepperPart { width: 40px; index: Controls.resolve(group, "loop_halve"); text: "‹"; font-size: 20px; label-color: Theme.text-dim; }
-        StepperPart { horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate"); text: root.size; font-size: 15px; label-color: looping ? Theme.loop : Theme.text; }
+        StepperPart { horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate"); text: root.size; font-size: 15px; fill: looping ? #ffda29 : transparent; label-color: looping ? #16120a : Theme.text; }
         StepperPart { width: 40px; index: Controls.resolve(group, "loop_double"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
     }
 }
@@ -533,13 +679,8 @@ component DeckPanel inherits Rectangle {
                 background: #ffffff;
                 visible: root.deck.loaded;
             }
-            TouchArea {
-                clicked => {
-                    if (root.deck.loaded) {
-                        root.seek(self.mouse-x / self.width);
-                    }
-                }
-            }
+            LoopRegion { deck: root.deck; overview: true; }
+            WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
         }
         HorizontalLayout {
             vertical-stretch: 1;
@@ -634,6 +775,8 @@ component DeckPanel inherits Rectangle {
 // One deck's scrolling waveform, the play position in the middle.
 component Waveform inherits Rectangle {
     in property <DeckView> deck;
+    callback seek(float);
+    callback select();
     background: Theme.wave-well;
     clip: true;
     Image {
@@ -642,6 +785,8 @@ component Waveform inherits Rectangle {
         source: root.deck.wave;
         image-fit: fill;
     }
+    LoopRegion { deck: root.deck; cursor: 0.5; }
+    WaveTouch { deck: root.deck; seek(at) => { root.seek(at); } select => { root.select(); } }
     Rectangle {
         x: parent.width / 2 - 1px;
         width: 2px;
@@ -683,6 +828,8 @@ component Pill inherits Rectangle {
             color: Theme.text;
             font-size: 13px;
             vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
         }
     }
 }
@@ -702,8 +849,9 @@ component ControllerMenu inherits Rectangle {
     in property <[ControllerRow]> rows;
     callback reload();
     height: 32px;
-    width: pill.preferred-width;
+    width: 218px;
     pill := Pill {
+        width: parent.width;
         label: "CONTROLLER";
         text: root.controllers != "" ? root.controllers : "None";
         ok: root.controllers != "";
@@ -936,9 +1084,27 @@ component StackChannel inherits Rectangle {
     callback cue(bool);
     callback seek(float);
     callback focus-deck();
+    callback select();
+    in property <bool> compact;
+    in property <bool> active;
     background: Theme.panel;
     clip: true;
-    VerticalLayout {
+    if root.compact: HorizontalLayout {
+        spacing: 1px;
+        CompactChannel {
+            width: min(393px, root.width * 0.38);
+            channel: root.channel; deck: root.deck; transport: true; active: root.active;
+            select => { root.focus-deck(); }
+            play => { root.play(); }
+            cue(down) => { root.cue(down); }
+        }
+        Waveform {
+            horizontal-stretch: 1; deck: root.deck;
+            seek(at) => { root.seek(at); }
+            select => { root.select(); }
+        }
+    }
+    if !root.compact: VerticalLayout {
         spacing: 1px;
         HorizontalLayout {
             height: 46px;
@@ -995,6 +1161,8 @@ component StackChannel inherits Rectangle {
         Waveform {
             vertical-stretch: 1;
             deck: root.deck;
+            seek(at) => { root.seek(at); }
+            select => { root.select(); }
         }
         if root.height >= 147px: Rectangle {
             height: 34px;
@@ -1003,7 +1171,8 @@ component StackChannel inherits Rectangle {
             Image { width: 100%; height: 100%; source: root.deck.overview; image-fit: fill; }
             Rectangle { x: 0; width: parent.width * root.deck.playhead; background: #00000066; }
             Rectangle { x: parent.width * root.deck.playhead - 1px; width: 2px; background: #fff; visible: root.deck.loaded; }
-            TouchArea { clicked => { if root.deck.loaded { root.seek(self.mouse-x / self.width); } } }
+            LoopRegion { deck: root.deck; overview: true; }
+            WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
         }
     }
 }
@@ -1018,6 +1187,8 @@ component ReadoutLabel inherits Text {
 }
 component LiveWave inherits Rectangle {
     in property <DeckView> deck;
+    in property <bool> compact;
+    callback seek(float);
     in property <int> channel;
     in property <bool> active;
     callback select();
@@ -1030,7 +1201,12 @@ component LiveWave inherits Rectangle {
     background: #080a0e;
     HorizontalLayout {
         spacing: 1px;
-        VerticalLayout {
+        if root.compact: CompactChannel {
+            width: 156px;
+            channel: root.channel; deck: root.deck; active: root.active;
+            select => { root.select(); }
+        }
+        if !root.compact: VerticalLayout {
             width: 130px;
             spacing: 1px;
             Rectangle {
@@ -1077,6 +1253,7 @@ component LiveWave inherits Rectangle {
             clip: true;
             background: Theme.wave-well;
             Image { source: root.deck.wave; width: 100%; height: 100%; image-fit: fill; }
+            LoopRegion { deck: root.deck; cursor: 0.25; }
             // Time, cue points and grid share a single source-time axis.
             for i in 16: Rectangle {
                 property <string> cue: "hotcue_" + (i + 1);
@@ -1094,12 +1271,12 @@ component LiveWave inherits Rectangle {
                 }
             }
             Rectangle { x: parent.width / 4 - 1px; width: 2px; background: #fff; }
-            if root.deck.loaded: Text {
-                x: 9px; y: 6px; text: root.deck.title;
-                color: #f5f6fa; font-size: 14px; font-weight: 600;
+            if root.deck.loaded && !root.compact: Text {
+                x: 9px; y: 5px; width: parent.width - 18px; height: 19px;
+                text: root.deck.title; overflow: elide; color: #f5f6fa; font-size: 14px; font-weight: 600;
             }
             if !root.deck.loaded: Text { text: "BROWSE  /  LOAD " + (root.channel + 1); color: #788798; font-size: 18px; }
-            TouchArea { clicked => { root.select(); } }
+            WaveTouch { deck: root.deck; select => { root.select(); } seek(at) => { root.seek(at); } }
         }
     }
 }
@@ -1199,7 +1376,8 @@ component PlayerStrip inherits Rectangle {
                 background: Theme.hotcues[i];
             }
             Rectangle { x: parent.width * root.deck.playhead - 1px; width: 2px; background: #fff; }
-            TouchArea { clicked => { if root.deck.loaded { root.seek(self.mouse-x / self.width); } } }
+            LoopRegion { deck: root.deck; overview: true; }
+            WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
         }
         HorizontalLayout {
             height: 46px;
@@ -1219,6 +1397,8 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-family;
     preferred-width: 1194px;
     preferred-height: 834px;
+    in property <DialValue> dial;
+    property <bool> show-queue;
     in property <[DeckView]> decks: [{}, {}, {}, {}];
     in property <int> left-deck: 0;
     in property <int> right-deck: 1;
@@ -1254,6 +1434,11 @@ export component AppWindow inherits Window {
     in property <int> audio-phones: -1;
     in property <int> audio-buffer: 1;
     callback audio-pick(int, int, int);
+    in property <bool> can-pick-speaker;
+    in property <bool> speaker-override;
+    in property <string> speaker-error;
+    in property <string> speaker-notice;
+    callback speaker-pick(bool);
     callback play(int);
     callback cue(int, bool);
     callback seek(int, float);
@@ -1326,9 +1511,10 @@ export component AppWindow inherits Window {
                     }
                 }
                 Pill {
+                    width: 222px;
                     label: "SETTINGS";
                     text: root.outputs;
-                    ok: root.phones;
+                    ok: root.audio-channels > 0;
                     TouchArea { clicked => { settings-popup.show(); } }
                 }
                 Rectangle {
@@ -1451,6 +1637,8 @@ export component AppWindow inherits Window {
                     // Slint centers a narrower child unless x is explicit.
                     x: 0;
                     y: i * stack.row-height + 1px;
+                    compact: root.four-channels;
+                    seek(at) => { root.seek(self.channel, at); }
                     width: stack.width - 190px;
                     height: stack.row-height - 2px;
                     channel: root.four-channels ? i : i == 0 ? root.left-deck : root.right-deck;
@@ -1496,6 +1684,9 @@ export component AppWindow inherits Window {
                     else { root.panel = 0; }
                 }
                 seek(at) => { root.seek(self.channel, at); }
+                compact: root.four-channels;
+                active: self.channel == root.left-deck || self.channel == root.right-deck;
+                select => { root.select-layer(self.channel); }
                 focus-deck => {
                     root.select-layer(self.channel);
                     root.panel = 2;
@@ -1519,7 +1710,7 @@ export component AppWindow inherits Window {
                     padding-bottom: 5px;
                     spacing: 10px;
                     Segments {
-                        width: 385px;
+                        width: 360px;
                         height: 40px;
                         font-size: 13px;
                         choices: ["BROWSE", "FX", "MIXER", "WAVEFORM"];
@@ -1537,9 +1728,14 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 1;
                     }
                     if root.panel == 0: Button {
-                        text: "+ Automix";
-                        width: 110px;
-                        font-size: 14px;
+                        text: "QUEUE";
+                        lit: root.show-queue || root.automix-on;
+                        width: 77px; min-height: 40px; font-size: 12px;
+                        down => { root.show-queue = !root.show-queue; }
+                    }
+                    if root.panel == 0 && root.show-queue: Button {
+                        text: "+ ADD";
+                        width: 68px; min-height: 40px; font-size: 12px;
                         down => { root.queue-add(root.selected); }
                     }
                     if root.panel == 0: HorizontalLayout {
@@ -1549,8 +1745,8 @@ export component AppWindow inherits Window {
                             text: "Load " + (self.target + 1);
                             lit: true;
                             tint: Theme.deck-color(self.target);
-                            width: 86px;
-                            font-size: 14px;
+                            width: 78px;
+                            min-height: 40px; font-size: 14px;
                             down => { root.load(self.target); }
                         }
                     }
@@ -1619,6 +1815,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     library := TabletLibrary {
+                        show-queue: root.show-queue;
                         width: parent.width;
                         height: parent.height;
                         visible: root.panel == 0;
@@ -1685,6 +1882,12 @@ export component AppWindow inherits Window {
         }
     }
 
+    if root.dial.title != "": DialOverlay {
+        x: (root.width - self.width) / 2; y: 6px;
+        dial: root.dial;
+    }
+    SourcePrompt { width: 100%; height: 100%; }
+
     // Keeps the picked row in view when the controller's browse knob moves it.
     public function show-row(index: int) {
         library.show-row(index);
@@ -1693,9 +1896,13 @@ export component AppWindow inherits Window {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         width: 746px;
-        height: 476px;
+        height: 558px;
         close-policy: close-on-click-outside;
         Settings {
+            can-pick-speaker: root.can-pick-speaker;
+            speaker-override: root.speaker-override;
+            speaker-notice: root.speaker-error != "" ? root.speaker-error : root.speaker-notice;
+            speaker-pick(on) => { root.speaker-pick(on); }
             device: root.audio-device;
             channels: root.audio-channels;
             master: root.audio-master;

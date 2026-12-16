@@ -1,0 +1,88 @@
+// Source notifications are non-modal. Keep the transports available.
+export global SourceUi {
+    in-out property <bool> shown;
+    // 0 manual, 1 attached, 2 unavailable, 3 reconnected, 4 denied, 5 detached, 6 temporary.
+    in-out property <int> mode;
+    in-out property <string> name;
+    callback choose();
+    callback resume();
+}
+
+component SourceButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    callback activate();
+    height: 44px;
+    border-radius: 5px;
+    background: hit.pressed ? #285786 : root.primary ? #106bd0 : #26313f;
+    Text { text: root.label; color: #fff; font-size: 15px; font-weight: 600; }
+    hit := TouchArea { clicked => { root.activate(); } }
+}
+
+export component SourcePrompt inherits Rectangle {
+    visible: SourceUi.shown;
+    if SourceUi.shown: Rectangle {
+        width: min(414px, parent.width - 24px);
+        height: 203px;
+        x: parent.width - self.width - 12px;
+        y: 49px;
+        background: #131920;
+        border-color: #53657b;
+        border-width: 1px;
+        border-radius: 8px;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #000000aa;
+        TouchArea {}
+        VerticalLayout {
+            padding: 14px;
+            spacing: 7px;
+            Text {
+                text: SourceUi.mode == 1 ? "DRIVE CONNECTED" :
+                    SourceUi.mode == 2 ? "SOURCE UNAVAILABLE" :
+                    SourceUi.mode == 3 ? "SOURCE RECONNECTED" :
+                    SourceUi.mode == 4 ? "FOLDER ACCESS FAILED" :
+                    SourceUi.mode == 5 ? "DRIVE DISCONNECTED" :
+                    SourceUi.mode == 6 ? "TEMPORARY ACCESS" : "MUSIC SOURCE";
+                font-size: 14px;
+                font-weight: 700;
+                color: SourceUi.mode == 2 || SourceUi.mode >= 4 ? #ffb859 : #77baff;
+                height: 19px;
+            }
+            Text {
+                text: SourceUi.name == "" ? "USB drive or Files" : SourceUi.name;
+                overflow: elide;
+                font-size: 20px;
+                font-weight: 600;
+                color: #fff;
+                height: 26px;
+            }
+            Text {
+                text: SourceUi.mode == 2 ? "Reconnect the drive or choose another folder. The library stays in place." :
+                    SourceUi.mode == 3 ? "Your music folder is available again. Refresh the library without changing the loaded decks." :
+                    SourceUi.mode == 4 ? "Check the folder in Files and allow access. Your previous source is unchanged." :
+                    SourceUi.mode == 5 ? "Reconnect the drive to use it, or choose another folder in Files." :
+                    SourceUi.mode == 6 ? "You can use this folder now. Choose it again next time because Files could not save the permission." :
+                    "In Files, choose the drive under Locations, then the folder containing your music and playlists. You can also use On My iPad.";
+                wrap: word-wrap;
+                font-size: 14px;
+                color: #c7d1de;
+                vertical-alignment: center;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                SourceButton { width: 88px; label: "Dismiss"; activate => { SourceUi.shown = false; } }
+                SourceButton {
+                    label: "Choose folder";
+                    primary: SourceUi.mode != 3;
+                    activate => { SourceUi.shown = false; SourceUi.choose(); }
+                }
+                if SourceUi.mode == 3: SourceButton {
+                    width: 111px;
+                    primary: true;
+                    label: "Refresh";
+                    activate => { SourceUi.shown = false; SourceUi.resume(); }
+                }
+            }
+        }
+    }
+}

@@ -137,6 +137,32 @@ impl ControlHandle {
     pub fn force(&self, value: f64) {
         let v = value.clamp(self.0.min, self.0.max);
         let old = self.0.bits.swap(v.to_bits(), Ordering::Relaxed);
+        self.record_change(old, v);
+    }
+
+    /// Publish a reading only if the previous value is still current.
+    /// A concurrent input must survive until the next audio callback.
+    /// Returns the clamped value on success, or None if locked or changed.
+    pub fn set_if_unchanged(&self, expected: f64, value: f64) -> Option<f64> {
+        if self.is_locked() {
+            return None;
+        }
+        let v = value.clamp(self.0.min, self.0.max);
+        let old = self
+            .0
+            .bits
+            .compare_exchange(
+                expected.to_bits(),
+                v.to_bits(),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .ok()?;
+        self.record_change(old, v);
+        Some(v)
+    }
+
+    fn record_change(&self, old: u64, v: f64) {
         if self.0.behavior == Behavior::Push && v > 0.0 && f64::from_bits(old) <= 0.0 {
             self.0.pressed_at.store(now_nanos(), Ordering::Release);
         }
@@ -375,6 +401,23 @@ mod tests {
         assert_eq!(xf.get(), 1.0);
         xf.set(1.0);
         assert_eq!(xf.version(), v0 + 1);
+    }
+
+    #[test]
+    fn conditional_readout_preserves_new_input_and_counts_only_changes() {
+        let reg = ControlRegistry::new();
+        let pos = reg.create("[Channel1]", "playposition", 0., 0., 1., Behavior::Linear);
+        pos.set(0.64);
+        let v = pos.version();
+        assert_eq!(pos.set_if_unchanged(0., 0.02), None);
+        assert_eq!(pos.get(), 0.64);
+        assert_eq!(pos.set_if_unchanged(0.64, 0.64), Some(0.64));
+        assert_eq!(pos.version(), v);
+        assert_eq!(pos.set_if_unchanged(0.64, 1.1), Some(1.));
+        assert_eq!(pos.version(), v + 1);
+        pos.lock(true);
+        assert_eq!(pos.set_if_unchanged(1., 0.1), None);
+        assert_eq!(pos.get(), 1.);
     }
 
     #[test]

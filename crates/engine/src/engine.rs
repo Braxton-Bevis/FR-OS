@@ -1220,6 +1220,8 @@ impl Engine {
                     d.c.play.set_bool(false);
                     d.expected_pos = None;
                     d.declick = None;
+                    // Discard a pending seek on the preceding track.
+                    d.last_written_position = d.c.playposition.get();
                     d.c.duration.set(track.duration);
                     d.c.track_loaded.set_bool(true);
                     d.show_grid_lock(track.info.grid_locked);
@@ -3688,9 +3690,7 @@ impl Engine {
                 d.c.slip_position.set(ghost);
             }
             if p.moving {
-                let s = d.seconds();
-                d.c.playposition.set(s / track.duration);
-                d.last_written_position = d.c.playposition.get();
+                d.publish_position(d.seconds() / track.duration);
             }
             self.visual.publish(i, d.seconds(), d.velocity, buffer_end);
             let at_cue = (d.seconds() - d.c.cue_point.get()).abs() < 0.01;

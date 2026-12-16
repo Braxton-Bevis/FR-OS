@@ -41,9 +41,10 @@ pub fn placeholder_for(path: &Path) -> Option<PathBuf> {
     opendj_engine::scan::is_audio(&real).then_some(real)
 }
 
-/// The audio files under `dir`, and the ones among them that are still in
-/// iCloud (as placeholders, or dataless files).
-pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+/// Audio, cloud-only audio, and local playlist/index files. Only enumerate
+/// the chosen tree. Never probe a sibling of a selected Contents folder.
+pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
+    let mut playlists = Vec::new();
     let mut files = Vec::new();
     let mut cloud = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), 0)];
@@ -57,7 +58,9 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
             if let Some(real) = placeholder_for(&path) {
                 cloud.push(real.clone());
                 files.push(real);
-            } else if e.file_name().to_string_lossy().starts_with('.') {
+            } else if e.file_name().to_string_lossy().starts_with('.')
+                && !(depth == 0 && e.file_name().eq_ignore_ascii_case(".PIONEER"))
+            {
                 continue;
             } else if kind.is_dir() && depth < 12 {
                 stack.push((path, depth + 1));
@@ -66,6 +69,16 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
                     cloud.push(path.clone());
                 }
                 files.push(path);
+            } else if kind.is_file() {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if (name == "export.pdb"
+                    || name == "exportlibrary.db"
+                    || (playlists.len() < 4096
+                        && (name.ends_with(".m3u") || name.ends_with(".m3u8"))))
+                    && !opendj_engine::scan::is_cloud_only(&path)
+                {
+                    playlists.push(path);
+                }
             }
         }
         if files.len() >= opendj_engine::scan::MAX_FILES {
@@ -74,7 +87,8 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     }
     files.sort();
     files.dedup();
-    (files, cloud)
+    playlists.sort();
+    (files, cloud, playlists)
 }
 
 /// Whether `path` is on the device and can be played.
@@ -82,20 +96,28 @@ pub fn is_here(path: &Path) -> bool {
     path.is_file() && !opendj_engine::scan::is_cloud_only(path)
 }
 
+#[cfg(any(target_os = "ios", test))]
+#[path = "drive.rs"]
+mod drive;
+
 #[cfg(target_os = "ios")]
-pub use ios::{download, pick, restore};
+pub use ios::{download, monitor, restore};
 
 #[cfg(target_os = "ios")]
 mod ios {
-    use std::cell::RefCell;
+    use super::drive::{Change, Volumes, Watch};
+    use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
 
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, ProtocolObject};
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
     use objc2_foundation::{
-        NSArray, NSData, NSFileManager, NSObject, NSObjectProtocol, NSString,
-        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURL,
+        NSArray, NSData, NSFileManager, NSNumber, NSObject, NSObjectProtocol, NSString,
+        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLVolumeIsEjectableKey,
+        NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey, NSURLVolumeIsRemovableKey,
+        NSURLVolumeNameKey, NSVolumeEnumerationOptions, NSURL,
     };
     use objc2_ui_kit::{
         UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIViewController,
@@ -116,79 +138,343 @@ mod ios {
         unsafe impl UIDocumentPickerDelegate for Delegate {
             #[unsafe(method(documentPicker:didPickDocumentsAtURLs:))]
             fn did_pick(&self, _picker: &UIDocumentPickerViewController, urls: &NSArray<NSURL>) {
-                if let Some(url) = urls.firstObject() {
-                    picked(&url);
-                }
+                PICKER.set(None);
+                REQUEST.set(Some(Request::Pick(
+                    urls.firstObject().and_then(Access::open),
+                )));
+            }
+
+            #[unsafe(method(documentPickerWasCancelled:))]
+            fn cancelled(&self, _picker: &UIDocumentPickerViewController) {
+                PICKER.set(None);
             }
         }
     );
 
     thread_local! {
-        /// The picker holds its delegate weakly.
+        /// The picker holds its delegate weakly. UIKit callbacks and the Slint
+        /// timer both run on the main thread.
         static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
+        static STARTUP: RefCell<Option<Access>> = const { RefCell::new(None) };
+        static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
+        static PICKER: RefCell<Option<Retained<UIDocumentPickerViewController>>> = const { RefCell::new(None) };
+    }
+
+    /// Also detect an interactive sheet dismissal if UIKit did not send a
+    /// cancellation callback. Never leave the drive monitor paused.
+    fn picking() -> bool {
+        PICKER.with_borrow_mut(|slot| {
+            if slot
+                .as_ref()
+                .is_some_and(|p| p.presentingViewController().is_none())
+            {
+                *slot = None;
+            }
+            slot.is_some()
+        })
     }
 
     fn path_of(url: &NSURL) -> Option<PathBuf> {
         url.path().map(|p| PathBuf::from(p.to_string()))
     }
 
-    /// Keeps access to the folder and remembers it for the next launch.
-    fn picked(url: &NSURL) {
-        // SAFETY: the URL came from the document picker.
-        unsafe { url.startAccessingSecurityScopedResource() };
-        save(url);
-        if let (Some(path), Ok(mut slot)) = (path_of(url), super::PICKED.lock()) {
-            *slot = Some(path);
-        }
+    /// Hold the security scope for the lifetime of this library, balancing
+    /// each successful start even on an error or repeated folder selection.
+    struct Access {
+        url: Retained<NSURL>,
+        path: PathBuf,
+        scoped: bool,
     }
 
-    fn save(url: &NSURL) {
-        let Some(file) = super::bookmark_file() else {
-            return;
-        };
-        match url.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
-            NSURLBookmarkCreationOptions(0),
-            None,
-            None,
-        ) {
-            Ok(data) => {
-                let _ = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")));
-                if let Err(e) = std::fs::write(&file, data.to_vec()) {
-                    eprintln!("folder bookmark: {e}");
-                }
+    impl Drop for Access {
+        fn drop(&mut self) {
+            if self.scoped {
+                // SAFETY: this instance owns one successful start.
+                unsafe { self.url.stopAccessingSecurityScopedResource() };
             }
-            Err(e) => eprintln!("folder bookmark: {}", e.localizedDescription()),
         }
     }
 
-    /// The folder picked on an earlier launch, with access to it again.
-    pub fn restore() -> Option<PathBuf> {
-        let bytes = std::fs::read(super::bookmark_file()?).ok()?;
-        let data = NSData::with_bytes(&bytes);
-        let mut stale = Bool::NO;
-        // SAFETY: `stale` outlives the call.
-        let url = match unsafe {
-            NSURL::URLByResolvingBookmarkData_options_relativeToURL_bookmarkDataIsStale_error(
-                &data,
-                NSURLBookmarkResolutionOptions(0),
-                None,
-                &mut stale,
-            )
-        } {
-            Ok(url) => url,
-            Err(e) => {
-                eprintln!("folder bookmark: {}", e.localizedDescription());
+    impl Access {
+        fn open(url: Retained<NSURL>) -> Option<Self> {
+            let path = path_of(&url)?;
+            // SAFETY: URLs come from the picker or its saved bookmark.
+            let scoped = unsafe { url.startAccessingSecurityScopedResource() };
+            // The app's own Documents may be picked without an external scope.
+            if !scoped && !path.starts_with(crate::local_music_folder()) {
                 return None;
             }
+            Some(Self { url, path, scoped })
+        }
+
+        fn readable(&self) -> bool {
+            std::fs::read_dir(&self.path).is_ok()
+        }
+
+        fn save(&self) -> bool {
+            let Some(file) = super::bookmark_file() else {
+                return false;
+            };
+            let Ok(data) = self
+                .url
+                .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+                    NSURLBookmarkCreationOptions::MinimalBookmark,
+                    None,
+                    None,
+                )
+            else {
+                return false;
+            };
+            let path = NSString::from_str(&file.to_string_lossy());
+            std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).is_ok()
+                && data.writeToFile_atomically(&path, true)
+        }
+
+        fn resolve() -> Option<Self> {
+            let bytes = std::fs::read(super::bookmark_file()?).ok()?;
+            let data = NSData::with_bytes(&bytes);
+            let mut stale = Bool::NO;
+            // SAFETY: the stale out-parameter lives until the method returns.
+            // Background checks never mount media or initiate system UI.
+            let url = unsafe {
+                NSURL::URLByResolvingBookmarkData_options_relativeToURL_bookmarkDataIsStale_error(
+                    &data,
+                    NSURLBookmarkResolutionOptions::WithoutUI
+                        | NSURLBookmarkResolutionOptions::WithoutMounting,
+                    None,
+                    &mut stale,
+                )
+            }
+            .ok()?;
+            let access = Self::open(url)?;
+            if !access.readable() {
+                return None;
+            }
+            if stale.as_bool() {
+                access.save();
+            }
+            Some(access)
+        }
+    }
+
+    pub fn restore() -> Option<PathBuf> {
+        let access = Access::resolve()?;
+        let path = access.path.clone();
+        STARTUP.set(Some(access));
+        Some(path)
+    }
+
+    /// FileManager exposes some volume metadata even when a sandboxed app
+    /// cannot open the volume. No file paths are scanned before a user grant.
+    fn volumes() -> Option<Volumes> {
+        fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
+            let mut value = None;
+            // SAFETY: the given NSURL resource keys return boolean NSNumbers.
+            unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
+            Some(value?.downcast::<NSNumber>().ok()?.boolValue())
+        }
+        // SAFETY: public, immutable Foundation keys available since iOS 5.
+        let (removable, ejectable, internal, local, label) = unsafe {
+            (
+                NSURLVolumeIsRemovableKey,
+                NSURLVolumeIsEjectableKey,
+                NSURLVolumeIsInternalKey,
+                NSURLVolumeIsLocalKey,
+                NSURLVolumeNameKey,
+            )
         };
-        // SAFETY: the URL came from a bookmark the picker granted.
-        if !unsafe { url.startAccessingSecurityScopedResource() } {
-            eprintln!("folder bookmark: no access");
+        let keys = NSArray::from_slice(&[removable, ejectable, internal, local, label]);
+        let urls = NSFileManager::defaultManager()
+            .mountedVolumeURLsIncludingResourceValuesForKeys_options(
+                Some(&keys),
+                NSVolumeEnumerationOptions::SkipHiddenVolumes,
+            )?;
+        let mut visible = Volumes::new();
+        for url in urls.iter() {
+            if flag(&url, removable) == Some(true)
+                || flag(&url, ejectable) == Some(true)
+                || (flag(&url, internal) == Some(false) && flag(&url, local) == Some(true))
+            {
+                if let Some(path) = path_of(&url) {
+                    if let Some(name) = path.file_name() {
+                        let mut value = None;
+                        // SAFETY: the volume name key returns an NSString.
+                        let display =
+                            unsafe { url.getResourceValue_forKey_error(&mut value, label) }
+                                .ok()
+                                .and(value)
+                                .and_then(|v| v.downcast::<NSString>().ok())
+                                .map(|s| s.to_string())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| name.to_string_lossy().into_owned());
+                        visible.insert(path, display);
+                    }
+                }
+            }
         }
-        if stale.as_bool() {
-            save(&url);
+        Some(visible)
+    }
+
+    enum Request {
+        Poll,
+        Pick(Option<Access>),
+        Resume,
+    }
+
+    enum Event {
+        Notify(i32, String),
+        Selected(PathBuf, bool),
+    }
+
+    struct Source {
+        access: Option<Access>,
+        watch: Watch,
+        remembered: bool,
+        name: String,
+    }
+
+    impl Source {
+        fn apply(&mut self, request: Request) -> Option<Event> {
+            match request {
+                Request::Pick(access) => {
+                    let Some(valid) = access.filter(Access::readable) else {
+                        return Some(Event::Notify(4, String::new()));
+                    };
+                    let saved = valid.save();
+                    self.name = crate::folder_name(&valid.path);
+                    self.remembered = saved;
+                    self.watch.reset();
+                    let path = valid.path.clone();
+                    self.access = Some(valid);
+                    return Some(Event::Selected(path, saved));
+                }
+                Request::Resume => {
+                    return Some(match self.access.as_ref().filter(|a| a.readable()) {
+                        Some(access) => Event::Selected(access.path.clone(), self.remembered),
+                        None => Event::Notify(2, self.name.clone()),
+                    });
+                }
+                Request::Poll => {}
+            }
+
+            let snapshot = volumes();
+            if self.access.is_none() && self.remembered {
+                self.access = Access::resolve();
+                if let Some(access) = self.access.as_ref() {
+                    self.name = crate::folder_name(&access.path);
+                }
+            }
+            let readable = self
+                .access
+                .as_ref()
+                .map(Access::readable)
+                .or(self.remembered.then_some(false));
+            match self.watch.update(snapshot, readable)? {
+                Change::Attached(name) => Some(Event::Notify(1, name)),
+                Change::Removed(name) => Some(Event::Notify(5, name)),
+                Change::Unavailable => {
+                    if self.remembered {
+                        // Re-resolve the bookmark on subsequent polls, since
+                        // the path may change when the volume is remounted.
+                        self.access = None;
+                    }
+                    Some(Event::Notify(2, self.name.clone()))
+                }
+                Change::Recovered => Some(Event::Notify(3, self.name.clone())),
+            }
         }
-        path_of(&url)
+    }
+
+    /// One background worker with at most one probe in flight. Pauses when
+    /// the application is offscreen or Files is open, and exits with the UI.
+    pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
+        use slint::ComponentHandle;
+        let (tx, work) = std::sync::mpsc::channel();
+        let (done, rx) = std::sync::mpsc::channel();
+        let access = STARTUP.take();
+        std::thread::spawn(move || {
+            let remembered = super::bookmark_file().is_some_and(|p| p.is_file());
+            let watch = if access.is_none() && remembered {
+                Watch::awaiting_restore()
+            } else {
+                Watch::default()
+            };
+            let mut source = Source {
+                name: access
+                    .as_ref()
+                    .map(|a| crate::folder_name(&a.path))
+                    .unwrap_or_default(),
+                access,
+                remembered,
+                watch,
+            };
+            while let Ok(request) = work.recv() {
+                let result = objc2::rc::autoreleasepool(|_| source.apply(request));
+                if done.send(result).is_err() {
+                    break;
+                }
+            }
+        });
+        let weak = window.as_weak();
+        window.on_pick_folder(move || {
+            if let Some(w) = weak.upgrade() {
+                let ui = w.global::<crate::SourceUi>();
+                if ui.get_mode() != 3 && ui.get_mode() != 2 {
+                    ui.set_mode(0);
+                    ui.set_name("".into());
+                }
+                ui.set_shown(!ui.get_shown());
+            }
+        });
+        let ui = window.global::<crate::SourceUi>();
+        ui.on_choose(pick);
+        ui.on_resume(|| REQUEST.set(Some(Request::Resume)));
+
+        let weak = window.as_weak();
+        let busy = Cell::new(false);
+        let next = Cell::new(Instant::now());
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            Duration::from_millis(200),
+            move || {
+                if picking() || !crate::session::on_screen() {
+                    return;
+                }
+                let Some(w) = weak.upgrade() else { return };
+                let ui = w.global::<crate::SourceUi>();
+                if let Ok(event) = rx.try_recv() {
+                    busy.set(false);
+                    if let Some(event) = event {
+                        match event {
+                            Event::Notify(mode, name) => {
+                                ui.set_mode(mode);
+                                ui.set_name(name.into());
+                                ui.set_shown(true);
+                            }
+                            Event::Selected(path, saved) => {
+                                ui.set_mode(if saved { 0 } else { 6 });
+                                ui.set_name(crate::folder_name(&path).into());
+                                ui.set_shown(!saved);
+                                if let Ok(mut picked) = super::PICKED.lock() {
+                                    *picked = Some(path);
+                                }
+                            }
+                        }
+                    }
+                }
+                if !busy.get() {
+                    let request = REQUEST
+                        .take()
+                        .or_else(|| (Instant::now() >= next.get()).then_some(Request::Poll));
+                    if let Some(request) = request {
+                        next.set(Instant::now() + Duration::from_secs(2));
+                        busy.set(tx.send(request).is_ok());
+                    }
+                }
+            },
+        );
+        timer
     }
 
     /// The view controller the app's window shows, to present from.
@@ -206,14 +492,17 @@ mod ios {
     }
 
     /// Opens the system's folder picker.
-    pub fn pick() {
+    fn pick() {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
         let Some(root) = root_view_controller(mtm) else {
-            eprintln!("folder picker: no window");
+            REQUEST.set(Some(Request::Pick(None)));
             return;
         };
+        if picking() || root.presentedViewController().is_some() {
+            return;
+        }
         // SAFETY: UTTypeFolder is a constant UIKit defines.
         let folder = unsafe { UTTypeFolder };
         let types = NSArray::from_slice(&[folder]);
@@ -223,6 +512,7 @@ mod ios {
         let delegate: Retained<Delegate> = unsafe { msg_send![mtm.alloc::<Delegate>(), init] };
         picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
+        PICKER.set(Some(picker.clone()));
         root.presentViewController_animated_completion(&picker, true, None);
     }
 
@@ -243,7 +533,9 @@ mod ios {
 
 /// No picker on the desktop.
 #[cfg(not(target_os = "ios"))]
-pub fn pick() {}
+pub fn monitor(_window: &crate::AppWindow) -> slint::Timer {
+    slint::Timer::default()
+}
 
 /// No saved folder on the desktop.
 #[cfg(not(target_os = "ios"))]
@@ -277,7 +569,9 @@ mod tests {
         std::fs::write(dir.join("here.mp3"), b"x").unwrap();
         std::fs::write(dir.join("sub/.away.flac.icloud"), b"x").unwrap();
         std::fs::write(dir.join(".DS_Store"), b"x").unwrap();
-        let (files, cloud) = audio_files(&dir);
+        std::fs::write(dir.join("sub/set.M3U8"), b"../here.mp3").unwrap();
+        let (files, cloud, playlists) = audio_files(&dir);
+        assert_eq!(playlists, vec![dir.join("sub/set.M3U8")]);
         assert_eq!(files, vec![dir.join("here.mp3"), dir.join("sub/away.flac")]);
         assert_eq!(cloud, vec![dir.join("sub/away.flac")]);
         assert!(is_here(&dir.join("here.mp3")));

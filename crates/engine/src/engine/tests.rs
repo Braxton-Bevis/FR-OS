@@ -53,6 +53,27 @@ fn load(input: &mut EngineInput, deck: usize, track: Arc<Track>) {
     input.send(Command::Load { deck, track }).ok().unwrap();
 }
 
+#[test]
+fn live_seek_survives_an_audio_buffer_finishing_mid_drag() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, short_track(120., 10.));
+    run(&mut engine, 0.02);
+    let play = reg.get("[Channel1]", "play").unwrap();
+    let position = reg.get("[Channel1]", "playposition").unwrap();
+    play.set_bool(true);
+    run(&mut engine, 0.04);
+    // Input arrives after the audio thread has read the controls, before
+    // it publishes the next position. The newest drag must reach the deck.
+    position.set(0.45);
+    position.set(0.64);
+    engine.decks[0].set_seconds(0.2);
+    assert_eq!(position.get(), 0.64);
+    run(&mut engine, 0.04);
+    assert!(play.get_bool());
+    assert!((6.40..6.50).contains(&engine.decks[0].seconds()));
+    assert!(position.get() > 0.64);
+}
+
 /// A track of a steady sine tone in `key`.
 fn tone_track(hz: f64, key: &str) -> Arc<Track> {
     long_tone_track(hz, key, 4.0)

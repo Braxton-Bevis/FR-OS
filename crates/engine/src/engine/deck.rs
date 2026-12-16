@@ -226,8 +226,20 @@ impl Deck {
         let Some(t) = &self.track else { return };
         let s = seconds.clamp(0.0, t.duration);
         self.pos = s * self.source_rate();
-        self.c.playposition.set(s / t.duration);
-        self.last_written_position = self.c.playposition.get();
+        self.publish_position(s / t.duration);
+    }
+
+    /// The UI and the audio thread share playposition. Leave an incoming
+    /// drag untouched if it arrived since handle_controls read the position.
+    pub(super) fn publish_position(&mut self, position: f64) {
+        let position = if position.is_finite() { position } else { 0. };
+        if let Some(written) = self
+            .c
+            .playposition
+            .set_if_unchanged(self.last_written_position, position)
+        {
+            self.last_written_position = written;
+        }
     }
 
     /// Moves the play position to `seconds` for a jump (a hot cue, the
@@ -557,7 +569,11 @@ impl Deck {
         };
         // Seeks from the UI (e.g. clicking the overview) arrive as playposition changes.
         let p = self.c.playposition.get();
-        if (p - self.last_written_position).abs() > 1e-9 {
+        let previous = self.last_written_position;
+        self.last_written_position = p;
+        if !p.is_finite() {
+            self.publish_position(self.seconds() / track.duration);
+        } else if (p - previous).abs() > 1e-9 {
             self.seek(p * track.duration);
             // A seek while slipping takes the silent playhead along.
             if self.slip.is_some() {

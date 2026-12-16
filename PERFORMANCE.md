@@ -1,5 +1,63 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (2) iPad preview
+
+[Four decks and loop feedback](docs/screenshots/ipad/build-2/loop.png) ·
+[Settings](docs/screenshots/ipad/build-2/settings.png) ·
+[Source](docs/screenshots/ipad/build-2/source.png) ·
+[Playlist selection](docs/screenshots/ipad/build-2/playlists.png) ·
+[All captures](docs/screenshots/ipad/build-2)
+
+These are Release previews on the same 13-inch M5 Simulator and host as
+build 1, with the local preview identifier. MIDI discovery and online
+model setup were disabled. The first run had four practice tracks ready
+1.128 s after the check started. Cached analyses loaded in 504–886 ms.
+The test starts all four decks at low channel levels, switches layouts,
+opens Mixer and FX, then searches and clears the library. All four tracks
+advanced on each run.
+
+| Run | Elapsed | Advance per deck | UI updates | UI timer median / p95 | Engine overloads |
+|---|---:|---:|---:|---:|---:|
+| First | 18.013 s | 18.016 s | 995 | 16.85 / 20.89 ms | 0 |
+| Second | 18.006 s | 18.005 s | 1,034 | 16.65 / 18.00 ms | 0 |
+| Third | 18.011 s | 18.005 s | 1,063 | 16.65 / 17.56 ms | 0 |
+
+The timer measures UI work cadence. No display presentation times were
+available. The peak sampled app RSS on the first run was 427 MiB. Skia
+reported a shader compilation over 1,000 ms during that run's extra
+control checks. The table covers the preceding playback portion only.
+
+With `FROS_SIM_CHECK=1` and `FROS_SIM_CONTROLS=1`, deck 1 started
+key-locked. The four-beat loop spanned 18.571–20.476 s at 126 BPM and
+the dial showed Echo at 68%. The scrolling wave and overview both showed
+the yellow loop. On two runs an overview drag moved out of the loop to
+roughly 64%, and on all three a drag on the scrolling wave moved forward
+with playback still on. The second run exposed an intermittent lost seek.
+Screen review also showed a “No matches” placeholder obscuring a valid
+search result. The captures predate both fixes.
+
+The engine regression reproduced the race on macOS. The audio thread
+published 2% over the requested 64%. The fix leaves newer input in place
+until the next buffer, using a single atomic compare-and-exchange. The
+same test now passes. With word timing, Link and DVS disabled, 156 deck
+and instant-double tests passed. The cost benchmark remained ignored.
+All six control tests passed. The drive watcher, playlist parser and
+session status passed 11 standalone tests. Both controller scripts
+passed their 16 Node tests. Formatting, diff checks and the Slint
+compiler passed, including the empty-state change for search results.
+
+A synthetic folder in the Simulator held two practice WAVs, a legacy
+rekordbox database, an M3U and an M3U8. Browse showed two matched tracks,
+two nested playlists and two local playlists. Set 2 preceded Set 10,
+which retained the sequence Second, First, Second. Load 1 opened Second.
+The fixture was removed after testing. See the [USB instructions](docs/ipad-usb.md).
+
+On hardware, first check USB selection and reconnection, then speaker
+and headphone routing at low volume. Confirm touch scrubbing and both
+controllers' input and feedback under sustained four-deck load.
+Physical routing, latency, thermal behavior and real drive detection
+remain unverified.
+
 ## 2026-12-15 · Internal TestFlight 0.8.0 (1)
 
 Xcode uploaded the signed archive from `d38afa4` for internal testing.

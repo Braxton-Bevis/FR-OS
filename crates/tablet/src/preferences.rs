@@ -1,6 +1,6 @@
 //! Deck and mixer choices shared by the touch controls and MIDI mappings.
 //! Settings are read and saved only on the app thread.
-use crate::{deck_group, settings, ControlRegistry, DECKS};
+use crate::{deck_group, settings, ControlHandle, ControlRegistry, DECKS};
 use serde_json::{json, Value};
 
 const MIXER: &str = "[Mixer]";
@@ -52,6 +52,41 @@ fn restore_from(reg: &ControlRegistry, v: &Value) {
     write(reg, PROFILE, "xFaderShape", curve as f64);
     each_deck(reg, "rate_dir", direction(inverted));
     each_deck(reg, "rateRange", range as f64 / 100.);
+    for d in 0..DECKS {
+        let enabled = v["master_tempo"][d].as_bool().unwrap_or(true);
+        write(reg, &deck_group(d), "keylock", enabled as u8 as f64);
+    }
+}
+
+/// Track the actual four controls, including manual changes from controller
+/// mappings. Restoring the defaults every load would undo the DJ's choices.
+pub struct MasterTempo {
+    locks: [ControlHandle; DECKS],
+    last: [bool; DECKS],
+}
+
+impl MasterTempo {
+    pub fn new(reg: &ControlRegistry) -> Self {
+        let locks =
+            std::array::from_fn(|d| reg.get(&deck_group(d), "keylock").expect("deck keylock"));
+        let last = locks.each_ref().map(ControlHandle::get_bool);
+        Self { locks, last }
+    }
+
+    fn changed(&mut self) -> Option<[bool; DECKS]> {
+        let now = self.locks.each_ref().map(ControlHandle::get_bool);
+        if now == self.last {
+            return None;
+        }
+        self.last = now;
+        Some(now)
+    }
+
+    pub fn keep(&mut self) {
+        if let Some(now) = self.changed() {
+            settings::save(|v| v["master_tempo"] = json!(now));
+        }
+    }
 }
 
 /// Bypass the manual fader without overwriting its live position.
@@ -122,6 +157,23 @@ mod tests {
             assert_eq!(get(&deck_group(d), "rate_dir"), -1.);
             assert_eq!(get(&deck_group(d), "rateRange"), 0.10);
         }
+    }
+
+    #[test]
+    fn master_tempo_defaults_on_but_remembers_independent_deck_changes() {
+        let reg = ControlRegistry::new();
+        let _engine = opendj_engine::engine::Engine::new(&reg, 48_000.);
+        restore_from(&reg, &json!({}));
+        let mut watch = MasterTempo::new(&reg);
+        assert_eq!(watch.last, [true; DECKS]);
+        assert_eq!(watch.changed(), None);
+        reg.get("[Channel3]", "keylock").unwrap().toggle();
+        let saved = watch.changed().unwrap();
+        assert_eq!(saved, [true, true, false, true]);
+        assert_eq!(watch.changed(), None);
+        each_deck(&reg, "keylock", 0.);
+        restore_from(&reg, &json!({"master_tempo": saved}));
+        assert_eq!(MasterTempo::new(&reg).last, saved);
     }
 
     #[test]

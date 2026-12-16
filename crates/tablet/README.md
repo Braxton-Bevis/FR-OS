@@ -6,7 +6,7 @@ stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
 See the [Simulator measurements](../../PERFORMANCE.md) and
-[landscape screenshots](../../docs/screenshots/ipad). iPad requests
+[landscape screenshots](../../docs/screenshots/ipad/build-2). iPad requests
 a 512-frame buffer by default. Change it in **Settings**.
 
 ## First session on iPad
@@ -20,7 +20,10 @@ The iPad starts on **Waveform**. The display follows the [XDJ-AZ
 playback workflow](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Part_names/Part_names.htm).
 Tap the time to change between elapsed and remaining. Tap a waveform to
 select that deck for the lower player on its side. The white line is the
-playhead. Tap the overview to seek when paused. The arrows beside Jump
+playhead. Drag a scrolling waveform left to move forward, or right to
+rewind. Tap or drag in a whole-track overview to jump directly to that
+point. Both gestures work during playback. Yellow shading marks the
+active loop, and seeking outside the loop exits it. The arrows beside Jump
 move by the displayed number of beats. Tap the number to change the step.
 Use the two bank switches under Beat FX for hot cues A–H and I–P. The
 eight pads above each title follow that player's bank.
@@ -29,8 +32,7 @@ With an empty FR-OS Documents folder and no selected music folder, the
 app opens with four original practice tracks loaded and paused. Start
 at low volume. Tap the first triangle, switch to **4 CH**, then try
 another track. Tap **Mixer** to adjust the levels. Return to **Browse**
-to search by title, artist, album or key. Pause a deck before seeking on
-its overview or loading a replacement.
+to search by title, artist, album or key. Pause a deck before loading a replacement.
 
 The build synthesizes the practice WAVs from [fixtures.py](../../fros/fixtures.py).
 The app bundle includes tempo and key from the synthesizer. Each rendered
@@ -51,7 +53,7 @@ folder stays empty.
 - Use **Browse** to select a track and **Load** for the desired channel.
   A double tap uses the first paused channel in view. Automix uses 1 and 2.
 - Tap **Waveform** for the performance screen. The whole-track strip appears when
-  space allows. Pause the deck and tap the strip to seek. Open **Mixer** or tap a row's channel
+  space allows. Tap the strip to seek. Open **Mixer** or tap a row's channel
   number to see the pads, tempo faders, EQ and crossfader. **FX** opens
   the effects. Hot cue banks A and B follow the FLX10 PAGE control.
 
@@ -65,13 +67,15 @@ awake while the app is open, and the sound comes back after a call.
 The mixer shows all four channel faders, meters and headphone cue buttons
 in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
 the selected left and right decks. The crossfader remains shared.
-The browser has sortable headers, an Include subfolders option in Files,
-a tree of All Tracks and the music folder's folders, the track list, and
-the side panel with Automix. A double tap loads a track on a deck that
-isn't playing; + Automix puts the picked track on Automix's list. FX has
+The browser has sortable headers, **Include subfolders** and a folder
+and playlist tree. A third tap on a column restores the original order.
+Tap **Queue** to show or hide Automix and **+ Add** to queue the selected
+song. Hiding the queue keeps the mix running. FX has
 each deck's three effects under it as cards, and the Beat FX and both
 decks' Color FX under the mixer. A Pad FX page on the pads plays an effect
-while a pad is held.
+while a pad is held. A temporary dial shows the current value when you
+adjust trim, EQ, Color FX, beat effects or channel effects using touch or
+a mapped controller. It disappears about 1.35 seconds after a change.
 On iPad, automatic stem downloads on load are disabled. **+ HQ** on
 the Stems page requests high-quality separation and may download a large
 model the first time. The iOS downloader uses platform TLS and verifies
@@ -84,7 +88,20 @@ Waveforms default to **3-Band** with blue lows, orange mids and white
 highs. Open **Color** to choose either RGB palette or Mono. The tablet
 remembers the selection between launches.
 
-The Settings button opens where the sound goes: the output iPadOS plays
+**Settings → Master Tempo / Key Lock** defaults to **All on**. This keeps
+pitch steady while BPM changes. Tap the key in two-channel Waveform or
+the padlock on a Mixer deck to change one player. Each player remembers
+its setting across launches.
+
+**Settings → Audio Output** shows the active device. **Auto** follows
+iPadOS. **iPad Speakers** requests the built-in stereo output for the
+master mix. The [speaker override](https://developer.apple.com/documentation/avfaudio/avaudiosession/portoverride/speaker)
+is temporary and iPadOS may change the route when an accessory changes.
+Check the **Active** line. Return to **Auto** to use a USB interface.
+Separate headphone monitoring requires a multichannel route. FR-OS
+retains USB pair assignments when the speakers are selected.
+
+The Settings screen shows the output iPadOS plays
 through and its channels, the master's and the headphones' channel pairs
 (1-2 and 3-4 on a controller's own sound card, at first) and the buffer
 size. High-quality stems are made only when asked for (+ HQ), on the GPU
@@ -190,7 +207,10 @@ Use an empty preview container for the practice run. Prefix the launch
 command with `SIMCTL_CHILD_FROS_SIM_CHECK=1 SIMCTL_CHILD_FROS_TABLET_OFFLINE=1 SIMCTL_CHILD_FROS_TABLET_NO_MIDI=1`
 and add `--console` after `launch` to run the Simulator-only check. It
 starts the bundled tracks at low level and logs UI and render intervals, position
-changes, and engine overloads while switching panels.
+changes, and engine overloads while switching panels. Also set
+`SIMCTL_CHILD_FROS_SIM_CONTROLS=1` to then exercise a live four-beat
+loop, effect readout, both scrub gestures, Source and Settings on the
+bundled set. This mode is compiled only into the Simulator build.
 
 For the account owner's private TestFlight build, the iOS app record
 uses the explicit Apple bundle identifier `FR-OS`. Sign in to Xcode and supply
@@ -222,8 +242,11 @@ build. See [Apple's internal testing instructions](https://developer.apple.com/h
 
 ## Music
 
-Tap **Source** and pick the folder your music is in: in iCloud Drive, On
-My iPad, or a USB drive. openDJ remembers it. Subfolders are read too.
+Tap **Source → Choose folder**, then select a folder in iCloud Drive,
+On My iPad or a USB drive. For a rekordbox export choose the drive root
+containing both **PIONEER** and **Contents**. See the [USB and playlist
+guide](../../docs/ipad-usb.md) for supported formats and reconnect steps.
+FR-OS remembers the selected folder when permitted and reads subfolders.
 Tracks in iCloud Drive that aren't on the iPad yet show **iCloud** as their
 length and download in the background; they load once they're here. Pick
 a smaller folder if the iPad is short of space.

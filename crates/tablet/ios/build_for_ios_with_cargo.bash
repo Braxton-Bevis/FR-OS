@@ -39,7 +39,15 @@ for ARCH in $ARCHS; do
     EXECUTABLES+=("$CARGO_TARGET_DIR/$TARGET/$PROFILE/$1")
 done
 
-lipo -create -output "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" "${EXECUTABLES[@]}"
+DEST_EXE="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+if [[ ${#EXECUTABLES[@]} == 1 ]]; then
+    # A single Mach-O needs no merge. On APFS use a copy-on-write clone
+    # so Xcode can sign its copy without modifying Cargo's executable.
+    lipo -info "${EXECUTABLES[0]}" >/dev/null
+    cp -c "${EXECUTABLES[0]}" "$DEST_EXE" || cp "${EXECUTABLES[0]}" "$DEST_EXE"
+else
+    lipo -create -output "$DEST_EXE" "${EXECUTABLES[@]}"
+fi
 
 # The supported controllers' mappings (../controllers.txt), in a
 # "controllers" folder beside the executable, where openDJ looks for them.

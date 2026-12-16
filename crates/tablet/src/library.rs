@@ -3,6 +3,8 @@
 //! Mac's crates and playlists when a backup of its library is found (see
 //! `shared.rs`), and the music folder's folders.
 
+pub mod portable;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -89,12 +91,68 @@ pub fn setup(w: &AppWindow) {
         });
 }
 
-/// The Mac's lists, as the iPad lists them: each list's tracks as
-/// indices into the iPad's tracks (see `shared.rs`).
+/// Lists from the Mac, a rekordbox export, and local playlists.
+/// Each list stores indices into the iPad's sorted tracks.
 #[derive(Default)]
 pub struct Lists {
     pub lists: Vec<Playlist>,
     pub tracks: HashMap<i64, Vec<usize>>,
+    portable: Vec<Node>,
+}
+
+impl Lists {
+    pub fn from_mac(lists: Vec<Playlist>, tracks: HashMap<i64, Vec<usize>>) -> Self {
+        Self {
+            lists,
+            tracks,
+            ..Default::default()
+        }
+    }
+}
+
+/// Translate the scan's stable file ids to the sorted track indices used
+/// by the browser. Keep a playlist's supplied sequence, including repeats.
+pub fn add_playlists(
+    lists: &mut Option<Lists>,
+    note: &mut String,
+    source: portable::Sources,
+    tracks: &[Arc<Track>],
+) {
+    if !source.note.is_empty() {
+        if !note.is_empty() {
+            note.push_str(" · ");
+        }
+        note.push_str(&source.note);
+    }
+    if source.rekordbox.is_empty() && source.local.is_empty() {
+        return;
+    }
+    let at: HashMap<_, _> = tracks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
+    let nodes = &mut lists.get_or_insert_with(Lists::default).portable;
+    for (name, entries) in [
+        ("rekordbox", source.rekordbox),
+        ("Local playlists", source.local),
+    ] {
+        if entries.is_empty() {
+            continue;
+        }
+        nodes.push(heading(name));
+        nodes.extend(entries.into_iter().map(|p| {
+            Node {
+                key: p.key,
+                name: p.name,
+                depth: p.depth,
+                kind: if p.folder { 1 } else { 2 },
+                icon: 0,
+                opens: Opens::Tracks(
+                    p.tracks
+                        .into_iter()
+                        .filter_map(|file| at.get(&file).copied())
+                        .collect(),
+                ),
+            }
+        }));
+    }
 }
 
 /// What a tree row opens.
@@ -162,19 +220,30 @@ impl Listing {
             opens: Opens::All,
         }];
         if let Some(lists) = lists {
+            nodes.extend(lists.portable.iter().cloned());
             nodes.extend(list_nodes(lists));
         }
-        let folders: BTreeSet<PathBuf> = tracks
-            .iter()
-            .filter_map(|t| {
-                path_of(t)?
-                    .strip_prefix(root)
-                    .ok()?
-                    .parent()
-                    .map(Path::to_path_buf)
-            })
-            .filter(|p| !p.as_os_str().is_empty())
-            .collect();
+        // Include intermediate folders even when every song lives deeper.
+        // Sort component by component to keep each subtree contiguous.
+        let mut folders = BTreeSet::new();
+        for track in tracks {
+            if let Some(dir) = path_of(track)
+                .and_then(|p| p.strip_prefix(root).ok())
+                .and_then(Path::parent)
+            {
+                for ancestor in dir.ancestors().take_while(|p| !p.as_os_str().is_empty()) {
+                    if !folders.insert(ancestor.to_path_buf()) {
+                        break;
+                    }
+                }
+            }
+        }
+        let mut folders: Vec<_> = folders.into_iter().collect();
+        folders.sort_by_cached_key(|path| {
+            path.iter()
+                .map(|part| (portable::sort_key(&part.to_string_lossy()), part.to_owned()))
+                .collect::<Vec<_>>()
+        });
         let under = i32::from(lists.is_some());
         if lists.is_some() && !folders.is_empty() {
             nodes.push(Node {
@@ -197,9 +266,8 @@ impl Listing {
         }));
         // A folder of lists, or a heading, lists all that is in it.
         for i in 0..nodes.len() {
-            if nodes[i].opens == Opens::Tracks(Vec::new())
-                && nodes[i].kind != 2
-                && nodes[i].kind != 17
+            if matches!(nodes[i].kind, KIND_HEADING | 1)
+                && matches!(&nodes[i].opens, Opens::Tracks(t) if t.is_empty())
             {
                 let depth = nodes[i].depth;
                 let mut all = Vec::new();
@@ -215,7 +283,10 @@ impl Listing {
         // Folders of lists start folded; headings and music folders open.
         for (i, n) in nodes.iter().enumerate() {
             let parent = nodes.get(i + 1).is_some_and(|c| c.depth > n.depth);
-            if self.seen.insert(n.key.clone()) && parent && n.key.starts_with("list:") {
+            if self.seen.insert(n.key.clone())
+                && parent
+                && (n.key.starts_with("list:") || n.key.starts_with("rekordbox:"))
+            {
                 self.folded.insert(n.key.clone());
             }
         }
@@ -283,8 +354,10 @@ impl Listing {
         if !(0..COLUMNS.len() as i32).contains(&column) {
             return;
         }
-        self.descending = self.sort_column == Some(column) && !self.descending;
-        self.sort_column = Some(column);
+        // A third tap restores the playlist's original running order.
+        let same = self.sort_column == Some(column);
+        self.sort_column = (!(same && self.descending)).then_some(column);
+        self.descending = same && !self.descending;
         self.list(root, tracks);
     }
 
@@ -339,9 +412,9 @@ impl Listing {
             });
         } else {
             let key = |&i: &usize| match column {
-                0 => tracks[i].title.to_lowercase(),
-                1 => tracks[i].artist.to_lowercase(),
-                _ => tracks[i].key.to_lowercase(),
+                0 => portable::sort_key(&tracks[i].title),
+                1 => portable::sort_key(&tracks[i].artist),
+                _ => portable::sort_key(&tracks[i].key),
             };
             if self.descending {
                 self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
@@ -395,7 +468,10 @@ impl Listing {
                         (true, true) => 1,
                         (true, false) => 2,
                     },
-                    count: -1,
+                    count: match &n.opens {
+                        Opens::Tracks(t) if n.kind != KIND_HEADING => t.len() as i32,
+                        _ => -1,
+                    },
                     // Where the tree scrolls to show the open row (rows
                     // without a line above are 34 px).
                     top: row as f32 * 34.0,
@@ -505,11 +581,7 @@ fn list_nodes(lists: &Lists) -> Vec<Node> {
 }
 
 fn tracks_of(lists: &Lists, id: i64) -> Opens {
-    // Never empty, so a list isn't taken for a folder of lists.
-    match lists.tracks.get(&id) {
-        Some(t) if !t.is_empty() => Opens::Tracks(t.clone()),
-        _ => Opens::Tracks(vec![usize::MAX]),
-    }
+    Opens::Tracks(lists.tracks.get(&id).cloned().unwrap_or_default())
 }
 
 fn track_row(t: &Track, in_cloud: bool, deck: i32) -> TrackRow {
@@ -572,6 +644,52 @@ pub fn side_rows(queue: &[Arc<Track>]) -> (ModelRc<SideRow>, SharedString) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_lists_keep_repeats_and_restore_order_after_sorting() {
+        let root = Path::new("/usb");
+        let tracks: Vec<_> = [
+            (1, "Album/Set 10/a.wav", 95.),
+            (0, "Album/Set 2/b.wav", 110.),
+        ]
+        .into_iter()
+        .map(|(id, path, bpm)| {
+            let mut t = opendj_engine::scan::read_track(id, &root.join(path));
+            t.bpm = bpm;
+            Arc::new(t)
+        })
+        .collect();
+        let source = portable::Sources {
+            local: vec![portable::Entry {
+                key: "m3u:Set".into(),
+                name: "Set".into(),
+                depth: 1,
+                tracks: vec![0, 1, 0],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut lists = None;
+        add_playlists(&mut lists, &mut String::new(), source, &tracks);
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, lists.as_ref());
+        let folders: Vec<_> = listing
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.opens, Opens::Folder(_)))
+            .map(|n| n.name.as_str())
+            .collect();
+        assert_eq!(folders, ["Album", "Set 2", "Set 10"]);
+        listing.open(2, root, &tracks);
+        assert_eq!(listing.shown, [1, 0, 1]);
+        listing.sort(2, root, &tracks);
+        assert_eq!(listing.shown, [0, 1, 1]);
+        listing.sort(2, root, &tracks);
+        assert_eq!(listing.shown, [1, 1, 0]);
+        listing.sort(2, root, &tracks);
+        assert_eq!(listing.shown, [1, 0, 1]);
+        assert!(listing.sort_column.is_none());
+    }
 
     #[test]
     fn nested_folders_sort_numerically_and_keep_their_scope() {

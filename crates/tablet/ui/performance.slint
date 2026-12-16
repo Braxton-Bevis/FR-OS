@@ -1,0 +1,51 @@
+import { KnobArc } from "../../app/ui/controls.slint";
+
+export struct DialValue {
+    title: string,
+    caption: string,
+    amount: float,
+    value: string,
+    centered: bool,
+}
+
+// Drawn over the header only while a knob is moving. No pointer handler:
+// the readout must never steal the drag that brought it up.
+export component DialOverlay inherits Rectangle {
+    in property <DialValue> dial;
+    property <color> accent: dial.centered ? #66baff : #ffae40;
+    width: 250px;
+    height: 70px;
+    border-radius: 7px;
+    background: #0b1119fa;
+    border-color: #657385;
+    border-width: 1px;
+    drop-shadow-color: #00000090;
+    drop-shadow-blur: 9px;
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 12px; spacing: 12px;
+        Rectangle {
+            width: 53px;
+            height: 53px;
+            y: (root.height - self.height) / 2;
+            property <angle> angle: -140deg + 280deg * root.dial.amount;
+            KnobArc { width: 100%; height: 100%; r: 44; from: -140deg; to: 140deg; stroke: #37424f; stroke-width: 4px; }
+            if abs(root.dial.amount - (root.dial.centered ? 0.5 : 0)) > 0.003: KnobArc {
+                width: 100%; height: 100%; r: 44; from: root.dial.centered ? 0deg : -140deg;
+                to: parent.angle; stroke: root.accent; stroke-width: 4px;
+            }
+            Rectangle {
+                x: (parent.width - self.width) / 2 + 23px * sin(parent.angle);
+                y: (parent.height - self.height) / 2 - 23px * cos(parent.angle);
+                width: 6px; height: 6px; border-radius: 3px; background: #fff;
+            }
+            Text { text: root.dial.value; color: #fff; font-size: root.dial.centered ? 10px : 13px; font-weight: 700; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text { text: root.dial.caption; overflow: elide; color: root.accent; font-size: 12px; font-weight: 650; }
+            Text { text: root.dial.title; overflow: elide; color: #fff; font-size: 21px; font-weight: 600; }
+        }
+    }
+}

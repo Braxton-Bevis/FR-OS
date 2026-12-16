@@ -13,6 +13,10 @@ component Label inherits Text {
 export component Settings inherits Rectangle {
     in property <string> device;
     in property <string> status;
+    in property <bool> can-pick-speaker;
+    in property <bool> speaker-override;
+    in property <string> speaker-notice;
+    callback speaker-pick(bool);
     in property <int> channels;
     in property <int> master;
     in property <int> phones-pair;
@@ -30,9 +34,15 @@ export component Settings inherits Rectangle {
     property <bool> inverted: Controls.value(Controls.resolve("[Channel1]", "rate_dir"), Controls.tick) > 0;
     property <int> shape: round(Controls.value(Controls.resolve("[Mixer Profile]", "xFaderShape"), Controls.tick));
     property <int> pairs: max(1, floor(channels / 2));
+    property <int> lock1: Controls.resolve("[Channel1]", "keylock");
+    property <int> lock2: Controls.resolve("[Channel2]", "keylock");
+    property <int> lock3: Controls.resolve("[Channel3]", "keylock");
+    property <int> lock4: Controls.resolve("[Channel4]", "keylock");
+    property <int> locked-count: round(Controls.value(lock1, Controls.tick) + Controls.value(lock2, Controls.tick)
+        + Controls.value(lock3, Controls.tick) + Controls.value(lock4, Controls.tick));
 
     width: 746px;
-    height: 476px;
+    height: 558px;
     background: #12161c;
     border-radius: 8px;
     border-width: 1px;
@@ -58,22 +68,31 @@ export component Settings inherits Rectangle {
                 spacing: 7px;
                 width: 335px;
                 Label { text: "AUDIO OUTPUT"; }
+                if root.can-pick-speaker: Segments {
+                    choices: ["Auto", "iPad Speakers"];
+                    chosen: root.speaker-override ? 1 : 0;
+                    picked(i) => { root.speaker-pick(i == 1); }
+                }
                 Text {
-                    text: (root.device == "" ? "System output" : root.device) + "  ·  " + root.channels + " ch";
+                    text: "Active   " + root.device + "  ·  " + root.channels + " ch";
                     color: #fff; font-size: 16px; font-weight: 600; overflow: elide;
                 }
                 Text { text: root.status; color: #a9b7c5; font-size: 12px; wrap: word-wrap; height: 48px; overflow: elide; }
                 Label { text: "MASTER"; }
                 Segments {
-                    choices: root.pairs >= 4 ? ["1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["1–2", "3–4", "5–6"] : root.pairs == 2 ? ["1–2", "3–4"] : ["1–2"];
+                    choices: root.pairs >= 5 ? ["1–2", "3–4", "5–6", "7–8", "9–10"] : root.pairs == 4 ? ["1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["1–2", "3–4", "5–6"] : root.pairs == 2 ? ["1–2", "3–4"] : ["1–2"];
                     chosen: root.master;
-                    picked(i) => { root.pick(i, i == root.phones-pair ? -1 : root.phones-pair, root.buffer); }
+                    picked(i) => { root.pick(i, i == root.phones-pair ? root.master : root.phones-pair, root.buffer); }
                 }
                 Label { text: "HEADPHONES"; }
                 if root.pairs > 1: Segments {
-                    choices: root.pairs >= 4 ? ["Off", "1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["Off", "1–2", "3–4", "5–6"] : ["Off", "1–2", "3–4"];
+                    choices: root.pairs >= 5 ? ["Off", "1–2", "3–4", "5–6", "7–8", "9–10"] : root.pairs == 4 ? ["Off", "1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["Off", "1–2", "3–4", "5–6"] : ["Off", "1–2", "3–4"];
                     chosen: root.phones-pair + 1;
-                    picked(i) => { root.pick(i - 1 == root.master ? (root.master == 0 ? 1 : 0) : root.master, i - 1, root.buffer); }
+                    picked(i) => {
+                        root.pick(i - 1 == root.master
+                            ? (root.phones-pair >= 0 ? root.phones-pair : root.master == 0 ? 1 : 0)
+                            : root.master, i - 1, root.buffer);
+                    }
                 }
                 if root.pairs <= 1: Text {
                     text: "Connect a multichannel output for separate cue monitoring.";
@@ -85,7 +104,11 @@ export component Settings inherits Rectangle {
                     chosen: root.buffer;
                     picked(i) => { root.pick(root.master, root.phones-pair, i); }
                 }
-                Text { text: "Choose the audio device in iPad Control Center."; color: #92a6b9; font-size: 12px; wrap: word-wrap; }
+                Text {
+                    text: root.can-pick-speaker ? root.speaker-notice : "Choose the device in your system sound settings.";
+                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: 36px; overflow: elide;
+                }
+                Rectangle { vertical-stretch: 1; }
             }
             Rectangle { width: 1px; background: #3a4350; }
             VerticalLayout {
@@ -107,6 +130,17 @@ export component Settings inherits Rectangle {
                     choices: ["Normal", "Reverse"];
                     chosen: root.reversed ? 1 : 0;
                     picked(i) => { root.set-crossfader-reverse(i == 1); }
+                }
+                Label { text: "MASTER TEMPO  /  KEY LOCK   ·   " + root.locked-count + " OF 4"; }
+                Segments {
+                    choices: ["All on", "All off"];
+                    chosen: root.locked-count == 4 ? 0 : root.locked-count == 0 ? 1 : -1;
+                    picked(i) => {
+                        Controls.set-value(root.lock1, 1 - i);
+                        Controls.set-value(root.lock2, 1 - i);
+                        Controls.set-value(root.lock3, 1 - i);
+                        Controls.set-value(root.lock4, 1 - i);
+                    }
                 }
                 Label { text: "TEMPO SLIDER  /  ALL DECKS"; }
                 Segments {
