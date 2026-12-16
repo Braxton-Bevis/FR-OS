@@ -215,13 +215,14 @@ pub struct Decoder {
     /// Whether the file says how long it is; if not, the length is only an
     /// estimate and the audio shouldn't play until decoding is done.
     length_known: bool,
+    max_frames: Option<usize>,
 }
 
 impl Decoder {
     /// Opens `path` and reads its headers; doesn't decode any audio yet.
     pub fn open(path: &Path) -> Result<Decoder, String> {
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        Decoder::open_source(path, Box::new(file))
+        Decoder::open_source(path, Box::new(file), None)
     }
 
     /// Opens `path` while it's still arriving: it will hold `size` bytes,
@@ -233,18 +234,36 @@ impl Decoder {
     ) -> Result<Decoder, String> {
         let file = crate::growing::GrowingFile::open(path, size, wanted)
             .map_err(|e| format!("{}: {e}", path.display()))?;
-        Decoder::open_source(path, Box::new(file))
+        Decoder::open_source(path, Box::new(file), None)
     }
 
     /// Opens audio held in memory: a streamed track's bytes, which are
     /// never written to disk. `name` names it in errors and its extension
     /// helps tell the format.
     pub fn open_memory(name: &str, bytes: Vec<u8>) -> Result<Decoder, String> {
-        Decoder::open_source(Path::new(name), Box::new(std::io::Cursor::new(bytes)))
+        Decoder::open_source(Path::new(name), Box::new(std::io::Cursor::new(bytes)), None)
+    }
+
+    /// Decode a network file without trusting its header to size the writer.
+    /// Both the header estimate and the frames written by run() are bounded.
+    pub fn open_memory_bounded(
+        name: &str,
+        bytes: Vec<u8>,
+        max_frames: usize,
+    ) -> Result<Decoder, String> {
+        Self::open_source(
+            Path::new(name),
+            Box::new(std::io::Cursor::new(bytes)),
+            Some(max_frames),
+        )
     }
 
     /// Reads the headers of `source`, the bytes of `path`.
-    fn open_source(path: &Path, source: Box<dyn MediaSource>) -> Result<Decoder, String> {
+    fn open_source(
+        path: &Path,
+        source: Box<dyn MediaSource>,
+        max_frames: Option<usize>,
+    ) -> Result<Decoder, String> {
         let err = |e: Error| format!("{}: {e}", path.display());
         let source = pad_short_aiff(source).map_err(|e| format!("{}: {e}", path.display()))?;
         let mss = MediaSourceStream::new(source, MediaSourceStreamOptions::default());
@@ -272,9 +291,17 @@ impl Decoder {
             .make_audio_decoder(&params, &AudioDecoderOptions::default())
             .map_err(err)?;
         let sample_rate = params.sample_rate.unwrap_or(0);
-        let length_known = n_frames.is_some() && sample_rate > 0;
-        // Without a length, guess ten minutes; the audio grows past it as needed.
-        let expected = n_frames.map_or(600 * sample_rate.max(44_100) as usize, |n| n as usize);
+        let length_known = max_frames.is_none() && n_frames.is_some() && sample_rate > 0;
+        // Bounded input reserves only the chunk index up front, including
+        // for files without a length. The last partial chunk is checked at EOF.
+        let expected = if let Some(limit) = max_frames {
+            if n_frames.is_some_and(|frames| frames > limit as u64) {
+                return Err("Audio exceeds the frame limit".into());
+            }
+            limit
+        } else {
+            n_frames.map_or(600 * sample_rate.max(44_100) as usize, |n| n as usize)
+        };
         let (_, writer) = Audio::writer(sample_rate, expected);
         Ok(Decoder {
             path: path.to_owned(),
@@ -283,6 +310,7 @@ impl Decoder {
             track_id,
             writer,
             length_known,
+            max_frames,
         })
     }
 
@@ -456,6 +484,7 @@ impl Decoder {
         let path = self.path.clone();
         let err = |e: Error| format!("{}: {e}", path.display());
         let mut buf: Vec<f32> = Vec::new();
+        let mut remaining = self.max_frames;
         loop {
             let packet = match self.format.next_packet() {
                 Ok(Some(p)) => p,
@@ -484,6 +513,11 @@ impl Decoder {
             }
             let channels = spec.channels().count().max(1);
             decoded.copy_to_vec_interleaved(&mut buf);
+            if let Some(left) = &mut remaining {
+                *left = left
+                    .checked_sub(buf.len() / channels)
+                    .ok_or_else(|| "Audio exceeds the frame limit".to_string())?;
+            }
             for f in buf.chunks_exact(channels) {
                 self.writer
                     .push([f[0], if channels > 1 { f[1] } else { f[0] }]);
@@ -603,6 +637,23 @@ pub(crate) mod tests {
         for s in samples {
             f.write_all(&s.to_le_bytes()).unwrap();
         }
+    }
+
+    #[test]
+    fn bounded_memory_checks_exact_frame_count_and_cancellation() {
+        let path = std::env::temp_dir().join(format!("opendj-bounded-{}.wav", std::process::id()));
+        write_wav(&path, 48_000, 2, &[0; 9600]);
+        let wav = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let open = |limit| Decoder::open_memory_bounded("audio.wav", wav.clone(), limit);
+        let audio = open(4800).unwrap().run(|_| true).unwrap();
+        assert_eq!(audio.len(), 4800);
+        assert!(open(4799).and_then(|d| d.run(|_| true)).is_err());
+        assert!(open(4800).unwrap().run(|_| false).is_err());
+        // Simulate a stream with an inaccurate or absent header.
+        let mut decoder = open(4800).unwrap();
+        decoder.max_frames = Some(4799);
+        assert!(decoder.run(|_| true).is_err());
     }
 
     #[test]

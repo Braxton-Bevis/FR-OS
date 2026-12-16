@@ -872,12 +872,45 @@ impl AudioEngine {
 
     /// Puts `track` on `deck` as soon as its file is open; decoding and
     /// analysis carry on in the background (see [`loader`]).
-    /// Unless `[Controls],AllowTrackLoadToPlayingDeck` is on, a deck that is
-    /// playing keeps its track and this returns false.
+    /// Playing decks stay protected unless explicitly allowed. The tablet
+    /// can allow a replacement with the destination channel at zero.
     pub fn load_track(&self, deck: usize, track: Arc<Track>) -> bool {
+        self.queue_load(deck, track, None)
+    }
+
+    /// Queue a fully buffered file supplied by the user. Keep URLs out of the
+    /// track and use the in-memory stream path without replacing the service
+    /// opener. A third-party protected stream cannot be relabelled here.
+    pub fn load_user_audio(&self, deck: usize, title: &str, audio: Arc<Audio>) -> bool {
+        if deck >= NUM_DECKS
+            || audio.sample_rate == 0
+            || audio.is_protected()
+            || !audio.is_complete()
+            || audio.is_empty()
+        {
+            return false;
+        }
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(usize::MAX / 2);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut track = Track::streamed("My audio", &id.to_string(), "", title);
+        track.id = id;
+        track.duration = audio.duration();
+        self.queue_load(deck, Arc::new(track), Some(audio))
+    }
+
+    fn queue_load(&self, deck: usize, track: Arc<Track>, buffered: Option<Arc<Audio>>) -> bool {
         let on =
             |group: &str, key: &str| self.registry.get(group, key).is_some_and(|c| c.get_bool());
-        if on(&deck_group(deck), "play") && !on("[Controls]", "AllowTrackLoadToPlayingDeck") {
+        let guard = loader::LoadGuard::for_deck(&self.registry, deck);
+        if let Some(g) = &guard {
+            if !g.allows() {
+                alert(&self.alerts, g.blocked_message().into());
+                return false;
+            }
+        } else if on(&deck_group(deck), "play")
+            && (buffered.is_some() || !on("[Controls]", "AllowTrackLoadToPlayingDeck"))
+        {
             alert(
                 &self.alerts,
                 format!(
@@ -891,10 +924,19 @@ impl AudioEngine {
         // The deck shows the track's name and tags from now on, before its
         // file is even opened.
         loader::ask(deck, &track);
-        let _ = self.requests.send(loader::LoadRequest {
-            deck,
-            track: track.clone(),
-        });
+        if self
+            .requests
+            .send(loader::LoadRequest {
+                deck,
+                track: track.clone(),
+                buffered,
+                guard,
+            })
+            .is_err()
+        {
+            loader::answered(deck, &track);
+            return false;
+        }
         self.recorder.track_loaded(deck, &track);
         self.prepare_hq_stems_auto(&track, true);
         true

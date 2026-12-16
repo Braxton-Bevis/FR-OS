@@ -1,4 +1,4 @@
-//! The music folder the user picked, and its iCloud Drive tracks.
+//! Two independent Files grants, one active library and its iCloud tracks.
 //!
 //! An iPadOS app sees only its own Documents folder, unless the user picks
 //! another with the system's folder picker. The pick grants access to the
@@ -13,20 +13,74 @@ use std::sync::Mutex;
 /// A folder the picker returned, waiting for the frame timer.
 static PICKED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// The label belongs to the granted URL. Read it during selection or
-/// restoration so a frame never waits on an external volume metadata call.
-static SOURCE_LABEL: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+/// Cached metadata only. Keep the two live security scopes on the worker.
+#[derive(Clone, Default)]
+struct Slot {
+    root: Option<PathBuf>,
+    name: String,
+    #[cfg(target_os = "ios")]
+    online: bool,
+    #[cfg(target_os = "ios")]
+    saved: bool,
+}
+
+type Slots = [Slot; 2];
+static SLOTS: Mutex<Option<Slots>> = Mutex::new(None);
+
+fn owner(slots: &Slots, path: &Path) -> Option<usize> {
+    // Match whole path components, preferring a more specific nested grant.
+    if path
+        .components()
+        .any(|part| part == std::path::Component::ParentDir)
+    {
+        return None;
+    }
+    slots
+        .iter()
+        .enumerate()
+        .filter_map(|(i, slot)| {
+            let root = slot.root.as_deref()?;
+            path.starts_with(root)
+                .then(|| (root.components().count(), i))
+        })
+        .max()
+        .map(|(_, i)| i)
+}
+
+#[cfg(any(target_os = "ios", test))]
+fn destination(slots: &Slots, target: usize, path: &Path) -> usize {
+    slots
+        .iter()
+        .position(|slot| slot.root.as_deref() == Some(path))
+        .unwrap_or(target)
+}
+
+/// The active library and the slot that should rescan after a remount.
+/// An explicit local choice disables automatic switching.
+#[cfg(any(target_os = "ios", test))]
+fn startup(last: Option<&str>, online: [bool; 2]) -> (Option<usize>, Option<usize>) {
+    let preferred = match last {
+        Some("local") => return (None, None),
+        Some("1") => 1,
+        _ => 0,
+    };
+    let active = [preferred, 1 - preferred].into_iter().find(|&i| online[i]);
+    (active, active.or(Some(preferred)))
+}
+
+pub fn slot_for(path: &Path) -> Option<usize> {
+    owner(SLOTS.lock().ok()?.as_ref()?, path)
+}
 
 pub fn source_name(path: &Path) -> String {
-    SOURCE_LABEL
+    SLOTS
         .lock()
         .ok()
-        .and_then(|value| {
-            value
-                .as_ref()
-                .filter(|(folder, _)| folder == path)
-                .map(|(_, name)| name.clone())
+        .and_then(|cache| {
+            let slots = cache.as_ref()?;
+            Some(slots[owner(slots, path)?].name.clone())
         })
+        .filter(|s| !s.is_empty())
         .unwrap_or_else(|| crate::folder_name(path))
 }
 
@@ -39,14 +93,23 @@ pub fn take_picked() -> Option<PathBuf> {
 /// `OPENDJ_MUSIC`).
 pub const CAN_PICK: bool = cfg!(target_os = "ios");
 
-/// Where the bookmark of the picked folder is kept.
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-fn bookmark_file() -> Option<PathBuf> {
+/// Slot zero keeps the original single-source bookmark across updates.
+#[cfg(target_os = "ios")]
+fn config_file(name: &str) -> Option<PathBuf> {
     Some(
         opendj_engine::paths::config_base()?
             .join(opendj_engine::paths::app_folder_name())
-            .join("tablet-folder.bookmark"),
+            .join(name),
     )
+}
+
+#[cfg(target_os = "ios")]
+fn bookmark_file(slot: usize) -> Option<PathBuf> {
+    config_file(if slot == 0 {
+        "tablet-folder.bookmark"
+    } else {
+        "tablet-folder-2.bookmark"
+    })
 }
 
 /// An iCloud Drive placeholder's track: `.Song.mp3.icloud` stands for
@@ -129,6 +192,7 @@ pub use ios::{download, monitor, restore};
 #[cfg(target_os = "ios")]
 mod ios {
     use super::drive::{Change, Volumes, Watch};
+    use super::{Slot, Slots, SLOTS};
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -164,6 +228,7 @@ mod ios {
             fn did_pick(&self, _picker: &UIDocumentPickerViewController, urls: &NSArray<NSURL>) {
                 PICKER.set(None);
                 REQUEST.set(Some(Request::Pick(
+                    PICK_SLOT.get(),
                     urls.firstObject().and_then(Access::open),
                 )));
             }
@@ -179,7 +244,8 @@ mod ios {
         /// The picker holds its delegate weakly. UIKit callbacks and the Slint
         /// timer both run on the main thread.
         static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
-        static STARTUP: RefCell<Option<Access>> = const { RefCell::new(None) };
+        static PICK_SLOT: Cell<usize> = const { Cell::new(0) };
+        static STARTUP: RefCell<Option<Sources>> = const { RefCell::new(None) };
         static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
         static PICKER: RefCell<Option<Retained<UIDocumentPickerViewController>>> = const { RefCell::new(None) };
     }
@@ -241,26 +307,22 @@ mod ios {
                 value?.downcast::<NSString>().ok().map(|s| s.to_string())
             };
             // SAFETY: Foundation constants, immutable and available on iOS.
-            let name = unsafe {
+            unsafe {
                 let external = flag(&self.url, NSURLVolumeIsRemovableKey) == Some(true)
                     || flag(&self.url, NSURLVolumeIsEjectableKey) == Some(true)
                     || flag(&self.url, NSURLVolumeIsInternalKey) == Some(false);
                 let volume = text(NSURLVolumeLocalizedNameKey).or_else(|| text(NSURLVolumeNameKey));
                 super::drive::label(external, volume, text(NSURLLocalizedNameKey))
             }
-            .unwrap_or_else(|| crate::folder_name(&self.path));
-            if let Ok(mut active) = super::SOURCE_LABEL.lock() {
-                *active = Some((self.path.clone(), name.clone()));
-            }
-            name
+            .unwrap_or_else(|| crate::folder_name(&self.path))
         }
 
         fn readable(&self) -> bool {
             std::fs::read_dir(&self.path).is_ok()
         }
 
-        fn save(&self) -> bool {
-            let Some(file) = super::bookmark_file() else {
+        fn save(&self, slot: usize) -> bool {
+            let Some(file) = super::bookmark_file(slot) else {
                 return false;
             };
             let Ok(data) = self
@@ -278,8 +340,8 @@ mod ios {
                 && data.writeToFile_atomically(&path, true)
         }
 
-        fn resolve() -> Option<Self> {
-            let bytes = std::fs::read(super::bookmark_file()?).ok()?;
+        fn resolve(slot: usize) -> Option<Self> {
+            let bytes = std::fs::read(super::bookmark_file(slot)?).ok()?;
             let data = NSData::with_bytes(&bytes);
             let mut stale = Bool::NO;
             // SAFETY: the stale out-parameter lives until the method returns.
@@ -299,18 +361,20 @@ mod ios {
                 return None;
             }
             if stale.as_bool() {
-                access.save();
+                access.save(slot);
             }
             Some(access)
         }
     }
 
     pub fn restore() -> Option<PathBuf> {
-        let access = Access::resolve()?;
-        let path = access.path.clone();
-        access.remember_label();
-        STARTUP.set(Some(access));
-        Some(path)
+        let sources = Sources::open();
+        let path = sources.active.and_then(|i| sources.slots[i].root.clone());
+        if let Ok(mut cache) = SLOTS.lock() {
+            *cache = Some(sources.slots.clone());
+        }
+        STARTUP.set(Some(sources));
+        path
     }
 
     fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
@@ -367,105 +431,246 @@ mod ios {
 
     enum Request {
         Poll,
-        Pick(Option<Access>),
+        Pick(usize, Option<Access>),
+        Select(usize),
+        Local,
         Resume,
     }
 
     enum Event {
         Notify(i32, String),
         Selected(PathBuf, bool),
+        Choose(usize),
     }
 
-    struct Source {
-        access: Option<Access>,
-        watch: Watch,
-        remembered: bool,
-        name: String,
+    // Only one thread accesses the grants. Selecting the other library
+    // never closes the previous scope: decks may still be playing from it.
+    #[derive(Default)]
+    struct Sources {
+        access: [Option<Access>; 2],
+        watches: [Watch; 2],
+        devices: Watch,
+        slots: Slots,
+        active: Option<usize>,
+        wanted: Option<usize>,
     }
 
-    impl Source {
+    fn label_file(i: usize) -> Option<PathBuf> {
+        Some(super::bookmark_file(i)?.with_extension("name"))
+    }
+
+    fn preference() -> Option<PathBuf> {
+        super::config_file("tablet-source-slot")
+    }
+
+    impl Sources {
+        fn open() -> Self {
+            let mut state = Self::default();
+            let last = preference().and_then(|p| std::fs::read_to_string(p).ok());
+            for i in 0..2 {
+                if super::bookmark_file(i).is_some_and(|p| p.is_file()) {
+                    state.slots[i].saved = true;
+                    state.slots[i].name = label_file(i)
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .unwrap_or_default();
+                    if !state.resolve(i) {
+                        state.watches[i] = Watch::awaiting_restore();
+                    }
+                }
+            }
+            (state.active, state.wanted) = super::startup(
+                last.as_deref(),
+                [state.slots[0].online, state.slots[1].online],
+            );
+            state
+        }
+
+        fn install(&mut self, i: usize, access: Access, saved: bool) {
+            let name = access.remember_label();
+            if saved && name != self.slots[i].name {
+                if let Some(path) = label_file(i) {
+                    let _ = std::fs::write(path, &name);
+                }
+            }
+            self.slots[i] = Slot {
+                root: Some(access.path.clone()),
+                name,
+                online: true,
+                saved,
+            };
+            self.access[i] = Some(access);
+        }
+
+        fn resolve(&mut self, i: usize) -> bool {
+            let Some(access) = Access::resolve(i) else {
+                return false;
+            };
+            if self.slots[1 - i].root.as_deref() == Some(&access.path) {
+                return false;
+            }
+            self.install(i, access, true);
+            true
+        }
+
+        fn selected(&mut self, index: Option<usize>) -> Event {
+            self.active = index;
+            self.wanted = index;
+            if let Some(path) = preference() {
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(
+                    path,
+                    match index {
+                        Some(0) => "0",
+                        Some(_) => "1",
+                        None => "local",
+                    },
+                );
+            }
+            if let Some(i) = index {
+                let slot = &self.slots[i];
+                Event::Selected(
+                    slot.root.clone().expect("selected a readable slot"),
+                    slot.saved,
+                )
+            } else {
+                Event::Selected(crate::local_music_folder(), true)
+            }
+        }
+
+        fn select(&mut self, i: usize) -> Event {
+            if self.access[i].is_none() && !self.slots[i].saved {
+                return Event::Choose(i);
+            }
+            if !self.access[i].as_ref().is_some_and(Access::readable)
+                && !(self.slots[i].saved && self.resolve(i))
+            {
+                self.slots[i].online = false;
+                self.watches[i] = Watch::awaiting_restore();
+                return Event::Notify(2, self.slots[i].name.clone());
+            }
+            self.slots[i].online = true;
+            self.watches[i].reset();
+            self.selected(Some(i))
+        }
+
         fn apply(&mut self, request: Request) -> Option<Event> {
             match request {
-                Request::Pick(access) => {
+                Request::Pick(target, access) => {
                     let Some(valid) = access.filter(Access::readable) else {
                         return Some(Event::Notify(4, String::new()));
                     };
-                    let saved = valid.save();
-                    self.name = valid.remember_label();
-                    self.remembered = saved;
-                    self.watch.reset();
-                    let path = valid.path.clone();
-                    self.access = Some(valid);
-                    return Some(Event::Selected(path, saved));
+                    // Picking an existing root again refreshes that slot,
+                    // preserving the other bookmark and its active grant.
+                    if valid.path == crate::local_music_folder() {
+                        return Some(self.selected(None));
+                    }
+                    let i = super::destination(&self.slots, target, &valid.path);
+                    // Temporary access leaves the previous saved grant intact.
+                    let saved = valid.save(i);
+                    self.install(i, valid, saved);
+                    self.watches[i].reset();
+                    return Some(self.selected(Some(i)));
                 }
+                Request::Select(i) => return Some(self.select(i)),
+                Request::Local => return Some(self.selected(None)),
                 Request::Resume => {
-                    return Some(match self.access.as_ref().filter(|a| a.readable()) {
-                        Some(access) => Event::Selected(access.path.clone(), self.remembered),
-                        None => Event::Notify(2, self.name.clone()),
-                    });
+                    return Some(match self.active.or(self.wanted) {
+                        Some(i) => self.select(i),
+                        None => self.selected(None),
+                    })
                 }
                 Request::Poll => {}
             }
 
-            let snapshot = volumes();
-            if self.access.is_none() && self.remembered {
-                self.access = Access::resolve();
-                if let Some(access) = self.access.as_ref() {
-                    self.name = access.remember_label();
+            let device = self.devices.update(volumes(), None);
+            let mut event = None;
+            let mut changed = false;
+            for i in 0..2 {
+                if self.access[i].is_none() && self.slots[i].saved {
+                    self.resolve(i);
+                }
+                let readable = self.access[i]
+                    .as_ref()
+                    .map(Access::readable)
+                    .or(self.slots[i].saved.then_some(false));
+                match self.watches[i].update(None, readable) {
+                    Some(Change::Unavailable) => {
+                        self.slots[i].online = false;
+                        if self.slots[i].saved {
+                            self.access[i] = None;
+                        }
+                        if self.wanted == Some(i) {
+                            event = Some(Event::Notify(2, self.slots[i].name.clone()));
+                        }
+                        changed = true;
+                    }
+                    Some(Change::Recovered) => {
+                        self.slots[i].online = true;
+                        if self.wanted == Some(i) {
+                            event = Some(self.selected(Some(i)));
+                        }
+                        changed = true;
+                    }
+                    _ => (),
                 }
             }
-            let readable = self
-                .access
-                .as_ref()
-                .map(Access::readable)
-                .or(self.remembered.then_some(false));
-            match self.watch.update(snapshot, readable)? {
-                Change::Attached(name) => Some(Event::Notify(1, name)),
-                Change::Removed(name) => Some(Event::Notify(5, name)),
-                Change::Unavailable => {
-                    if self.remembered {
-                        // Re-resolve the bookmark on subsequent polls, since
-                        // the path may change when the volume is remounted.
-                        self.access = None;
-                    }
-                    Some(Event::Notify(2, self.name.clone()))
+            if changed {
+                return event;
+            }
+            match device {
+                Some(Change::Attached(name)) if !self.slots.iter().any(|s| s.name == name) => {
+                    Some(Event::Notify(1, name))
                 }
-                // A restored security scope authorizes a fresh scan. Deliver
-                // the resolved URL, since a USB remount can change its path.
-                Change::Recovered => self
-                    .access
-                    .as_ref()
-                    .map(|a| Event::Selected(a.path.clone(), self.remembered)),
+                Some(Change::Removed(name)) if !self.slots.iter().any(|s| s.name == name) => {
+                    Some(Event::Notify(5, name))
+                }
+                _ => None,
             }
         }
     }
 
-    /// One background worker with at most one probe in flight. Pauses when
-    /// the application is offscreen or Files is open, and exits with the UI.
+    fn publish(ui: &crate::SourceUi<'_>, active: Option<usize>, slots: Slots) {
+        // Keep cached counts for unchanged grants and transient ejects.
+        // Release the mutex before Slint can call back into slot_for.
+        let previous = SLOTS
+            .lock()
+            .ok()
+            .and_then(|mut cache| cache.replace(slots.clone()));
+        if let Some(old) = previous {
+            let changed = |i: usize| old[i].name != slots[i].name || old[i].root != slots[i].root;
+            if changed(0) {
+                ui.set_usb1_tracks(-1);
+                ui.set_usb1_playlists(-1);
+            }
+            if changed(1) {
+                ui.set_usb2_tracks(-1);
+                ui.set_usb2_playlists(-1);
+            }
+        }
+        ui.set_active_slot(active.map_or(-1, |i| i as i32));
+        ui.set_usb1_name(slots[0].name.clone().into());
+        ui.set_usb2_name(slots[1].name.clone().into());
+        ui.set_usb1_online(slots[0].online);
+        ui.set_usb2_online(slots[1].online);
+    }
+
+    /// Probe both slots on a single worker, with at most one probe in flight.
     pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
         use slint::ComponentHandle;
         let (tx, work) = std::sync::mpsc::channel();
         let (done, rx) = std::sync::mpsc::channel();
-        let access = STARTUP.take();
+        let mut sources = STARTUP.take().unwrap_or_default();
+        let ui = window.global::<crate::SourceUi>();
+        publish(&ui, sources.active, sources.slots.clone());
         std::thread::spawn(move || {
-            let remembered = super::bookmark_file().is_some_and(|p| p.is_file());
-            let watch = if access.is_none() && remembered {
-                Watch::awaiting_restore()
-            } else {
-                Watch::default()
-            };
-            let mut source = Source {
-                name: access
-                    .as_ref()
-                    .map(|a| super::source_name(&a.path))
-                    .unwrap_or_default(),
-                access,
-                remembered,
-                watch,
-            };
             while let Ok(request) = work.recv() {
-                let result = objc2::rc::autoreleasepool(|_| source.apply(request));
-                if done.send(result).is_err() {
+                let event = objc2::rc::autoreleasepool(|_| sources.apply(request));
+                if done
+                    .send((sources.active, sources.slots.clone(), event))
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -474,20 +679,40 @@ mod ios {
         window.on_pick_folder(move || {
             if let Some(w) = weak.upgrade() {
                 let ui = w.global::<crate::SourceUi>();
-                if ui.get_mode() != 3 && ui.get_mode() != 2 {
+                if !ui.get_shown() {
                     ui.set_mode(0);
-                    let name = super::SOURCE_LABEL
-                        .lock()
-                        .ok()
-                        .and_then(|v| v.as_ref().map(|(_, name)| name.clone()))
-                        .unwrap_or_default();
-                    ui.set_name(name.into());
+                    ui.set_highlight(ui.get_active_slot());
+                    ui.set_name(match ui.get_active_slot() {
+                        0 => ui.get_usb1_name(),
+                        1 => ui.get_usb2_name(),
+                        _ => "On My iPad".into(),
+                    });
                 }
                 ui.set_shown(!ui.get_shown());
             }
         });
-        let ui = window.global::<crate::SourceUi>();
-        ui.on_choose(pick);
+        ui.on_choose_slot(|i| {
+            if (0..2).contains(&i) {
+                pick(i as usize);
+            }
+        });
+        ui.on_select_slot(|i| match i {
+            0 | 1 => REQUEST.set(Some(Request::Select(i as usize))),
+            -1 => REQUEST.set(Some(Request::Local)),
+            _ => (),
+        });
+        let weak = window.as_weak();
+        ui.on_choose(move || {
+            if let Some(w) = weak.upgrade() {
+                let ui = w.global::<crate::SourceUi>();
+                let i = if ui.get_mode() == 1 && ui.get_usb1_online() && !ui.get_usb2_online() {
+                    1
+                } else {
+                    ui.get_active_slot().clamp(0, 1) as usize
+                };
+                pick(i);
+            }
+        });
         ui.on_resume(|| REQUEST.set(Some(Request::Resume)));
 
         let weak = window.as_weak();
@@ -503,27 +728,28 @@ mod ios {
                 }
                 let Some(w) = weak.upgrade() else { return };
                 let ui = w.global::<crate::SourceUi>();
-                if let Ok(event) = rx.try_recv() {
+                if let Ok((active, slots, event)) = rx.try_recv() {
                     busy.set(false);
-                    if let Some(event) = event {
-                        match event {
-                            Event::Notify(mode, name) => {
-                                ui.set_mode(mode);
-                                ui.set_name(name.into());
-                                ui.set_shown(true);
-                            }
-                            Event::Selected(path, saved) => {
-                                ui.set_mode(if saved { 0 } else { 6 });
-                                ui.set_name(super::source_name(&path).into());
-                                ui.set_shown(!saved);
-                                if let Ok(mut picked) = super::PICKED.lock() {
-                                    *picked = Some(path);
-                                }
+                    publish(&ui, active, slots);
+                    match event {
+                        Some(Event::Notify(mode, name)) => {
+                            ui.set_mode(mode);
+                            ui.set_name(name.into());
+                            ui.set_shown(true);
+                        }
+                        Some(Event::Selected(path, saved)) => {
+                            ui.set_mode(if saved { 0 } else { 6 });
+                            ui.set_name(super::source_name(&path).into());
+                            ui.set_shown(!saved);
+                            if let Ok(mut picked) = super::PICKED.lock() {
+                                *picked = Some(path);
                             }
                         }
+                        Some(Event::Choose(i)) => pick(i),
+                        None => (),
                     }
                 }
-                if !busy.get() {
+                if !busy.get() && !picking() {
                     let request = REQUEST
                         .take()
                         .or_else(|| (Instant::now() >= next.get()).then_some(Request::Poll));
@@ -552,12 +778,12 @@ mod ios {
     }
 
     /// Opens the system's folder picker.
-    fn pick() {
+    fn pick(slot: usize) {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
         let Some(root) = root_view_controller(mtm) else {
-            REQUEST.set(Some(Request::Pick(None)));
+            REQUEST.set(Some(Request::Pick(slot, None)));
             return;
         };
         if picking() || root.presentedViewController().is_some() {
@@ -572,6 +798,7 @@ mod ios {
         let delegate: Retained<Delegate> = unsafe { msg_send![mtm.alloc::<Delegate>(), init] };
         picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
+        PICK_SLOT.set(slot);
         PICKER.set(Some(picker.clone()));
         root.presentViewController_animated_completion(&picker, true, None);
     }
@@ -610,6 +837,40 @@ pub fn download(_path: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dual_slot_lookup_uses_the_grant_not_the_display_name() {
+        let slots = ["A", "AB"].map(|root| Slot {
+            root: Some(PathBuf::from("/usb").join(root)),
+            name: "UNTITLED".into(),
+            ..Default::default()
+        });
+        assert_eq!(owner(&slots, Path::new("/usb/A")), Some(0));
+        assert_eq!(
+            owner(&slots, Path::new("/usb/AB/Contents/DJ/track.wav")),
+            Some(1)
+        );
+        assert_eq!(owner(&slots, Path::new("/usb/ABC")), None);
+        assert_eq!(owner(&slots, Path::new("/usb/A/../AB")), None);
+        assert_eq!(destination(&slots, 1, Path::new("/usb/A")), 0);
+        assert_eq!(destination(&slots, 1, Path::new("/usb/A/Contents")), 1);
+        let mut nested = slots;
+        nested[1].root = Some("/usb/A/Contents".into());
+        assert_eq!(
+            owner(&nested, Path::new("/usb/A/Contents/track.wav")),
+            Some(1)
+        );
+        assert_eq!(owner(&nested, Path::new("/usb/A/track.wav")), Some(0));
+    }
+
+    #[test]
+    fn restore_prefers_the_last_slot_and_never_steals_another_library() {
+        assert_eq!(startup(None, [true, true]), (Some(0), Some(0)));
+        assert_eq!(startup(Some("1"), [true, true]), (Some(1), Some(1)));
+        assert_eq!(startup(Some("local"), [true, true]), (None, None));
+        assert_eq!(startup(Some("1"), [false, false]), (None, Some(1)));
+        assert_eq!(startup(Some("0"), [false, true]), (Some(1), Some(1)));
+    }
 
     #[test]
     fn reads_icloud_placeholders() {

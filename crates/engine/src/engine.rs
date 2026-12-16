@@ -393,6 +393,12 @@ impl Frames for StemMix<'_> {
         if self.solo {
             return self.stems.solo_blend(self.up, w, i, &gains);
         }
+        #[cfg(target_os = "ios")]
+        if self.stems.is_separated() {
+            return self
+                .stems
+                .tablet_mix(self.up, w, i, &gains, || self.audio.frame(i));
+        }
         self.stems
             .mix_blend(self.up, w, i, &gains, || self.audio.frame(i))
     }
@@ -1285,10 +1291,20 @@ impl Engine {
                     // stems mode, reset with the EQ.
                     // Their effects too, and whatever still rings from the
                     // last track.
+                    let tablet = d.c.tablet_stems.get_bool();
+                    if tablet {
+                        // New song, including a reload of the same title. Keep
+                        // the control layer selected, never its old mix or FX.
+                        d.c.stem_ready.set_bool(false);
+                        d.c.stem_fx_mode.set_bool(false);
+                        d.c.stem_fx.reset();
+                        d.c.stem_fx_beats.reset();
+                        d.c.stem_revision.set(d.c.stem_revision.get() + 1.);
+                    }
                     for s in &d.c.stems {
                         s.mute.set_bool(false);
                         s.fx.set_bool(false);
-                        if reset_eq {
+                        if tablet || reset_eq {
                             s.volume.set(1.0);
                         }
                     }

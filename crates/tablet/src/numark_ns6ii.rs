@@ -140,6 +140,9 @@ fn deck_layers_transport_library_and_displays() {
 fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
     let reg = ControlRegistry::new();
     let _engine = Engine::new(&reg, 48_000.);
+    reg.free("[Master]", "tablet_stems").set_bool(true);
+    let ready = reg.free("[Channel1]", "stem_ready");
+    reg.free("[Channel1]", "stem_busy");
     let mode = reg.free("[Channel1]", "stem_mode");
     let prepare = reg.free("[Channel1]", "prepare_stems");
     let mut map = controller(&reg);
@@ -151,17 +154,26 @@ fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
     press(&mut map, 0x90, 0x1f);
     assert!(mode.get_bool() && prepare.get_bool());
     press(&mut map, 0x98, 0x00);
-    assert!(!muted(4));
-    // Simulate ready parts without loading a separation model in tests.
+    assert!(!muted(1) && !muted(2) && !muted(5));
+    // Allocating the five internal bands doesn't make them playable.
     reg.get("[Channel1]", "stem_count").unwrap().set(5.);
+    map.poll(Instant::now());
+    press(&mut map, 0x98, 0x00);
+    assert!(!muted(1) && !muted(2) && !muted(5));
+    ready.set_bool(true);
     map.take_output();
     map.poll(Instant::now());
     assert!(map.take_output().contains(&vec![0x98, 0x00, 127]));
-    for (note, part) in [(0, 4), (1, 3), (2, 2), (4, 1)] {
-        press(&mut map, 0x98, note);
-        assert!(muted(part));
-    }
-    assert!(muted(5));
+    press(&mut map, 0x98, 0);
+    assert!(muted(1) && muted(2) && muted(5));
+    assert!(!muted(3) && !muted(4));
+    press(&mut map, 0x98, 1);
+    assert!(muted(3) && !muted(4));
+    press(&mut map, 0x98, 2);
+    assert!((1..=5).all(muted));
+    press(&mut map, 0x98, 4);
+    assert!((1..=5).all(|n| !muted(n)));
+    press(&mut map, 0x98, 2);
     let fx = reg
         .get("[EffectRack1_EffectUnit1_Effect1]", "enabled")
         .unwrap();

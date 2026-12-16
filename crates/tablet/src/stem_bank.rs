@@ -1,4 +1,4 @@
-//! On-demand NS6II stem bank. Requests follow the decoded audio rather
+//! On-demand controller and touch stem bank. Requests follow the decoded audio rather
 //! than a deck number, so replacing a song cancels its pending work.
 use crate::{AppWindow, DECKS};
 use opendj_control::{ControlHandle, ControlRegistry};
@@ -9,11 +9,16 @@ use std::time::{Duration, Instant};
 struct Side {
     mode: ControlHandle,
     prepare: ControlHandle,
+    panel: ControlHandle,
+    usable: ControlHandle,
+    busy: ControlHandle,
+    download: ControlHandle,
     position: ControlHandle,
     active: bool,
     requested: Weak<Audio>,
     pending: bool,
-    ready: bool,
+    queued: bool,
+    failed: bool,
 }
 
 struct Job {
@@ -55,6 +60,7 @@ pub struct Bank {
 
 impl Bank {
     pub fn new(reg: &ControlRegistry) -> Self {
+        reg.free("[Master]", "tablet_stems").set_bool(true);
         let (jobs, rx) = mpsc::sync_channel::<Job>(DECKS);
         let (tx, errors) = mpsc::channel();
         // One model at a time even when several decks enter stem mode.
@@ -63,7 +69,10 @@ impl Bank {
             .stack_size(8 << 20)
             .spawn(move || {
                 while let Ok(job) = rx.recv() {
-                    if let Err(e) = job.run() {
+                    let result =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
+                            .unwrap_or_else(|_| Err("Stem prediction failed".to_string()));
+                    if let Err(e) = result {
                         eprintln!("Stem preparation failed: {e}");
                         let _ = tx.send(job.audio);
                     }
@@ -75,11 +84,20 @@ impl Bank {
                 Side {
                     mode: reg.free(&g, "stem_mode"),
                     prepare: reg.free(&g, "prepare_stems"),
+                    panel: reg.free(&g, "stem_panel"),
+                    usable: reg.free(&g, "stem_ready"),
+                    busy: reg.free(&g, "stem_busy"),
+                    download: {
+                        let c = reg.free(&g, "stem_download");
+                        c.set(-1.);
+                        c
+                    },
                     position: reg.get(&g, "playposition").unwrap(),
                     active: false,
                     requested: Weak::new(),
                     pending: false,
-                    ready: false,
+                    queued: false,
+                    failed: false,
                 }
             }),
             jobs,
@@ -94,57 +112,86 @@ impl Bank {
             for (i, side) in self.sides.iter_mut().enumerate() {
                 if side.requested.ptr_eq(&failed) {
                     side.pending = false;
-                    if side.active {
-                        notice = Some(format!(
-                            "DECK {}   Stems unavailable · Check network and storage",
-                            i + 1
-                        ));
-                    }
+                    side.queued = false;
+                    side.failed = true;
+                    let message = if failed.upgrade().is_some_and(|a| a.stems().is_some()) {
+                        "Stems interrupted · Reload the track"
+                    } else {
+                        "Stems failed · Check Wi-Fi and storage, then retry"
+                    };
+                    notice = Some(format!("DECK {}   {message}", i + 1));
                 }
             }
         }
+        let Ok(tracks) = loaded.read().map(|t| t.clone()) else {
+            return;
+        };
         for (i, side) in self.sides.iter_mut().enumerate() {
+            side.download.set(if side.queued {
+                f64::from(crate::models::fast_download())
+            } else {
+                -1.
+            });
             let mode = side.mode.get_bool();
             let changed = mode != side.active;
             side.active = mode;
             let press = crate::take(&side.prepare) > 0.;
+            let panel = side.panel.get_bool();
             let deck = i + 1;
-            if !mode {
-                if changed && notice.is_none() {
-                    notice = Some(format!("DECK {deck}    FX controls"));
-                }
-                continue;
+            if changed && !mode && notice.is_none() {
+                notice = Some(format!("DECK {deck}    FX controls"));
             }
-            let audio = loaded
-                .read()
-                .ok()
-                .and_then(|tracks| tracks[i].as_ref()?.audio.clone());
-            let Some(audio) = audio else {
-                if changed || press {
+            let Some(audio) = tracks[i].as_ref().and_then(|t| t.audio.as_ref()) else {
+                side.requested = Weak::new();
+                side.pending = false;
+                side.queued = false;
+                side.busy.set_bool(false);
+                side.usable.set_bool(false);
+                if (changed && mode) || press {
                     notice = Some(format!("DECK {deck}    STEMS · Load a track"));
                 }
                 continue;
             };
-            let weak = Arc::downgrade(&audio);
+            let weak = Arc::downgrade(audio);
             let switched = !side.requested.ptr_eq(&weak);
             if switched {
+                side.failed = false;
                 side.requested = weak.clone();
                 side.pending = false;
-                side.ready = false;
+                side.queued = false;
+                side.usable.set_bool(false);
             }
-            if audio.stems().is_some_and(|s| s.current().decoded() != 0) {
-                if changed || !side.ready {
-                    notice = Some(format!(
-                        "DECK {deck}   STEMS    Vocals / Music / Bass / Drums"
-                    ));
+            let requested = press || (mode && (changed || switched)) || (panel && switched);
+            let frame =
+                (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
+            let ready = audio.stems().is_some_and(|s| s.ready_at(frame));
+            let was_ready = side.usable.get_bool();
+            side.usable.set_bool(ready);
+            if ready {
+                if requested || (!was_ready && (mode || panel || side.queued)) {
+                    notice = Some(if mode {
+                        format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
+                    } else {
+                        format!("DECK {deck}   STEMS   Vocals / Instruments / Bass / Drums")
+                    });
                 }
-                side.ready = true;
+                side.busy.set_bool(false);
                 side.pending = false;
+                side.queued = false;
                 continue;
             }
-            if changed || switched || press {
-                notice = Some(format!("DECK {deck}    Preparing stems…"));
-                side.pending = true;
+            if side.failed && audio.stems().is_some() {
+                side.busy.set_bool(false);
+                if requested {
+                    notice = Some(format!("DECK {deck}    Reload this track to retry stems"));
+                }
+                continue;
+            }
+            if requested || (was_ready && (mode || panel)) {
+                notice = Some(format!("DECK {deck}    Preparing stems at the playhead…"));
+                if !side.queued && audio.stems().is_none() {
+                    side.pending = true;
+                }
             }
             if side.pending && audio.is_complete() && !audio.is_empty() && audio.stems().is_none() {
                 let job = Job {
@@ -153,7 +200,11 @@ impl Bank {
                     loaded: loaded.clone(),
                 };
                 match self.jobs.try_send(job) {
-                    Ok(()) => side.pending = false,
+                    Ok(()) => {
+                        side.failed = false;
+                        side.pending = false;
+                        side.queued = true;
+                    }
                     Err(mpsc::TrySendError::Full(_)) => (),
                     Err(mpsc::TrySendError::Disconnected(_)) => {
                         side.pending = false;
@@ -161,6 +212,8 @@ impl Bank {
                     }
                 }
             }
+            side.busy
+                .set_bool(side.pending || side.queued || audio.stems().is_some());
         }
         if let Some(text) = notice {
             w.set_stem_notice(text.into());

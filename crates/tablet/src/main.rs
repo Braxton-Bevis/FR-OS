@@ -35,6 +35,9 @@ mod models;
 mod navigation;
 #[cfg(test)]
 mod numark_ns6ii;
+mod online;
+mod online_file;
+mod online_pages;
 mod preferences;
 #[cfg(all(target_os = "ios", target_env = "sim"))]
 mod preview;
@@ -287,6 +290,7 @@ fn initials(track: &Track) -> String {
 
 /// The controls one deck is played with.
 struct DeckControls {
+    guard: opendj_engine::loader::LoadGuard,
     play: ControlHandle,
     cue: ControlHandle,
     cue_lit: ControlHandle,
@@ -312,7 +316,9 @@ impl DeckControls {
             reg.get(&g, item)
                 .unwrap_or_else(|| panic!("the engine has no {g},{item}"))
         };
+        reg.free("[Controls]", "AllowLoadWithFaderDown");
         Self {
+            guard: opendj_engine::loader::LoadGuard::for_deck(reg, deck).unwrap(),
             play: get("play"),
             cue: get("cue_default"),
             cue_lit: get("cue_indicator"),
@@ -549,8 +555,39 @@ fn show_effects(window: &AppWindow) {
     window.set_effects(ModelRc::new(VecModel::from(choices)));
 }
 
+/// The two granted sources and the iPad each have one browser. Moving
+/// the listing preserves its tree, filter, sort direction and folded nodes.
+/// Transport, Automix, scan generations and deck artwork stay global.
+#[derive(Default)]
+struct SavedBrowser {
+    root: PathBuf,
+    listing: library::Listing,
+    tracks: Vec<Arc<Track>>,
+    analysis: HashMap<PathBuf, PathBuf>,
+    cloud: HashSet<PathBuf>,
+    lists: Option<library::Lists>,
+    from_mac: HashSet<PathBuf>,
+    mac_note: String,
+    selected: i32,
+    folders: bool,
+}
+
+const LOCAL_SOURCE: usize = 2;
+
+fn source_label(path: &std::path::Path) -> SharedString {
+    if let Some(slot) = folder::slot_for(path) {
+        format!("USB {} · {}", slot + 1, folder::source_name(path)).into()
+    } else if path == local_music_folder() {
+        "iPad".into()
+    } else {
+        folder::source_name(path).into()
+    }
+}
+
 /// What the screen shows that isn't in a control.
 struct State {
+    active_source: usize,
+    saved: [Option<SavedBrowser>; 3],
     tracks: Vec<Arc<Track>>,
     /// The tree's open folder and the tracks listed from it.
     listing: library::Listing,
@@ -712,7 +749,9 @@ fn stem_info(track: &Track) -> DeckInfo {
                     .map(|(_, done)| done)
             })
             .unwrap_or(-1.0),
-        can_prepare_hq: file && !hq && !busy,
+        // HQ attaches a container before fetching the model. Keep a
+        // working fast layer underneath it even if that download fails.
+        can_prepare_hq: file && !hq && !busy && stems.is_some_and(|s| s.decoded() > 0),
         ..Default::default()
     }
 }
@@ -725,6 +764,39 @@ fn path_of(track: &Track) -> Option<&std::path::Path> {
 }
 
 impl State {
+    fn switch_source(
+        &mut self,
+        root: PathBuf,
+        selected: i32,
+        folders: bool,
+    ) -> Option<(i32, bool)> {
+        use std::mem::{replace, take};
+        let slot = folder::slot_for(&root).unwrap_or(LOCAL_SOURCE);
+        let old = replace(&mut self.active_source, slot);
+        self.saved[old] = Some(SavedBrowser {
+            root: replace(&mut self.folder, root),
+            listing: take(&mut self.listing),
+            tracks: take(&mut self.tracks),
+            analysis: take(&mut self.analysis),
+            cloud: take(&mut self.cloud),
+            lists: self.lists.take(),
+            from_mac: take(&mut self.from_mac),
+            mac_note: take(&mut self.mac_note),
+            selected,
+            folders,
+        });
+        self.status = None;
+        let cached = self.saved[slot].take().filter(|s| s.root == self.folder)?;
+        self.listing = cached.listing;
+        self.tracks = cached.tracks;
+        self.analysis = cached.analysis;
+        self.cloud = cached.cloud;
+        self.lists = cached.lists;
+        self.from_mac = cached.from_mac;
+        self.mac_note = cached.mac_note;
+        Some((cached.selected, cached.folders))
+    }
+
     /// The track on list row `row`.
     fn picked(&self, row: i32) -> Option<&Arc<Track>> {
         let i = *self.listing.shown.get(usize::try_from(row).ok()?)?;
@@ -798,19 +870,17 @@ fn scan(
     state: Rc<RefCell<State>>,
     startup: Option<(Rc<AudioEngine>, Rc<RefCell<cues::CueStore>>)>,
 ) {
-    let (folder, scan_id) = {
+    let (folder, scan_id, source_index) = {
         let mut s = state.borrow_mut();
         s.scan_id = s.scan_id.wrapping_add(1);
-        (s.folder.clone(), s.scan_id)
+        (s.folder.clone(), s.scan_id, s.active_source)
     };
     if let Some(w) = window.upgrade() {
         w.set_status("Reading your tracks…".into());
-        w.set_folder(folder_name(&folder).into());
-        w.set_source_name(if folder == local_music_folder() {
-            "iPad".into()
-        } else {
-            folder::source_name(&folder).into()
-        });
+        if state.borrow().tracks.is_empty() {
+            w.set_folder(folder_name(&folder).into());
+        }
+        w.set_source_name(source_label(&folder));
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let requested = folder.clone();
@@ -936,6 +1006,13 @@ fn scan(
         };
         let analysis = std::mem::take(&mut source.analysis);
         library::add_playlists(&mut lists, &mut note, source, &tracks);
+        // Resolve playlist file numbers before namespacing engine IDs.
+        // Grids on different drives must never share an undo history.
+        if source_index < LOCAL_SOURCE {
+            for t in &mut tracks {
+                Arc::make_mut(t).id |= (source_index + 1) << 32;
+            }
+        }
         let cloud: HashSet<PathBuf> = cloud.into_iter().collect();
         let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo, analysis));
         for path in &cloud {
@@ -993,6 +1070,19 @@ fn scan(
             } else {
                 status_text(cloud.len(), &note)
             });
+            let ui = w.global::<SourceUi>();
+            let playlists = lists.as_ref().map_or(0, library::Lists::playlist_count);
+            if source_index == 0 {
+                ui.set_usb1_tracks(tracks.len() as i32);
+                ui.set_usb1_playlists(playlists);
+            } else if source_index == 1 {
+                ui.set_usb2_tracks(tracks.len() as i32);
+                ui.set_usb2_playlists(playlists);
+            }
+            let selected = s.listing.selection(w.get_selected(), &s.tracks);
+            // Discard thumbnails that may have been requested against a
+            // cached version of this library while the rescan was running.
+            s.scan_id = s.scan_id.wrapping_add(1);
             s.analysis = analysis;
             s.tracks = tracks;
             s.cloud = cloud;
@@ -1001,8 +1091,12 @@ fn scan(
             s.mac_note = note;
             let s = &mut *s;
             s.listing.refresh(&s.folder, &s.tracks, s.lists.as_ref());
-            w.set_selected(0);
+            let row = selected.and_then(|mark| s.listing.find_selection(&mark, &s.tracks));
+            w.set_selected(row.unwrap_or(0));
             show_library(&w, s);
+            if let Some(row) = row {
+                w.invoke_show_row(row);
+            }
         },
     );
 }
@@ -1160,6 +1254,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
+    online::setup(&window, engine.clone(), decks.clone());
     // Desktop test rigs start with unloaded tracks and need the browser.
     #[cfg(not(target_os = "ios"))]
     window.set_panel(0);
@@ -1179,6 +1274,10 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let layers = layers.clone();
         window.on_select_layer(move |d| layers.select(d as usize));
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_load_faded(move |value| preferences::set_load_faded(&reg, value));
     }
     {
         let reg = registry.clone();
@@ -1251,14 +1350,17 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    let folder = music_folder();
     let state = Rc::new(RefCell::new(State {
+        active_source: folder::slot_for(&folder).unwrap_or(LOCAL_SOURCE),
+        saved: Default::default(),
         tracks: Vec::new(),
         listing: library::Listing::default(),
         on_decks: Vec::new(),
         overviews: Default::default(),
         covers: Default::default(),
         status: None,
-        folder: music_folder(),
+        folder,
         scan_id: 0,
         cloud: HashSet::new(),
         analysis: HashMap::new(),
@@ -1291,7 +1393,12 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let mut cue_keeper = cues::CueKeeper::new(&registry, DECKS);
 
+    // Return to Waveform only when the asynchronous replacement succeeds.
+    // An inaccessible file or a newly raised fader leaves the browser open.
+    let returning = Rc::new(RefCell::new(None));
     let load = {
+        let returning = returning.clone();
+        let loaded = engine.loaded_tracks();
         let (engine, state, window) = (engine.clone(), state.clone(), window.as_weak());
         let cue_store = cue_store.clone();
         let decks = decks.clone();
@@ -1310,8 +1417,19 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             // With the hot cues saved for it.
             let track = with_cues(track, &cue_store.borrow());
-            if decks[deck].play.get_bool() || !engine.load_track(deck, track) {
-                engine.alert("Pause the deck before loading another track".into());
+            if deck >= DECKS {
+                return;
+            }
+            if !decks[deck].guard.allows() {
+                engine.alert(decks[deck].guard.blocked_message().into());
+                return;
+            }
+            let previous = loaded
+                .read()
+                .ok()
+                .and_then(|t| t[deck].as_ref()?.audio.as_ref().map(Arc::downgrade));
+            if engine.load_track(deck, track.clone()) && w.get_panel() == 0 {
+                *returning.borrow_mut() = Some((deck, track, previous, s.folder.clone()));
             }
         }
     };
@@ -1435,10 +1553,15 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             let four = weak.upgrade().is_some_and(|w| w.get_four_channels());
             let visible = layers.visible();
-            if let Some(d) =
-                (0..DECKS).find(|&d| (four || visible.contains(&d)) && !decks[d].play.get_bool())
+            let candidates = (0..DECKS).filter(|d| four || visible.contains(d));
+            if let Some(d) = candidates
+                .clone()
+                .find(|&d| !decks[d].play.get_bool())
+                .or_else(|| candidates.clone().find(|&d| decks[d].guard.allows()))
             {
                 load(d);
+            } else if let Some(w) = weak.upgrade() {
+                w.set_status(decks[visible[0]].guard.blocked_message().into());
             }
         });
     }
@@ -1534,9 +1657,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut frames = 0u32;
         let mut last_frame = Instant::now();
         let mut shown_queue = u64::MAX;
-        // The waveform of a parked deck only changes with the track, the
-        // analysis, the play position or the display settings.
-        let mut details = [const { None }; DECKS];
+        // Keep the same model throughout playback. Only notify rows that
+        // changed. Replacing the full model makes Slint rebind every deck.
+        let deck_rows = Rc::new(VecModel::from(vec![DeckView::default(); DECKS]));
+        window.set_decks(ModelRc::from(deck_rows.clone()));
+        let mut details: [wave::ScrollCache; DECKS] = Default::default();
+        let mut deck_info: [(usize, DeckInfo); DECKS] = Default::default();
+        let mut source_names: [(usize, SharedString); DECKS] = Default::default();
         #[cfg(all(target_os = "ios", target_env = "sim"))]
         let mut preview = preview::Preview::enabled(&window);
         frame.start(
@@ -1598,7 +1725,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 feedback.update(&w, now);
                 stem_bank.update(&w, &loaded, now);
                 if frames.is_multiple_of(4) {
-                    if w.get_panel() == 0 {
+                    if w.get_panel() == 0 && !w.global::<SourceUi>().get_shown() {
                         artwork.update(&w, &state.borrow());
                     } else {
                         artwork.pause();
@@ -1619,21 +1746,28 @@ fn main() -> Result<(), slint::PlatformError> {
 
                 // A folder just picked: list its tracks.
                 if let Some(picked) = folder::take_picked() {
-                    // Clear old paths immediately. A LOAD while the next scan
-                    // is in flight must never target the previous volume.
-                    {
+                    artwork.pause();
+                    let restored = {
                         let mut s = state.borrow_mut();
-                        s.folder = picked;
-                        s.listing = library::Listing::default();
-                        s.tracks.clear();
-                        s.analysis.clear();
-                        s.lists = None;
-                        s.cloud.clear();
-                        s.status = None;
-                        s.mac_note.clear();
+                        let restored =
+                            s.switch_source(picked, w.get_selected(), w.get_folders_focused());
+                        w.set_selected(restored.map_or(0, |(row, _)| row));
+                        w.set_source_name(source_label(&s.folder));
+                        w.global::<FilesUi>()
+                            .set_recursive(s.listing.includes_subfolders());
                         show_library(&w, &s);
+                        restored.map(|(_, folders)| {
+                            (s.listing.query.clone(), s.listing.section(), folders)
+                        })
+                    };
+                    if let Some((query, section, folders)) = restored {
+                        w.invoke_restore_source_view(query.into(), section, folders);
+                        if w.get_selected() >= 0 {
+                            w.invoke_show_row(w.get_selected());
+                        }
+                    } else {
+                        w.invoke_source_open();
                     }
-                    w.invoke_source_open();
                     scan(window_weak.clone(), state.clone(), None);
                 }
                 // Every few seconds: the iCloud tracks that have arrived.
@@ -1641,6 +1775,31 @@ fn main() -> Result<(), slint::PlatformError> {
                     arrived(&w, &mut state.borrow_mut());
                 }
 
+                {
+                    let mut request = returning.borrow_mut();
+                    if let Some((deck, requested, previous, root)) = request.as_ref() {
+                        if w.get_panel() != 0 || *root != state.borrow().folder {
+                            request.take();
+                        } else if opendj_engine::loader::asked(*deck).is_none() {
+                            let changed = loaded.read().is_ok_and(|t| {
+                                t[*deck].as_ref().is_some_and(|new| {
+                                    new.id == requested.id
+                                        && path_of(new) == path_of(requested)
+                                        && new.audio.as_ref().is_some_and(|a| {
+                                            previous
+                                                .as_ref()
+                                                .is_none_or(|old| !old.ptr_eq(&Arc::downgrade(a)))
+                                        })
+                                })
+                            });
+                            if changed {
+                                layers.select(*deck);
+                                w.set_panel(3);
+                            }
+                            request.take();
+                        }
+                    }
+                }
                 // The browser and the controller follow the same picker.
                 let mut nav = Browser {
                     panel: w.get_panel(),
@@ -1648,34 +1807,49 @@ fn main() -> Result<(), slint::PlatformError> {
                 };
                 let view = maximize.get_bool();
                 let layout_step = take(&layout) as i32;
-                if view != maximized || layout_step == 1 {
+                let steps: f64 = browse.iter().map(|(c, sign)| take(c) * sign).sum();
+                let back_pressed = back.pressed();
+                let enter_pressed = next.pressed() | enter.pressed();
+                let source = w.global::<SourceUi>();
+                let selecting = source.get_shown() && source.get_mode() == 0;
+                let view_pressed = view != maximized || layout_step == 1;
+                if selecting {
+                    let highlight =
+                        navigation::source_step(source.get_highlight(), steps.round() as i32);
+                    source.set_highlight(highlight);
+                    if back_pressed || view_pressed {
+                        source.set_shown(false);
+                    } else if enter_pressed {
+                        source.set_shown(false);
+                        source.invoke_select_slot(highlight);
+                    }
+                } else if view_pressed {
                     nav.view();
                 }
                 if layout_step == 2 {
                     w.set_four_channels(true);
                 }
-                if back.pressed() {
+                if !selecting && back_pressed {
                     nav.open(true);
                 }
-                if next.pressed() | enter.pressed() {
+                if !selecting && enter_pressed {
                     nav.open(false);
                 }
                 let zoom_step = i32::from(zoom_out.pressed()) - i32::from(zoom_in.pressed());
                 if zoom_step != 0 {
                     w.set_zoom_index((w.get_zoom_index() + zoom_step).clamp(0, 4));
                 }
-                if enqueue.pressed() {
+                if enqueue.pressed() && !selecting {
                     w.invoke_queue_add(w.get_selected());
                 }
-                if let Some(column) = controller_column(take(&sort) as i32) {
+                if let Some(column) = controller_column(take(&sort) as i32).filter(|_| !selecting) {
                     nav.open(false);
                     // A simultaneous encoder step starts from the highlighted
                     // track's new position in the reordered list.
                     w.invoke_sort(column);
                 }
-                let steps: f64 = browse.iter().map(|(c, sign)| take(c) * sign).sum();
                 let target = nav.turn(
-                    steps.round() as i32,
+                    if selecting { 0 } else { steps.round() as i32 },
                     (w.get_current_folder(), w.get_folders().row_count()),
                     (w.get_selected(), w.get_rows().row_count()),
                 );
@@ -1685,7 +1859,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if w.get_folders_focused() != nav.folders {
                     w.set_folders_focused(nav.folders);
                 }
-                let widget = if nav.folders { 2. } else { 3. };
+                let widget = if selecting || nav.folders { 2. } else { 3. };
                 if focus.get() != widget {
                     focus.set(widget);
                 }
@@ -1703,7 +1877,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     None => {}
                 }
                 for (d, button) in loads.iter_mut().enumerate() {
-                    if button.pressed() {
+                    if button.pressed() && !selecting {
                         load(d);
                     }
                 }
@@ -1828,30 +2002,33 @@ fn main() -> Result<(), slint::PlatformError> {
                     } else {
                         seconds
                     };
-                    let key = (id, finest, look.get(), center, span, width, wave_height);
-                    let detail_image = if w.get_panel() == 0 {
+                    let detail_image = if w.get_panel() == 0 || selecting {
                         Image::default()
                     } else {
-                        match &details[d] {
-                            Some((last, image)) if last == &key => Image::clone(image),
-                            _ => {
-                                let image = Image::from_rgba8(wave::detail(
-                                    track,
-                                    look.get(),
-                                    center,
-                                    span,
-                                    width,
-                                    wave_height,
-                                ));
-                                details[d] = Some((key, image.clone()));
-                                image
+                        details[d].draw(track, look.get(), center, span, width, wave_height)
+                    };
+                    // A deck keeps the label of the drive that loaded it.
+                    // No volume metadata lookups on the scrolling hot path.
+                    if source_names[d].0 != id {
+                        let source = match path_of(track) {
+                            Some(p) if folder::slot_for(p).is_some() => source_label(p),
+                            Some(p) if p.starts_with(&s.folder) => w.get_source_name(),
+                            None if matches!(
+                                &track.source,
+                                opendj_engine::Source::Stream { .. }
+                            ) =>
+                            {
+                                "HTTPS".into()
                             }
-                        }
-                    };
-                    let source = match path_of(track) {
-                        Some(p) if p.starts_with(&s.folder) => w.get_source_name(),
-                        _ => "Files".into(),
-                    };
+                            _ => "Files".into(),
+                        };
+                        source_names[d] = (id, source);
+                    }
+                    // Prepare/status and model progress don't need 60 Hz
+                    // polling or a new pair of Slint lists on every tick.
+                    if deck_info[d].0 != id || frames.is_multiple_of(12) {
+                        deck_info[d] = (id, stem_info(track));
+                    }
                     let bpm_text = if bpm > 0. && bpm.is_finite() {
                         format!("{bpm:.1}")
                     } else {
@@ -1864,9 +2041,13 @@ fn main() -> Result<(), slint::PlatformError> {
                     let remain_ms = remain_text.len() - 4;
                     views.push(DeckView {
                         loaded: true,
-                        source_name: source,
+                        source_name: source_names[d].1.clone(),
                         wave_ready: finest > 0,
-                        number: format!("{:02}", track.id.saturating_add(1)).into(),
+                        number: if matches!(&track.source, opendj_engine::Source::Stream { .. }) {
+                            "–".into()
+                        } else {
+                            format!("{:02}", (track.id & 0xffff_ffff).saturating_add(1)).into()
+                        },
                         bars: c.bars(track, seconds).into(),
                         title: track.title.clone().into(),
                         artist: track.artist.clone().into(),
@@ -1901,11 +2082,15 @@ fn main() -> Result<(), slint::PlatformError> {
                         } else {
                             0.0
                         },
-                        info: stem_info(track),
+                        info: deck_info[d].1.clone(),
                         wave: detail_image,
                     });
                 }
-                w.set_decks(ModelRc::new(VecModel::from(views)));
+                for (d, view) in views.into_iter().enumerate() {
+                    if deck_rows.row_data(d).as_ref() != Some(&view) {
+                        deck_rows.set_row_data(d, view);
+                    }
+                }
                 automix.borrow().show(&w, &tracks);
                 #[cfg(all(target_os = "ios", target_env = "sim"))]
                 if let Some(check) = preview.as_mut() {

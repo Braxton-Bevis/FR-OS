@@ -118,6 +118,21 @@ pub struct Lists {
 }
 
 impl Lists {
+    pub fn playlist_count(&self) -> i32 {
+        let usb = self.portable.iter().filter(|n| n.kind == 2).count();
+        let mac = self
+            .lists
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.kind,
+                    PlaylistKind::List | PlaylistKind::Smart | PlaylistKind::Crate
+                )
+            })
+            .count();
+        (usb + mac) as i32
+    }
+
     pub fn from_mac(lists: Vec<Playlist>, tracks: HashMap<i64, Vec<usize>>) -> Self {
         Self {
             lists,
@@ -228,6 +243,45 @@ pub struct Listing {
 }
 
 impl Listing {
+    pub fn section(&self) -> i32 {
+        self.category
+    }
+
+    pub fn includes_subfolders(&self) -> bool {
+        !self.direct_only
+    }
+
+    // The file index can move on rescan. Preserve which copy of a song
+    // in a playlist the DJ picked even when its row number changes.
+    pub fn selection(&self, selected: i32, tracks: &[Arc<Track>]) -> Option<(PathBuf, usize)> {
+        let row = usize::try_from(selected).ok()?;
+        let index = *self.shown.get(row)?;
+        let path = path_of(tracks.get(index)?)?.to_owned();
+        let occurrence = self.shown[..row].iter().filter(|&&i| i == index).count();
+        Some((path, occurrence))
+    }
+
+    pub fn find_selection(
+        &self,
+        selected: &(PathBuf, usize),
+        tracks: &[Arc<Track>],
+    ) -> Option<i32> {
+        let index = tracks
+            .iter()
+            .position(|t| path_of(t) == Some(selected.0.as_path()))?;
+        let mut rows = self
+            .shown
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &i)| (i == index).then_some(row as i32));
+        let first = rows.next()?;
+        Some(if selected.1 == 0 {
+            first
+        } else {
+            rows.nth(selected.1 - 1).unwrap_or(first)
+        })
+    }
+
     /// Builds the tree again after a scan, keeping the open row: All
     /// Tracks; with the Mac's library, its crates, playlists and imported
     /// lists; then the music folder's folders.
@@ -730,6 +784,23 @@ mod tests {
             Arc::new(t)
         })
         .collect()
+    }
+
+    #[test]
+    fn source_change_preserves_the_occurrence_and_distinguishes_identical_filenames() {
+        let mut one = sort_tracks(Path::new("/usb1"));
+        let two = sort_tracks(Path::new("/usb2"));
+        let mut listing = Listing::default();
+        listing.shown = vec![2, 0, 1, 0];
+        let mark = listing.selection(3, &one).unwrap();
+        assert_eq!(listing.find_selection(&mark, &two), None);
+        one.swap(0, 2);
+        listing.shown = vec![2, 1, 2, 0];
+        assert_eq!(listing.find_selection(&mark, &one), Some(2));
+        listing.shown = vec![1, 2];
+        assert_eq!(listing.find_selection(&mark, &one), Some(1));
+        assert!(listing.selection(-1, &one).is_none());
+        assert!(listing.selection(2, &one).is_none());
     }
 
     #[test]

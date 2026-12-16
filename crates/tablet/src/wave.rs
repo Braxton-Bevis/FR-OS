@@ -13,6 +13,7 @@
 
 use opendj_engine::{Track, Waveform};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
+use std::sync::{Arc, Weak};
 
 /// Slint supplies black or the active loop's orange behind the waveform.
 /// The same raster is reusable while a paused deck's loop changes.
@@ -525,10 +526,69 @@ pub fn overview(
     buffer
 }
 
+/// Cached raster for one playhead. The weak reference keeps track identity
+/// unambiguous without retaining decoded audio after a deck is unloaded.
+#[derive(Default)]
+pub struct ScrollCache {
+    track: Weak<Track>,
+    look: Look,
+    span: f64,
+    previous: Option<Raster>,
+    image: slint::Image,
+}
+
+struct Raster {
+    first: f64,
+    pixels: SharedPixelBuffer<Rgba8Pixel>,
+    grid_complete: bool,
+}
+
+fn first_column(track: &Track, at: f64, span: f64, width: u32) -> f64 {
+    let rate = track.waveform.bins_per_second;
+    let per_pixel = span * rate / width as f64;
+    if !per_pixel.is_finite() || per_pixel <= 0.0 {
+        return f64::NAN;
+    }
+    (at * rate / per_pixel).round() - (width / 2) as f64
+}
+
+impl ScrollCache {
+    pub fn draw(
+        &mut self,
+        track: &Arc<Track>,
+        look: Look,
+        at: f64,
+        span: f64,
+        width: u32,
+        height: u32,
+    ) -> slint::Image {
+        let first = first_column(track, at, span, width);
+        let previous = self.previous.as_ref().filter(|r| {
+            self.track.as_ptr() == Arc::as_ptr(track)
+                && self.look == look
+                && self.span == span
+                && height != 0
+                && r.pixels.width() == width
+                && r.pixels.height() == height
+        });
+        if previous.is_some_and(|r| r.first == first) {
+            return self.image.clone();
+        }
+        let frame = raster(track, look, first, span, width, height, previous);
+        self.image = slint::Image::from_rgba8(frame.pixels.clone());
+        self.previous = Some(frame);
+        self.track = Arc::downgrade(track);
+        self.look = look;
+        self.span = span;
+        self.image.clone()
+    }
+}
+
 /// `span` seconds of the track centred on `at`, with short white beat
 /// ticks and red downbeats on both edges. The columns are fixed to the
 /// track and the view moves a whole pixel at a time, as on the desktop, so
 /// the outline doesn't shimmer as it scrolls.
+#[allow(dead_code)]
 pub fn detail(
     track: &Track,
     look: Look,
@@ -537,16 +597,39 @@ pub fn detail(
     width: u32,
     height: u32,
 ) -> SharedPixelBuffer<Rgba8Pixel> {
-    let mut buffer = blank(width, height);
+    raster(
+        track,
+        look,
+        first_column(track, at, span, width),
+        span,
+        width,
+        height,
+        None,
+    )
+    .pixels
+}
+
+fn raster(
+    track: &Track,
+    look: Look,
+    first: f64,
+    span: f64,
+    width: u32,
+    height: u32,
+    previous: Option<&Raster>,
+) -> Raster {
+    let mut frame = Raster {
+        first,
+        pixels: blank(width, height),
+        grid_complete: true,
+    };
     let w = &track.waveform;
     let rate = w.bins_per_second;
-    if !rate.is_finite() || rate <= 0.0 || span <= 0.0 || width == 0 || height == 0 {
-        return buffer;
+    if !first.is_finite() || rate <= 0.0 || span <= 0.0 || width == 0 || height == 0 {
+        return frame;
     }
-    let pixels = buffer.make_mut_slice();
+    let pixels = frame.pixels.make_mut_slice();
     let per_pixel = span * rate / width as f64;
-    // The first column, snapped to whole columns of the track.
-    let first = (at * rate / per_pixel).round() - (width / 2) as f64;
     let bin_of = |x: f64| (first + x) * per_pixel;
     let half = height as f32 / 2.0;
     let k = (height as f32 / 84.0).max(1.0);
@@ -559,11 +642,12 @@ pub fn detail(
         if beat_px > 4.0 * k as f64 {
             let mut beat = track.beat_at(start).ceil();
             // Bound the work even if a malformed imported beat map stops advancing.
-            for _ in 0..=256 {
+            for tick in 0..=256 {
                 let s = track.seconds_at(beat);
                 if s > end || s > track.duration || !s.is_finite() {
                     break;
                 }
+                frame.grid_complete = tick < 256;
                 if s >= 0.0 {
                     let x = (s * rate / per_pixel - first).round() as i64;
                     let bar = (beat as i64).rem_euclid(4) == 0;
@@ -588,12 +672,35 @@ pub fn detail(
     }
 
     let Some(finest) = w.levels.first().filter(|l| !l.is_empty()) else {
-        return buffer;
+        return frame;
     };
     let close = close_zoom(per_pixel);
     let wave_span = (half - 1.0) * WAVE_TOP;
     let len = finest.len() as f64;
-    for x in 0..width {
+    // Draw the grid first, including ticks straddling the seam. Overwrite
+    // it with finished pixels only where the previous view saw the same
+    // grid. A three-pixel tick can be clipped at either view's left edge.
+    // A truncated grid (pathological beat map) must be rendered afresh.
+    let mut copied = 0..0;
+    if let Some(old) = previous.filter(|r| r.grid_complete && frame.grid_complete) {
+        let delta = first - old.first;
+        if delta.abs() < width as f64 {
+            let src = delta.max(0.) as usize;
+            let dst = (-delta).max(0.) as usize;
+            let stride = width as usize;
+            let count = stride - src - dst;
+            if count > 3 {
+                for (new, prior) in pixels
+                    .chunks_exact_mut(stride)
+                    .zip(old.pixels.as_slice().chunks_exact(stride))
+                {
+                    new[dst + 3..dst + count].copy_from_slice(&prior[src + 3..src + count]);
+                }
+                copied = (dst + 3) as u32..(dst + count) as u32;
+            }
+        }
+    }
+    for x in (0..copied.start).chain(copied.end..width) {
         let a = bin_of(x as f64);
         let b = a + per_pixel;
         if b <= 0.0 || a >= len {
@@ -620,7 +727,7 @@ pub fn detail(
             &ink(&s, &before, look, false, close),
         );
     }
-    buffer
+    frame
 }
 
 #[cfg(test)]
@@ -683,6 +790,33 @@ mod tests {
             assert_eq!((img.width(), img.height()), (400, 100));
             assert!(row(&img, 50).iter().any(|p| *p != CLEAR));
         }
+    }
+
+    #[test]
+    fn scrolling_matches_full_frames_in_both_directions_and_across_seeks() {
+        let t = Arc::new(track());
+        let mut cache = ScrollCache::default();
+        for style in [Style::Rgb, Style::Bands, Style::Mono] {
+            let look = Look { style, palette: 1 };
+            for (span, w, h) in [(4., 400, 84), (1.7, 511, 57), (0.25, 401, 99)] {
+                for at in [
+                    0., 0.012, 1.99, 2., 2.01, 2.038, 2.01, 2., 1.99, 9.98, 10., 9.97,
+                ] {
+                    let _ = cache.draw(&t, look, at, span, w, h);
+                    let actual = cache.previous.as_ref().unwrap().pixels.as_slice();
+                    let full = detail(&t, look, at, span, w, h);
+                    assert!(actual == full.as_slice(), "{style:?} at {at}, span {span}");
+                }
+            }
+        }
+        let mut changed = track();
+        changed.first_beat = 0.1;
+        let changed = Arc::new(changed);
+        let look = Look::default();
+        let _ = cache.draw(&t, look, 4., 2., 400, 92);
+        let _ = cache.draw(&changed, look, 4., 2., 400, 92);
+        let expected = detail(&changed, look, 4., 2., 400, 92);
+        assert!(cache.previous.as_ref().unwrap().pixels.as_slice() == expected.as_slice());
     }
 
     #[test]

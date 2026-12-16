@@ -34,7 +34,15 @@ pub fn restore(reg: &ControlRegistry) {
     restore_from(reg, &settings::load());
 }
 
+pub fn set_load_faded(reg: &ControlRegistry, on: bool) {
+    reg.free("[Controls]", "AllowLoadWithFaderDown")
+        .set_bool(on);
+    settings::save(|v| v["load_with_fader_down"] = json!(on));
+}
+
 fn restore_from(reg: &ControlRegistry, v: &Value) {
+    reg.free("[Controls]", "AllowLoadWithFaderDown")
+        .set_bool(v["load_with_fader_down"].as_bool().unwrap_or(true));
     let enabled = v["crossfader_enabled"].as_bool().unwrap_or(true);
     let reverse = v["crossfader_reverse"].as_bool().unwrap_or(false);
     let curve = v["crossfader_curve"]
@@ -124,6 +132,16 @@ pub fn set_tempo_range(reg: &ControlRegistry, index: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn faded_load_defaults_on_and_remembers_off() {
+        let reg = ControlRegistry::new();
+        let setting = reg.free("[Controls]", "AllowLoadWithFaderDown");
+        restore_from(&reg, &json!({}));
+        assert!(setting.get_bool());
+        restore_from(&reg, &json!({"load_with_fader_down":false}));
+        assert!(!setting.get_bool());
+    }
 
     #[test]
     fn restore_handles_existing_and_invalid_settings_and_preserves_the_fader() {

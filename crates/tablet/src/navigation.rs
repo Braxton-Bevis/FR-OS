@@ -14,6 +14,19 @@ pub fn controller_column(key: i32) -> Option<i32> {
     }
 }
 
+/// SOURCE rows are USB 1, USB 2, then the local iPad library.
+pub fn source_step(highlight: i32, steps: i32) -> i32 {
+    let row: i32 = match highlight {
+        0 => 0,
+        1 => 1,
+        _ => 2,
+    };
+    match row.saturating_add(steps).clamp(0, 2) {
+        2 => -1,
+        n => n,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Folder(i32),
@@ -59,6 +72,17 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::{controller_column, Browser, Target::*};
+
+    #[test]
+    fn source_dial_keeps_one_two_ipad_order_and_clamps() {
+        use super::source_step;
+        assert_eq!(source_step(0, 1), 1);
+        assert_eq!(source_step(1, 1), -1);
+        assert_eq!(source_step(-1, -1), 1);
+        assert_eq!(source_step(1, -1), 0);
+        assert_eq!(source_step(1, i32::MIN), 0);
+        assert_eq!(source_step(-1, i32::MAX), -1);
+    }
 
     #[test]
     fn view_dial_back_and_enter_share_the_visible_focus() {

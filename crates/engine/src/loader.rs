@@ -100,7 +100,7 @@ pub fn asked(deck: usize) -> Option<Arc<Track>> {
 
 /// Ends the wait for `track` on `deck` (on it, or its load gave up), unless
 /// another track was asked for since; how long it waited.
-fn answered(deck: usize, track: &Track) -> Option<Duration> {
+pub(crate) fn answered(deck: usize, track: &Track) -> Option<Duration> {
     let mut asked = ASKED.lock().unwrap();
     let slot = asked.get_mut(deck)?;
     if !slot
@@ -332,9 +332,67 @@ fn with_grid(t: &mut Track, base: &Track, analysis: &Analysis) {
     t.info.grid_from = "analysis".into();
 }
 
+/// Optional tablet protection. A parked channel is safe only at the
+/// physical zero of that deck's own fader, independently of master and XF.
+pub struct LoadGuard {
+    play: opendj_control::ControlHandle,
+    volume: opendj_control::ControlHandle,
+    enabled: opendj_control::ControlHandle,
+}
+
+impl LoadGuard {
+    pub fn for_deck(reg: &opendj_control::ControlRegistry, deck: usize) -> Option<Self> {
+        let enabled = reg.get("[Controls]", "AllowLoadWithFaderDown")?;
+        let group = crate::deck_group(deck);
+        Some(Self {
+            play: reg.get(&group, "play")?,
+            volume: reg.get(&group, "volume")?,
+            enabled,
+        })
+    }
+
+    pub fn allows(&self) -> bool {
+        !self.play.get_bool() || (self.enabled.get_bool() && self.volume.get() == 0.)
+    }
+
+    pub fn blocked_message(&self) -> &'static str {
+        if self.enabled.get_bool() {
+            "Pause the deck or lower its channel fader all the way."
+        } else {
+            "Pause the deck before loading another track."
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn tablet_load_guard_rechecks_only_the_target_channel() {
+    let reg = opendj_control::ControlRegistry::new();
+    let _engine = crate::engine::Engine::new(&reg, 48000.);
+    let enabled = reg.free("[Controls]", "AllowLoadWithFaderDown");
+    enabled.set_bool(true);
+    let guard = LoadGuard::for_deck(&reg, 1).unwrap();
+    let volume = reg.get("[Channel2]", "volume").unwrap();
+    assert!(guard.allows());
+    reg.get("[Channel2]", "play").unwrap().set_bool(true);
+    reg.get("[Channel1]", "volume").unwrap().set(0.);
+    assert!(!guard.allows());
+    volume.set(0.);
+    assert!(guard.allows());
+    volume.set(1. / 16383.);
+    assert!(!guard.allows());
+    volume.set(0.);
+    enabled.set_bool(false);
+    assert!(!guard.allows());
+    reg.get("[Channel2]", "play").unwrap().set_bool(false);
+    assert!(guard.allows());
+}
+
 pub(crate) struct LoadRequest {
     pub deck: usize,
     pub track: Arc<Track>,
+    pub buffered: Option<Arc<Audio>>,
+    pub guard: Option<LoadGuard>,
 }
 
 /// What the loading threads share.
@@ -719,7 +777,14 @@ pub(crate) fn run(
                     }
                 }
                 let _answer = Answer(req.deck, &req.track);
-                let result = load(&shared, req.deck, generation, &req.track);
+                let result = load(
+                    &shared,
+                    req.deck,
+                    generation,
+                    &req.track,
+                    req.buffered,
+                    req.guard,
+                );
                 if let Err(e) = result {
                     eprintln!("could not load track: {e}");
                     let name = if req.track.title.is_empty() {
@@ -741,7 +806,14 @@ pub(crate) fn run(
 
 /// Loads `base` on `deck`: on the deck as soon as the file is open, then
 /// decoded and analysed, with the UI and engine kept up to date.
-fn load(shared: &Arc<Shared>, deck: usize, generation: u64, base: &Track) -> Result<(), String> {
+fn load(
+    shared: &Arc<Shared>,
+    deck: usize,
+    generation: u64,
+    base: &Track,
+    buffered: Option<Arc<Audio>>,
+    guard: Option<LoadGuard>,
+) -> Result<(), String> {
     let latest = || shared.is_latest(deck, generation);
     let path = match &base.source {
         Source::File(p) => Some(p.as_path()),
@@ -757,7 +829,15 @@ fn load(shared: &Arc<Shared>, deck: usize, generation: u64, base: &Track) -> Res
     let mut decoder = None;
     let audio = match (&base.source, path) {
         (Source::Synth { seed }, _) => Arc::new(synth::render(base, *seed)),
-        (Source::Stream { service, id }, _) => crate::streams::decode(service, id)?,
+        (Source::Stream { service, id }, _) => match buffered {
+            Some(audio) => {
+                audio.protect(crate::Protection {
+                    service: service.clone(),
+                });
+                audio
+            }
+            None => crate::streams::decode(service, id)?,
+        },
         (_, Some(path)) => {
             let d = Decoder::open(path)?;
             if d.length_known() {
@@ -804,6 +884,11 @@ fn load(shared: &Arc<Shared>, deck: usize, generation: u64, base: &Track) -> Res
         None => {}
     }
     let first = Arc::new(first);
+    // Opening a slow drive can take seconds. Respect playback, the
+    // live fader and the current setting again at the point of handoff.
+    if let Some(guard) = guard.filter(|g| !g.allows()) {
+        return Err(guard.blocked_message().into());
+    }
     if !shared.put_on_deck(deck, generation, first.clone()) {
         return Ok(());
     }
@@ -1222,6 +1307,8 @@ mod tests {
             .send(LoadRequest {
                 deck: 0,
                 track: track.clone(),
+                buffered: None,
+                guard: None,
             })
             .unwrap();
         let mut first = None;
@@ -1238,7 +1325,14 @@ mod tests {
         assert_eq!(cue.get(), analysed.first_beat);
 
         // Loaded again: the cached tempo and waveform come with it.
-        requests.send(LoadRequest { deck: 0, track }).unwrap();
+        requests
+            .send(LoadRequest {
+                deck: 0,
+                track,
+                buffered: None,
+                guard: None,
+            })
+            .unwrap();
         run_until(&mut engine, || {
             deck(&loaded).is_some_and(|t| {
                 !Arc::ptr_eq(t.audio.as_ref().unwrap(), analysed.audio.as_ref().unwrap())
@@ -1321,6 +1415,8 @@ mod tests {
             .send(LoadRequest {
                 deck: n,
                 track: track.clone(),
+                buffered: None,
+                guard: None,
             })
             .unwrap();
         run_until(&mut engine, || loaded.read().unwrap()[n].is_some());

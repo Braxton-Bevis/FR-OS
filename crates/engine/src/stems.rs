@@ -200,6 +200,16 @@ impl Stems {
         self.frame_at(i).is_some()
     }
 
+    /// Enough separated audio around the playhead for the renderer and
+    /// pitch shifter. A chunk at a previous cue doesn't count after a seek.
+    pub fn ready_at(&self, frame: usize) -> bool {
+        let margin = self.sample_rate as usize / 3;
+        self.has_around(frame, margin)
+            || self
+                .ready_upgrade()
+                .is_some_and(|up| up.has_around(frame, margin))
+    }
+
     /// Whether the frames from `margin` before `i` to `margin` after are
     /// there (the end of the track counts as there).
     pub(crate) fn has_around(&self, i: usize, margin: usize) -> bool {
@@ -207,7 +217,7 @@ impl Stems {
             return true;
         }
         // Past the end of the track there is nothing to wait for.
-        let to = (i + margin).min(self.frames.saturating_sub(1));
+        let to = i.saturating_add(margin).min(self.frames.saturating_sub(1));
         let from = i.saturating_sub(margin).min(to);
         (from / CHUNK..=to / CHUNK).all(|k| self.chunks.get(k).is_some_and(|c| c.get().is_some()))
     }
@@ -438,6 +448,41 @@ impl Stems {
             }
             None => a,
         }
+    }
+
+    /// The tablet's part switches must isolate the selected voices even
+    /// when the estimated stems don't sum to the original. Use only the
+    /// selected estimates after a mute. Fade their shared gain into the
+    /// original so restoring ALL gives back the untouched track.
+    #[cfg(any(target_os = "ios", test))]
+    #[inline]
+    pub(crate) fn tablet_mix(
+        &self,
+        up: Option<&Stems>,
+        w: f32,
+        i: usize,
+        gains: &[f32; MAX_STEMS],
+        original: impl FnOnce() -> [f32; 2],
+    ) -> [f32; 2] {
+        let gains_used = &gains[..self.count()];
+        if gains_used.iter().all(|&g| g == 0.) {
+            return [0.; 2];
+        }
+        let available = self.has(i);
+        let upgrade = up.filter(|u| u.has(i));
+        if !available && upgrade.is_none() {
+            // A seek can leave the prepared region during separation.
+            return original();
+        }
+        let common = gains_used.iter().copied().fold(1.0_f32, f32::min).max(0.);
+        let weights = gains.map(|g| g - common);
+        let mut out = self.solo_blend(upgrade, if available { w } else { 1.0 }, i, &weights);
+        if common > 0. {
+            let dry = original();
+            out[0] += dry[0] * common;
+            out[1] += dry[1] * common;
+        }
+        out
     }
 
     /// Frame `i` of only the stems with a weight, each scaled by it, with
@@ -1436,6 +1481,28 @@ pub(crate) fn run_demucs(path: &Path) -> Result<StemSource, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tablet_stem_solo_excludes_residual_and_tracks_seek_readiness() {
+        let mut info = default_info();
+        split_drums(&mut info);
+        let stems = Stems::separated(info, 44100, 2 * CHUNK, Quality::Fast);
+        let frame = [[2048; 2], [4096; 2], [8192; 2], [1024; 2], [512; 2]];
+        stems.fill(0, vec![frame; CHUNK].into_boxed_slice());
+        assert!(stems.ready_at(0));
+        assert!(!stems.ready_at(CHUNK - 1));
+        assert!(!stems.ready_at(CHUNK + 25000));
+        let mix = |g| stems.tablet_mix(None, 0., 0, &g, || [0.8; 2]);
+        assert_eq!(mix([1.; 5]), [0.8; 2]);
+        assert_eq!(mix([0.; 5]), [0.; 2]);
+        for (k, expected) in [(1, 0.125), (2, 0.25), (3, 0.03125)] {
+            let mut g = [0.; 5];
+            g[k] = 1.;
+            assert_eq!(mix(g), [expected; 2]);
+        }
+        assert_eq!(mix([1., 0., 0., 0., 1.]), [2560. / 32768.; 2]);
+        assert_eq!(mix([0.5; 5]), [0.4; 2]);
+    }
 
     #[test]
     fn vocal_levels_come_from_the_vocal_stem() {

@@ -113,6 +113,10 @@ pub fn stem_fx_group(deck: usize, stem: usize) -> String {
 pub(crate) struct DeckControls {
     /// Stems in the loaded track (0 without stems).
     pub(crate) stem_count: ControlHandle,
+    pub(crate) tablet_stems: ControlHandle,
+    pub(crate) stem_revision: ControlHandle,
+    pub(crate) stem_ready: ControlHandle,
+    pub(crate) stem_fx_mode: ControlHandle,
     pub(crate) stems: [StemControls; crate::stems::MAX_STEMS],
     /// The effect sent stems go into: 1 Echo, 2 Reverb, 3 Roll, 4 Trans
     /// (see [`crate::effects::STEM_FX`]).
@@ -441,8 +445,11 @@ impl DeckControls {
         rolls.push((0.0, reg.push(g, "beatlooproll_activate"), Edge::default()));
         // The STEMS pads' Stems FX layer, where a stem's pad echoes it out
         // instead of muting it; the screen and controllers share it.
-        reg.toggle(g, "stem_fx_mode");
         Self {
+            tablet_stems: reg.free("[Master]", "tablet_stems"),
+            stem_revision: reg.free(g, "stem_revision"),
+            stem_ready: reg.free(g, "stem_ready"),
+            stem_fx_mode: reg.toggle(g, "stem_fx_mode"),
             stem_count: reg.indicator(g, "stem_count", crate::stems::MAX_STEMS as f64),
             stems: std::array::from_fn(|s| {
                 let sg = stem_group(deck, s);

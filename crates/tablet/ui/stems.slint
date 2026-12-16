@@ -1,0 +1,220 @@
+// The player strip and mixer operate the same engine controls as the deck
+// hardware. A touch view can change without repurposing the controller's FX.
+import { Controls } from "../../app/ui/controls.slint";
+
+export global StemUi {
+    in-out property <[bool]> player: [false, false, false, false];
+    in-out property <[bool]> mixer: [false, false, false, false];
+    // Engine order is drums, bass, instruments and vocals.
+    out property <[int]> order: [4, 3, 2, 1];
+    out property <[string]> names: ["Drums", "Bass", "Instruments", "Vocals"];
+    out property <[color]> colors: [#ff6963, #55beff, #c5a0ff, #ffdb58];
+
+    public pure function ready(group: string) -> bool {
+        Controls.value(Controls.resolve(group, "stem_ready"), Controls.tick) > 0
+            && Controls.value(Controls.resolve(group, "stem_count"), Controls.tick) >= 4
+    }
+    public function prepare(group: string) {
+        Controls.set-value(Controls.resolve(group, "prepare_stems"), 1);
+    }
+}
+
+// One owner per deck publishes whether its active touch surface needs
+// stems. Follow a new physical SLIP selection once, so a tap back to CUES
+// always wins until the next hardware change.
+export component StemBinding inherits Rectangle {
+    in property <int> channel;
+    in property <bool> player-visible;
+    in property <bool> mixer-visible;
+    callback reveal();
+    width: 0; height: 0;
+    property <string> group: "[Channel" + (channel + 1) + "]";
+    property <bool> hardware: Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
+    property <bool> requested: (player-visible && StemUi.player[channel])
+        || (mixer-visible && StemUi.mixer[channel]);
+    changed hardware => {
+        StemUi.player[root.channel] = root.hardware;
+        if root.hardware { root.reveal(); }
+    }
+    changed requested => {
+        Controls.set-value(Controls.resolve(root.group, "stem_panel"), root.requested ? 1 : 0);
+        if root.requested && !StemUi.ready(root.group) { StemUi.prepare(root.group); }
+    }
+}
+
+export component StemWaiting inherits Rectangle {
+    in property <string> group;
+    in property <bool> loaded;
+    property <bool> busy: Controls.value(Controls.resolve(group, "stem_busy"), Controls.tick) > 0;
+    property <float> download: Controls.value(Controls.resolve(group, "stem_download"), Controls.tick);
+    property <bool> fetching: loaded && busy && download >= 0;
+    property <bool> hardware: Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
+    background: #13191e;
+    border-width: 1px; border-color: #34404d;
+    VerticalLayout {
+        alignment: center; spacing: 3px;
+        Text {
+            color: root.busy ? #66caff : #eee;
+            font-size: 14px; font-weight: 650; horizontal-alignment: center;
+            text: !root.loaded ? "Load a track to use stems"
+                : root.fetching ? "Downloading stem model    " + round(root.download) + "%"
+                : root.busy ? "Preparing stems…" : "Tap to prepare stems";
+        }
+        if root.loaded: Text {
+            color: #bcc8d3; font-size: 12px; horizontal-alignment: center;
+            text: root.hardware ? "FX1 Bass + Drums  ·  FX2 Instruments  ·  FX3 Vocals  ·  TAP All"
+                : root.busy ? "Vocals · Instruments · Bass · Drums" : "First use needs a model download";
+            wrap: word-wrap; overflow: elide;
+        }
+    }
+    if root.fetching: Rectangle {
+        x: 4px; y: parent.height - 6px; height: 3px;
+        width: (parent.width - 8px) * clamp(root.download / 100, 0, 1); background: #49c8ff;
+    }
+    TouchArea {
+        clicked => { if root.loaded && !root.busy { StemUi.prepare(root.group); } }
+    }
+}
+
+component StemKey inherits Rectangle {
+    in property <string> label;
+    in property <string> state;
+    in property <string> hardware-key;
+    in property <bool> on;
+    in property <color> tint: #49c8ff;
+    callback hit();
+    accessible-role: button;
+    accessible-label: root.label + " " + root.state + " " + root.hardware-key;
+    accessible-action-default => { root.hit(); }
+    background: touch.pressed ? root.tint.darker(0.24) : root.on ? root.tint : #171d22;
+    border-color: root.on ? root.tint : #3c454e;
+    border-width: 1px; border-radius: 3px;
+    if !root.on: Rectangle { y: 2px; height: 2px; width: parent.width - 6px; background: root.tint.with-alpha(0.6); }
+    if root.hardware-key != "": Text {
+        y: parent.height / 2 - 29px; height: 13px;
+        color: root.on || touch.pressed ? #182028 : root.tint;
+        text: root.hardware-key; font-size: 11px; font-weight: 750; letter-spacing: 0.5px;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    Text {
+        x: 1px; width: parent.width - 2px;
+        y: (parent.height - self.height) / 2 - (root.state == "" ? 0px : 8px)
+            + (root.hardware-key == "" ? 0px : 7px);
+        height: 21px; vertical-alignment: center; horizontal-alignment: center;
+        color: root.on || touch.pressed ? #101215 : #d0d5d9;
+        font-size: root.width >= 99px ? 15px : root.width >= 79px ? 13px : 11px;
+        text: root.label; font-weight: 700; overflow: elide;
+    }
+    if root.state != "": Text {
+        x: 1px; width: parent.width - 2px; height: 14px;
+        y: parent.height / 2 + (root.hardware-key == "" ? 3px : 10px);
+        color: root.on || touch.pressed ? #181b1e : #9da8b0;
+        text: root.state; font-size: 10px; font-weight: 700; letter-spacing: 0.4px;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    touch := TouchArea { clicked => { root.hit(); } }
+}
+
+export component StemButtons inherits Rectangle {
+    in property <int> channel;
+    in property <bool> solo-tools: true;
+    property <string> group: "[Channel" + (channel + 1) + "]";
+    property <bool> split: Controls.value(Controls.resolve(group, "stem_count"), Controls.tick) >= 5;
+    property <float> revision: Controls.value(Controls.resolve(group, "stem_revision"), Controls.tick);
+    property <bool> choosing;
+    changed revision => { root.choosing = false; }
+    property <bool> hardware: solo-tools && Controls.value(Controls.resolve(group, "stem_mode"), Controls.tick) > 0;
+    property <length> gap: solo-tools ? 4px : 1px;
+    property <length> tool: min(64px, root.width * 0.119);
+    property <length> part: (root.width - (solo-tools ? 2 * tool + 5 * gap : 3 * gap)) / 4;
+
+    pure function stem(n: int) -> string {
+        "[Channel" + (root.channel + 1) + "_Stem" + n + "]"
+    }
+    pure function unmuted(n: int) -> bool {
+        Controls.value(Controls.resolve(root.stem(n), "mute"), Controls.tick) == 0
+    }
+    pure function enabled-part(n: int) -> bool {
+        root.unmuted(n) && Controls.value(Controls.resolve(root.stem(n), "volume"), Controls.tick) > 0
+    }
+    pure function audible(n: int) -> bool {
+        root.enabled-part(n) && (n != 1 || !root.split || root.enabled-part(5))
+    }
+    // A kick mute also silences the hats. Zero kick volume leaves them
+    // audible. A tap restores the complete pair in either partial state.
+    property <bool> partial: split && unmuted(1) && enabled-part(1) != enabled-part(5);
+    property <int> heard: (audible(1) || partial ? 1 : 0) + (audible(2) ? 1 : 0)
+        + (audible(3) ? 1 : 0) + (audible(4) ? 1 : 0);
+    function set-part(n: int, on: bool, reset: bool) {
+        let group = root.stem(n);
+        let level = Controls.resolve(group, "volume");
+        Controls.set-value(Controls.resolve("[QuickEffectRack1_" + group + "]", "enabled"), 0);
+        if reset || (on && Controls.value(level, Controls.tick) == 0) {
+            Controls.set-value(level, 1);
+        }
+        Controls.set-value(Controls.resolve(group, "mute"), on ? 0 : 1);
+    }
+    function set-band(n: int, on: bool, reset: bool) {
+        root.set-part(n, on, reset);
+        // The optional fifth channel is the upper part of the drum stem.
+        if n == 1 && root.split { root.set-part(5, on, reset); }
+    }
+    function mix(only: int) {
+        root.set-band(1, only == 0 || only == 1, only == 0);
+        root.set-band(2, only == 0 || only == 2, only == 0);
+        root.set-band(3, only == 0 || only == 3, only == 0);
+        root.set-band(4, only == 0 || only == 4, only == 0);
+        root.choosing = false;
+    }
+
+    for n[i] in StemUi.order: StemKey {
+        x: i * (root.part + root.gap); width: root.part;
+        on: root.audible(n);
+        // The NS6II groups bass and drums. Touch keeps them independent.
+        hardware-key: !root.hardware ? "" : n == 4 ? "FX3" : n == 3 ? "FX2" : "FX1";
+        tint: StemUi.colors[n - 1];
+        label: n == 3 && root.part < 72px ? "Instru." : StemUi.names[n - 1];
+        state: root.choosing ? "PICK" : n == 1 && root.partial ? "PARTIAL"
+            : !self.on ? "MUTED" : root.heard == 1 ? "SOLO" : "ON";
+        hit => {
+            if root.choosing { root.mix(n); }
+            else { root.set-band(n, !self.on, false); }
+        }
+    }
+    if root.solo-tools: StemKey {
+        x: root.width - 2 * root.tool - root.gap; width: root.tool;
+        label: "SOLO"; on: root.choosing;
+        hit => { root.choosing = !root.choosing; }
+    }
+    if root.solo-tools: StemKey {
+        x: root.width - root.tool; width: root.tool;
+        label: "ALL"; tint: #f3f3f3;
+        hardware-key: root.hardware ? "TAP" : "";
+        hit => { root.mix(0); }
+    }
+}
+
+export component PlayerPads inherits Rectangle {
+    in property <int> channel;
+    in property <bool> loaded;
+    property <bool> stems: StemUi.player[channel];
+    property <string> group: "[Channel" + (channel + 1) + "]";
+    property <length> key: min(76px, root.width * 0.118);
+    StemKey {
+        x: 0; width: root.key;
+        label: root.stems ? "CUES" : "STEMS";
+        state: "DECK " + (root.channel + 1);
+        on: root.stems;
+        hit => { StemUi.player[root.channel] = !root.stems; }
+    }
+    Rectangle {
+        x: root.key + 5px; width: parent.width - self.x;
+        Rectangle { visible: !root.stems; @children }
+        if root.visible && root.loaded && root.stems && StemUi.ready(root.group): StemButtons {
+            channel: root.channel;
+        }
+        if root.visible && root.stems && (!root.loaded || !StemUi.ready(root.group)): StemWaiting {
+            group: root.group; loaded: root.loaded;
+        }
+    }
+}

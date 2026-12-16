@@ -1137,6 +1137,45 @@ fn loading_a_track_brings_back_its_stems_and_lets_go_of_pad_fx() {
     assert!(!stem(4, "mute").get_bool());
     assert_eq!(stem(4, "volume").get(), 0.3);
     assert!(!pad_slot().get_bool());
+
+    // Tablet part switches start clean independently of EQ reset. A
+    // change on deck one must leave the performing deck alone.
+    c("[Master]", "tablet_stems").set_bool(true);
+    c("[Channel2_Stem2]", "mute").set_bool(true);
+    let ch = |k: &str| c("[Channel1]", k);
+    let song = short_track(128.0, 4.0);
+    for revision in [1., 2.] {
+        ch("stem_fx_mode").set_bool(true);
+        ch("stem_fx").set(3.);
+        ch("stem_fx_beats").set(1.);
+        ch("stem_ready").set_bool(true);
+        for part in 1..=5 {
+            stem(part, "mute").set_bool(true);
+            stem(part, "volume").set(0.);
+            c(
+                &format!("[QuickEffectRack1_[Channel1_Stem{part}]]"),
+                "enabled",
+            )
+            .set_bool(true);
+        }
+        load(&mut input, 0, song.clone());
+        run(&mut engine, 0.02);
+        assert_eq!(ch("stem_revision").get(), revision);
+        assert!(!ch("stem_ready").get_bool());
+        assert!(!ch("stem_fx_mode").get_bool());
+        assert_eq!(ch("stem_fx").get(), 1.);
+        assert_eq!(ch("stem_fx_beats").get(), 0.5);
+        for part in 1..=5 {
+            assert!(!stem(part, "mute").get_bool());
+            assert_eq!(stem(part, "volume").get(), 1.);
+            assert!(!c(
+                &format!("[QuickEffectRack1_[Channel1_Stem{part}]]"),
+                "enabled"
+            )
+            .get_bool());
+        }
+        assert!(c("[Channel2_Stem2]", "mute").get_bool());
+    }
 }
 
 #[test]

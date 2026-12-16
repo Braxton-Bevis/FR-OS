@@ -218,6 +218,10 @@ PioneerDDJFLX10.init = function() {
 
         // Register callbacks for each deck, when a file is loaded and the number of stems is available
         engine.makeConnection(group, "stem_count", PioneerDDJFLX10.stemCountChanged);
+        if (PioneerDDJFLX10.tabletStems()) {
+            engine.makeConnection(group, "stem_ready", PioneerDDJFLX10.stemCountChanged);
+            engine.makeConnection(group, "track_loaded", PioneerDDJFLX10.stemTrackLoaded);
+        }
         engine.makeConnection(group, "stem_fx_mode", PioneerDDJFLX10.stemCountChanged);
 
         // Register callbacks for each stems of each decks, to change pad lights when muted/unmuted
@@ -641,6 +645,7 @@ PioneerDDJFLX10.crossfaderAssign = function(_channel, control, value, _status, g
 PioneerDDJFLX10.togglePartIso = function(_channel, control, value, status, group) {
     if (!value) return;
     const on = !engine.getValue(group, "flx10_part_iso");
+    if (on) PioneerDDJFLX10.prepareStems(group);
     engine.setValue(group, "flx10_part_iso", on ? 1 : 0);
     midi.sendShortMsg(status, control, on ? 127 : 0);
 };
@@ -662,7 +667,7 @@ PioneerDDJFLX10.pair = function(group, control, value) {
 
 PioneerDDJFLX10.partIsoKnob = function(_channel, control, value, _status, group) {
     const full = PioneerDDJFLX10.pair(group, control, value);
-    if (full === undefined) return;
+    if (full === undefined || !PioneerDDJFLX10.prepareStems(group)) return;
     const count = engine.getValue(group, "stem_count");
     const parts = {7: [2, 3], 11: [4], 15: [1, 5]}; // HI instruments, MID vocals, LOW drums
     parts[control & 31].forEach(function(stem) {
@@ -686,15 +691,25 @@ PioneerDDJFLX10.samplerVolume = function(_channel, control, value, _status, grou
 // instruments) mute and unmute those stems ([ChannelN_StemM]: 1 kick,
 // 2 bass, 3 instruments, 4 vocals, 5 hi-hats).
 PioneerDDJFLX10.activeParts = {0x0D: [1, 5], 0x0E: [4], 0x0F: [2, 3]};
+PioneerDDJFLX10.partAudible = function(group, stems) {
+    // The renderer links the upper drum band to the whole kit's mute.
+    // INST is audible if either its bass or its other instruments play.
+    const on = function(stem) {
+        return engine.getValue(PioneerDDJFLX10.stemGroup(group, stem), "mute") <= 0.5;
+    };
+    return stems[0] === 1 ? on(1) : stems.some(on);
+};
 PioneerDDJFLX10.activePartPressed = function(_channel, control, value, _status, group) {
-    if (!value) {
+    if (!value || !PioneerDDJFLX10.prepareStems(group)) {
         // openDJ: the button lights itself while held; put back its light.
         PioneerDDJFLX10.activePartLights(group);
         return;
     }
     const stems = PioneerDDJFLX10.activeParts[control];
-    const muted = engine.getValue(PioneerDDJFLX10.stemGroup(group, stems[0]), "mute") ? 0 : 1;
+    const muted = PioneerDDJFLX10.partAudible(group, stems) ? 1 : 0;
+    const count = engine.getValue(group, "stem_count");
     stems.forEach(function(stem) {
+        if (count && stem > count) return;
         engine.setValue(PioneerDDJFLX10.stemGroup(group, stem), "mute", muted);
         if (!muted) engine.setValue(PioneerDDJFLX10.stemFxGroup(group, stem), "enabled", 0);
     });
@@ -706,12 +721,10 @@ PioneerDDJFLX10.activePartPressed = function(_channel, control, value, _status, 
 // has no stems.
 PioneerDDJFLX10.activePartLights = function(group) {
     const channel = group.match(/\[Channel\d+/)[0] + "]";
-    const count = engine.getValue(channel, "stem_count");
+    const count = PioneerDDJFLX10.availableStems(channel);
     Object.keys(PioneerDDJFLX10.activeParts).forEach(function(control) {
         const stems = PioneerDDJFLX10.activeParts[control];
-        const playing = count >= 4 && stems.some(function(stem) {
-            return stem <= count && engine.getValue(PioneerDDJFLX10.stemGroup(channel, stem), "mute") <= 0.5;
-        });
+        const playing = count >= 4 && PioneerDDJFLX10.partAudible(channel, stems);
         midi.sendShortMsg(PioneerDDJFLX10.deckStatus(channel), Number(control), playing ? 0x7F : 0x00);
     });
 };
@@ -1234,6 +1247,7 @@ PioneerDDJFLX10.routePads = function(group) {
     const stems = engine.getValue(group, "pad_slot_" + (open + 1)) === 4;
     if (stems !== PioneerDDJFLX10.keyboardStems[group]) {
         PioneerDDJFLX10.keyboardStems[group] = stems;
+        if (stems) PioneerDDJFLX10.prepareStems(group);
         PioneerDDJFLX10.keyboardLights(group);
     }
 };
@@ -1311,7 +1325,7 @@ PioneerDDJFLX10.keyboardPadShiftPressed = function(channel, control, value, stat
 // shift playing.
 PioneerDDJFLX10.keyboardLights = function(group) {
     if (PioneerDDJFLX10.keyboardStems[group]) {
-        PioneerDDJFLX10.stemCountChanged(0, group, "stem_count");
+        PioneerDDJFLX10.stemCountChanged(0, group, "keyboard");
         return;
     }
     const pitch = engine.getValue(group, "pitch_adjust");
@@ -1442,8 +1456,31 @@ PioneerDDJFLX10.quickJumpBack = function(_channel, _control, value, _status, gro
 // Stems mode
 //
 
+// On the tablet stem_count describes the allocated channels. Only
+// stem_ready says whether the current playhead has usable samples.
+PioneerDDJFLX10.tabletStems = function() {
+    return engine.getValue("[Master]", "tablet_stems") > 0;
+};
+PioneerDDJFLX10.availableStems = function(group) {
+    if (PioneerDDJFLX10.tabletStems() && !engine.getValue(group, "stem_ready")) return 0;
+    return engine.getValue(group, "stem_count");
+};
+PioneerDDJFLX10.prepareStems = function(group, trackChanged) {
+    if (!PioneerDDJFLX10.tabletStems() || PioneerDDJFLX10.availableStems(group) >= 4) return true;
+    // A busy flag can still refer to the outgoing track until the next UI tick.
+    if ((trackChanged || !engine.getValue(group, "stem_busy")) && !engine.getValue(group, "prepare_stems")) {
+        engine.setValue(group, "prepare_stems", 1);
+    }
+    return false;
+};
+PioneerDDJFLX10.stemTrackLoaded = function(loaded, group) {
+    if (loaded && (PioneerDDJFLX10.keyboardStems[group] || engine.getValue(group, "flx10_part_iso"))) {
+        PioneerDDJFLX10.prepareStems(group, true);
+    }
+};
+
 // openDJ: the stems pads, laid out as on screen (VirtualDJ's): Vocal,
-// Instru, Bass, Acapella on top; Kick, HiHat, Stems FX, Instrumental below.
+// Instru, Bass, Acapella on top; Drums, HiHat, Stems FX, Instrumental below.
 // A number from 1 is the stem ([ChannelN_StemM]: 1 kick, 2 bass, 3
 // instruments, 4 vocals, 5 hi-hats); 0 is Acapella, -1 Instrumental and -2
 // Stems FX. Match the FLX4 mapping and the tablet's Stems FX layer.
@@ -1461,12 +1498,13 @@ PioneerDDJFLX10.stemsOn = function(group) {
     for (let stem = 1; stem <= 5; stem++) {
         on.push(stem > count || engine.getValue(PioneerDDJFLX10.stemGroup(group, stem), "mute") <= 0.5);
     }
+    if (count >= 5 && !on[1]) on[5] = false;
     return on;
 };
 
 // Whether the pad for `kind` (see stemPads) is lit.
 PioneerDDJFLX10.stemPadLit = function(group, kind) {
-    const count = engine.getValue(group, "stem_count");
+    const count = PioneerDDJFLX10.availableStems(group);
     if (count < 4) {
         return false;
     }
@@ -1529,17 +1567,23 @@ PioneerDDJFLX10.setStems = function(group, vocals, rest) {
 };
 
 PioneerDDJFLX10.stemMutePadPressed = function(_channel, control, value, _status, group) {
-    if (value !== 0x7f) {
+    if (value !== 0x7f || !PioneerDDJFLX10.prepareStems(group)) {
         return;
     }
-    const kind = PioneerDDJFLX10.stemPads[control - PioneerDDJFLX10.stemMutePadsFirstControl];
+    let kind = PioneerDDJFLX10.stemPads[control - PioneerDDJFLX10.stemMutePadsFirstControl];
     const count = engine.getValue(group, "stem_count");
     if (count < 4 || kind === undefined || kind > count) {
         return;
     }
     if (kind > 0) {
+        // Restore the kit before adjusting its upper band. Otherwise
+        // toggling the hi-hat pad under a drum mute is inaudible.
+        if (kind === 5 && !PioneerDDJFLX10.stemPadLit(group, 1)) kind = 1;
         const stemGroup = PioneerDDJFLX10.stemGroup(group, kind);
         const playing = engine.getValue(stemGroup, "mute") <= 0.5;
+        if (kind === 1 && !playing && count >= 5) {
+            PioneerDDJFLX10.echoStem(group, 5, false);
+        }
         if (engine.getValue(group, "stem_fx_mode") > 0) {
             PioneerDDJFLX10.echoStem(group, kind, playing);
         } else {
@@ -1557,7 +1601,7 @@ PioneerDDJFLX10.stemMutePadPressed = function(_channel, control, value, _status,
 
 // SHIFT + a stem's pad plays that stem alone.
 PioneerDDJFLX10.stemMutePadShiftPressed = function(_channel, control, value, _status, group) {
-    if (value !== 0x7f) {
+    if (value !== 0x7f || !PioneerDDJFLX10.prepareStems(group)) {
         return;
     }
     const kind = PioneerDDJFLX10.stemPads[control - PioneerDDJFLX10.stemMutePadsFirstControl];
@@ -1566,13 +1610,21 @@ PioneerDDJFLX10.stemMutePadShiftPressed = function(_channel, control, value, _st
         PioneerDDJFLX10.stemMutePadPressed(_channel, control, value, _status, group);
         return;
     }
+    // Both drum pads solo the kit on iPad. Muting stem 1 would also
+    // silence stem 5, leaving no sound for SHIFT + HiHat.
+    const kit = (kind === 1 && PioneerDDJFLX10.tabletStems()) || kind === 5;
     for (let stem = 1; stem <= count; stem++) {
-        engine.setValue(PioneerDDJFLX10.stemGroup(group, stem), "mute", stem === kind ? 0 : 1);
+        const solo = kit ? (stem === 1 || stem === 5) : stem === kind;
+        engine.setValue(PioneerDDJFLX10.stemGroup(group, stem), "mute", solo ? 0 : 1);
+        engine.setValue(PioneerDDJFLX10.stemFxGroup(group, stem), "enabled", 0);
     }
 };
 
 PioneerDDJFLX10.stemCountChanged = function(_value, group, _control) {
     const channel = group.match(/\[Channel\d+/)[0] + "]";
+    if (_control === "stem_count" && !_value && PioneerDDJFLX10.tabletStems()) {
+        PioneerDDJFLX10.stemTrackLoaded(engine.getValue(channel, "track_loaded"), channel);
+    }
     PioneerDDJFLX10.activePartLights(channel);
     if (!PioneerDDJFLX10.keyboardStems[channel]) {
         return;

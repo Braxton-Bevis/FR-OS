@@ -1,9 +1,23 @@
 // Source notifications are non-modal. Keep the transports available.
+import { OnlineUi } from "streaming.slint";
+
 export global SourceUi {
     in-out property <bool> shown;
     // 0 manual, 1 attached, 2 unavailable, 3 reconnected, 4 denied, 5 detached, 6 temporary.
     in-out property <int> mode;
     in-out property <string> name;
+    in-out property <int> active-slot: -1;
+    in-out property <int> highlight: -1;
+    in-out property <int> usb1-tracks: -1;
+    in-out property <int> usb2-tracks: -1;
+    in-out property <int> usb1-playlists: -1;
+    in-out property <int> usb2-playlists: -1;
+    in-out property <string> usb1-name;
+    in-out property <string> usb2-name;
+    in-out property <bool> usb1-online;
+    in-out property <bool> usb2-online;
+    callback select-slot(int);
+    callback choose-slot(int);
     callback choose();
     callback resume();
 }
@@ -11,75 +25,276 @@ export global SourceUi {
 component SourceButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
+    in property <string> description: label;
     callback activate();
+    accessible-role: button;
+    accessible-label: root.description;
+    accessible-action-default => { root.activate(); }
     height: 44px;
-    border-radius: 5px;
-    background: hit.pressed ? #285786 : root.primary ? #106bd0 : #26313f;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.primary ? #36c2fa : #44505c;
+    background: hit.pressed ? #16557b : root.primary ? #064e75 : #242d36;
     Text { text: root.label; color: #fff; font-size: 15px; font-weight: 600; }
     hit := TouchArea { clicked => { root.activate(); } }
 }
 
+// Same drive identity, assignment and availability in SOURCE and the
+// browser. A remembered drive may be selected but currently disconnected.
+export component UsbChoice inherits Rectangle {
+    in property <int> slot;
+    in property <bool> compact;
+    callback select();
+    property <bool> current: SourceUi.active-slot == root.slot;
+    property <string> name: slot == 0 ? SourceUi.usb1-name : SourceUi.usb2-name;
+    property <bool> online: slot == 0 ? SourceUi.usb1-online : SourceUi.usb2-online;
+    property <bool> assigned: name != "" || online;
+    property <string> label: "USB " + (slot + 1);
+    property <string> state: !assigned ? "EMPTY" : !online ? (current ? "CURRENT  ·  OFFLINE" : "OFFLINE")
+        : current ? "CURRENT" : "AVAILABLE";
+    property <color> lamp: online ? #6de1a0 : assigned ? #ffad43 : #7c848d;
+    property <length> inset: compact ? 6px : 12px;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.name + " " + root.state;
+    accessible-action-default => { root.select(); }
+    clip: true;
+    border-radius: compact ? 2px : 4px; border-width: 1px;
+    border-color: current ? #49ceff : #434850;
+    background: press.pressed ? #176a92 : current ? #005780 : #1a2026;
+    Rectangle {
+        x: root.inset; y: root.compact ? 6px : 11px;
+        width: 8px; height: 8px; border-radius: 4px; background: root.lamp;
+    }
+    Text {
+        x: root.inset + 14px; y: root.compact ? 2px : 5px;
+        width: parent.width - self.x - root.inset; height: root.compact ? 16px : 20px;
+        color: root.current ? #fff : #c4d6df;
+        font-size: root.compact ? 12px : 14px; font-weight: 700;
+        vertical-alignment: center; text: root.label;
+    }
+    if !root.compact: Text {
+        x: 81px; y: 5px; width: parent.width - 93px; height: 20px;
+        color: root.current && root.online ? #ecfcff : root.lamp;
+        font-size: 11px; font-weight: 700; text: root.state;
+        horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+    }
+    Text {
+        x: root.inset; y: root.compact ? 18px : 24px;
+        width: parent.width - 2 * root.inset; height: parent.height - self.y - 2px;
+        color: root.assigned ? #fff : #b3c0ca;
+        font-size: root.compact ? 13px : 17px; font-weight: 600;
+        text: root.name != "" ? root.name : root.online ? "Connected" : root.compact ? "Choose…" : "Choose a folder";
+        vertical-alignment: center; overflow: elide;
+    }
+    press := TouchArea { clicked => { root.select(); } }
+}
+
+component SourceLabel inherits Text {
+    color: #f7f7f7; font-size: 17px;
+    vertical-alignment: center; overflow: elide;
+}
+
+component SourceScreen inherits Rectangle {
+    property <int> slot: SourceUi.highlight;
+    property <bool> local: slot < 0;
+    property <string> name: local ? "On My iPad" : slot == 0 ? SourceUi.usb1-name : SourceUi.usb2-name;
+    property <bool> online: local || (slot == 0 ? SourceUi.usb1-online : SourceUi.usb2-online);
+    property <int> songs: local ? -1 : slot == 0 ? SourceUi.usb1-tracks : SourceUi.usb2-tracks;
+    property <int> lists: local ? -1 : slot == 0 ? SourceUi.usb1-playlists : SourceUi.usb2-playlists;
+    property <length> left: self.width * 0.58;
+    property <length> row-h: clamp((self.height - 88px) / 5, 49px, 91px);
+    property <length> start: 76px;
+    background: #090909;
+    clip: true;
+    TouchArea {}
+    function use(slot: int) {
+        SourceUi.highlight = slot;
+        SourceUi.shown = false;
+        SourceUi.select-slot(slot);
+    }
+    Rectangle {
+        x: 0; y: 0; height: 46px; background: black;
+        SourceLabel { x: 15px; width: parent.width - 147px; text: "SOURCE"; font-weight: 700; }
+        SourceButton { x: parent.width - 110px; width: 100px; label: "Close"; activate => { SourceUi.shown = false; } }
+    }
+    Rectangle {
+        x: 0; y: 47px; height: 28px; background: #323232;
+        SourceLabel { x: 15px; width: root.left - 24px; color: #ccc; font-size: 13px; text: "DEVICE NAME"; }
+        SourceLabel { x: root.left + 15px; width: parent.width - self.x; color: #ccc; font-size: 13px; text: "INFO"; }
+    }
+    Rectangle {
+        x: 0; y: root.start; width: root.left - 2px; height: parent.height - self.y; background: #1d1d1d;
+        for i in 3: Rectangle {
+            property <int> id: i == 2 ? -1 : i;
+            property <bool> highlighted: SourceUi.highlight == id;
+            property <bool> selected: SourceUi.active-slot == id;
+            property <string> name: i == 2 ? "On My iPad" : i == 0 ? SourceUi.usb1-name : SourceUi.usb2-name;
+            property <bool> online: i == 2 || (i == 0 ? SourceUi.usb1-online : SourceUi.usb2-online);
+            y: i * root.row-h; height: root.row-h - 2px;
+            background: highlighted ? #1876df : #252525;
+            Rectangle {
+                x: 0; width: 72px; background: i == 0 ? #006f86 : i == 1 ? #895019 : #123b76;
+                Path {
+                    y: (parent.height - 38px) / 2; width: 20px; height: 21px;
+                    viewbox-width: 20; viewbox-height: 22; stroke: #fff; stroke-width: 1.6px;
+                    commands: i == 2 ? "M2 2 H18 V20 H2 Z M8 17 H12"
+                        : "M5 1 H15 V8 H5 Z M3 8 H17 V18 L14 21 H6 L3 18 Z M8 3 V6 M12 3 V6 M10 10 V18 M10 16 L6 13 M10 14 L14 11";
+                }
+                SourceLabel {
+                    y: (parent.height + 5px) / 2; height: 18px;
+                    text: i == 2 ? "iPad" : "USB " + (i + 1);
+                    horizontal-alignment: center; font-size: 12px; font-weight: 700;
+                }
+            }
+            SourceLabel {
+                x: 86px; width: parent.width - self.x - 156px;
+                text: parent.name != "" ? parent.name : "Choose a drive";
+                font-size: 18px; color: parent.highlighted || parent.online ? white : #bababa;
+            }
+            SourceLabel {
+                x: parent.width - 148px; width: 92px; font-size: 14px;
+                horizontal-alignment: right;
+                text: parent.selected ? "Selected" : !parent.online && parent.name != "" ? "Offline" : "";
+                color: parent.highlighted ? white : parent.selected ? #65d7ff : #ffb952;
+            }
+            TouchArea {
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down { SourceUi.highlight = parent.id; }
+                }
+            }
+            Rectangle {
+                x: parent.width - 50px; width: 50px;
+                Rectangle { x: 0; width: 1px; background: #ffffff33; }
+                Path { width: 10px; height: 18px; viewbox-width: 10; viewbox-height: 18;
+                    commands: "M1 1 L9 9 L1 17"; stroke: white; stroke-width: 2px; }
+                TouchArea { clicked => { root.use(i == 2 ? -1 : i); } }
+            }
+        }
+        HorizontalLayout {
+            x: 10px; y: parent.height - 53px; height: 44px; width: parent.width - 20px; spacing: 8px;
+            SourceButton { label: "Files"; activate => { SourceUi.shown = false; SourceUi.choose(); } }
+            SourceButton {
+                label: "Online"; border-color: #49bfff;
+                activate => {
+                    SourceUi.shown = false;
+                    if !OnlineUi.busy { OnlineUi.status = ""; }
+                    OnlineUi.shown = true;
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: root.left; y: root.start; width: parent.width - self.x; height: parent.height - self.y;
+        background: #202020;
+        property <length> field: min(49px, (self.height - 103px) / 4);
+        for label[i] in ["Source", "Status", "Songs", "Playlists"]: Rectangle {
+            y: i * parent.field; height: parent.field - 1px; background: #262626;
+            SourceLabel { x: 13px; width: 92px; text: label; color: #d7d7d7; font-size: 15px; }
+            SourceLabel {
+                x: 108px; width: parent.width - 121px; horizontal-alignment: right;
+                text: i == 0 ? (root.name == "" ? "USB " + (root.slot + 1) : root.name)
+                    : i == 1 ? (root.online ? "Available" : root.name == "" ? "Empty" : "Offline")
+                    : i == 2 ? (root.songs < 0 ? "—" : "" + root.songs)
+                    : root.lists < 0 ? "—" : "" + root.lists;
+                color: i == 1 && !root.online ? #ffb952 : #fff;
+            }
+        }
+        if !root.local && root.height - root.start >= 356px: SourceLabel {
+            x: 14px; width: parent.width - 28px;
+            y: 4 * parent.field + 104px; height: 46px;
+            font-size: 14px; color: #bbc6d1; wrap: word-wrap;
+            text: "In Files, choose the drive’s top folder to include its music and playlists.";
+        }
+        VerticalLayout {
+            x: 14px; width: parent.width - 28px; y: 4 * parent.field + 5px; height: 94px; spacing: 6px;
+            SourceButton {
+                primary: true; label: root.local ? "Use iPad" : root.name == "" ? "Choose USB " + (root.slot + 1) + " in Files" : "Use USB " + (root.slot + 1);
+                activate => { root.use(root.slot); }
+            }
+            if !root.local && root.name != "": SourceButton {
+                label: "Replace USB " + (root.slot + 1) + " in Files";
+                activate => { SourceUi.shown = false; SourceUi.choose-slot(root.slot); }
+            }
+        }
+    }
+}
+
 export component SourcePrompt inherits Rectangle {
+    in property <length> bottom-clear;
     visible: SourceUi.shown;
-    if SourceUi.shown: Rectangle {
+    if SourceUi.shown && SourceUi.mode == 0: SourceScreen {
+        x: 0; y: 52px; width: parent.width;
+        height: parent.height - self.y - root.bottom-clear;
+    }
+    if SourceUi.shown && SourceUi.mode != 0: Rectangle {
         width: min(414px, parent.width - 24px);
-        height: 203px;
+        height: 209px;
         x: parent.width - self.width - 12px;
-        y: 49px;
-        background: #131920;
+        y: 55px;
+        background: #10151a;
         border-color: #53657b;
         border-width: 1px;
-        border-radius: 8px;
+        border-radius: 7px;
         drop-shadow-blur: 14px;
         drop-shadow-color: #000000aa;
         TouchArea {}
         VerticalLayout {
-            padding: 14px;
+            padding: 13px;
             spacing: 7px;
-            Text {
-                text: SourceUi.mode == 1 ? "DRIVE CONNECTED" :
-                    SourceUi.mode == 2 ? "SOURCE UNAVAILABLE" :
-                    SourceUi.mode == 3 ? "SOURCE RECONNECTED" :
-                    SourceUi.mode == 4 ? "FOLDER ACCESS FAILED" :
-                    SourceUi.mode == 5 ? "DRIVE DISCONNECTED" :
-                    SourceUi.mode == 6 ? "TEMPORARY ACCESS" : "MUSIC SOURCE";
-                font-size: 14px;
-                font-weight: 700;
-                color: SourceUi.mode == 2 || SourceUi.mode >= 4 ? #ffb859 : #77baff;
-                height: 19px;
+            HorizontalLayout {
+                height: 44px; spacing: 6px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: SourceUi.mode == 1 ? "DRIVE CONNECTED" :
+                            SourceUi.mode == 2 ? "SOURCE UNAVAILABLE" :
+                            SourceUi.mode == 3 ? "SOURCE RECONNECTED" :
+                            SourceUi.mode == 4 ? "FOLDER ACCESS FAILED" :
+                            SourceUi.mode == 5 ? "DRIVE DISCONNECTED" :
+                            SourceUi.mode == 6 ? "TEMPORARY ACCESS" : "MUSIC SOURCE";
+                        font-size: 13px; font-weight: 700;
+                        color: SourceUi.mode == 2 || SourceUi.mode >= 4 ? #ffb859 : #69ccff;
+                        height: 18px; overflow: elide;
+                    }
+                    Text {
+                        text: SourceUi.name != "" ? SourceUi.name : SourceUi.active-slot < 0 ? "On My iPad" : "USB " + (SourceUi.active-slot + 1);
+                        font-size: 19px; font-weight: 600; color: #fff;
+                        height: 26px; overflow: elide;
+                    }
+                }
+                SourceButton { width: 78px; label: "Dismiss"; activate => { SourceUi.shown = false; } }
             }
             Text {
-                text: SourceUi.name == "" ? "USB drive or Files" : SourceUi.name;
-                overflow: elide;
-                font-size: 20px;
-                font-weight: 600;
-                color: #fff;
-                height: 26px;
-            }
-            Text {
-                text: SourceUi.mode == 2 ? "Reconnect the drive or choose another folder. The library stays in place." :
-                    SourceUi.mode == 3 ? "Your music folder is available again. Refresh the library without changing the loaded decks." :
-                    SourceUi.mode == 4 ? "Check the folder in Files and allow access. Your previous source is unchanged." :
-                    SourceUi.mode == 5 ? "Reconnect the drive to use it, or choose another folder in Files." :
-                    SourceUi.mode == 6 ? "You can use this folder now. Choose it again next time because Files could not save the permission." :
-                    "Choose the USB drive under Locations in Files. Open its top folder so FR-OS can find playlists, previews and audio together.";
-                wrap: word-wrap;
-                font-size: 14px;
-                color: #c7d1de;
-                vertical-alignment: center;
+                text: SourceUi.mode == 2 ? "Reconnect the drive or switch sources. Loaded decks stay in place." :
+                    SourceUi.mode == 3 ? "The folder is available again. Refresh the library to check for changes." :
+                    SourceUi.mode == 4 ? "Allow access in Files and choose the folder again. Your previous source is unchanged." :
+                    SourceUi.mode == 5 ? "Reconnect the drive or switch to another source." :
+                    SourceUi.mode == 6 ? "This folder works for now. Choose it again next time because Files could not save access." :
+                    "Choose each drive’s top folder in Files. Tap a USB name to switch libraries.";
+                wrap: word-wrap; font-size: 14px; color: #c7d1de;
+                vertical-alignment: center; vertical-stretch: 1;
             }
             HorizontalLayout {
-                spacing: 8px;
-                SourceButton { width: 88px; label: "Dismiss"; activate => { SourceUi.shown = false; } }
+                height: 44px; spacing: 7px;
                 SourceButton {
-                    label: "Choose folder";
-                    primary: SourceUi.mode != 3;
+                    label: "Sources";
+                    activate => { SourceUi.highlight = SourceUi.active-slot; SourceUi.mode = 0; }
+                }
+                SourceButton {
+                    label: "Files";
                     activate => { SourceUi.shown = false; SourceUi.choose(); }
                 }
+                SourceButton {
+                    label: "Online";
+                    border-color: #49bfff;
+                    activate => {
+                        SourceUi.shown = false;
+                        if !OnlineUi.busy { OnlineUi.status = ""; }
+                        OnlineUi.shown = true;
+                    }
+                }
                 if SourceUi.mode == 3: SourceButton {
-                    width: 111px;
-                    primary: true;
-                    label: "Refresh";
+                    primary: true; label: "Refresh";
                     activate => { SourceUi.shown = false; SourceUi.resume(); }
                 }
             }

@@ -1,6 +1,7 @@
 // The tablet browser owns navigation and focus. The Rust listing owns
 // every row index, including those selected with the hardware encoder.
 import { ListView } from "../../app/ui/scroll.slint";
+import { SourceUi, UsbChoice } from "source.slint";
 import { SidePanel } from "../../app/ui/library_side.slint";
 import { LineEdit } from "../../app/ui/line_edit.slint";
 import { FilesUi, Folder, SideRow, TrackRow, LibraryEdit } from "../../app/ui/library_state.slint";
@@ -42,6 +43,13 @@ export component TabletLibrary inherits Rectangle {
     in property <int> left-deck: 0;
     in property <int> right-deck: 1;
     in property <string> source-name;
+    in property <bool> can-switch-source;
+    in property <bool> announce-source;
+    callback settings();
+    public function show-sort() {
+        keyboard.focus();
+        sort-menu.show();
+    }
     in property <string> status;
     callback load(int, int);
     callback tag(int);
@@ -118,7 +126,23 @@ export component TabletLibrary inherits Rectangle {
         root.reveal-folder();
     }
 
+    // A cached listing already contains its query, highlighted row, order
+    // and category. Restore their display without starting another search.
+    public function restore-source-view(query: string, category: int, folders: bool) {
+        sort-menu.close();
+        keyboard.focus();
+        root.section = clamp(category, 0, 5);
+        search-box.text = query;
+        root.search-open = query != "";
+        root.browsing = folders;
+        tree.content-y = 0px;
+        tracks.content-y = 0px;
+        if folders { root.reveal-folder(); }
+        else if root.valid { root.show-row(root.selected); }
+    }
+
     public function close-search() {
+        sort-menu.close();
         keyboard.focus();
         if search-box.text != "" || root.searching {
             search-box.text = "";
@@ -152,7 +176,7 @@ export component TabletLibrary inherits Rectangle {
     }
     sort-menu := PopupWindow {
         x: 88px + root.browser-w - 284px; y: root.head-h;
-        width: 206px; height: 288px;
+        width: 206px; height: min(344px, root.height - root.head-h);
         close-policy: close-on-click-outside;
         Rectangle {
             background: #181818;
@@ -162,6 +186,11 @@ export component TabletLibrary inherits Rectangle {
                     text: name + (root.sort-column == i ? root.ascending ? " ▲" : " ▼" : "");
                     active: root.sort-column == i || (i == 5 && root.sort-column < 0);
                     tap => { root.sort(i); sort-menu.close(); }
+                }
+                Rectangle { height: 4px; background: #555; }
+                BrowserButton {
+                    text: "SETTINGS";
+                    tap => { sort-menu.close(); root.settings(); }
                 }
             }
         }
@@ -174,18 +203,39 @@ export component TabletLibrary inherits Rectangle {
             background: #111213;
             property <bool> back: !root.browsing && root.section != 0;
             property <bool> folder: root.browsing && (root.section == 5 || root.section == 0);
+            // Anchor the switcher to SORT, RESCAN or DONE. Keep enough
+            // space for the query on the narrowest view with TAG LIST open.
+            property <length> actions: root.search-open ? (root.browsing ? 65px : 247px)
+                : !root.browsing ? 284px : folder ? 256px : root.section == 4 ? 96px : 0px;
+            property <bool> usb: root.can-switch-source && self.width >= 505px
+                && (!root.search-open || self.width - actions >= 398px);
+            property <length> slot-w: clamp((self.width - 416px) * 0.20, 76px, 146px);
+            property <length> options-x: self.width - actions - (usb ? 2 * (slot-w + 3px) : 0px);
+            property <bool> totals: !root.browsing && !root.search-open && options-x >= 390px;
+            for i in (header.usb ? 2 : 0): UsbChoice {
+                compact: true; slot: i;
+                width: header.slot-w; height: header.height;
+                x: header.options-x + i * (header.slot-w + 3px);
+                select => {
+                    sort-menu.close();
+                    keyboard.focus();
+                    SourceUi.shown = false;
+                    SourceUi.select-slot(i);
+                }
+            }
             if header.back: BrowserButton {
                 x: 0px; width: 48px; height: parent.height; text: "◀";
                 tap => { root.browsing = true; }
             }
             if !root.search-open: RowText {
                 x: header.back ? 60px : 13px;
-                width: parent.width - self.x - (header.folder ? 270px : root.browsing ? 199px : parent.width >= 785px ? 457px : 293px);
-                text: header.folder && root.source-name != "" ? root.source-name : root.browsing ? root.names[root.section] : root.folder-name;
+                width: max(0px, header.options-x - self.x - (header.totals ? 173px : 9px));
+                text: (header.folder || root.announce-source) && root.source-name != "" ? root.source-name : root.browsing ? root.names[root.section] : root.folder-name;
+                color: root.announce-source ? #68dfff : #fafafa;
                 font-size: 20px; font-weight: 600;
             }
-            if !root.browsing && !root.search-open && header.width >= 785px: RowText {
-                x: parent.width - 448px; width: 152px; font-size: 14px; color: #bec5ca;
+            if header.totals: RowText {
+                x: header.options-x - 164px; width: 152px; font-size: 14px; color: #bec5ca;
                 horizontal-alignment: right;
                 text: root.rows.length + (root.rows.length == 1 ? " track" : " tracks") + "   " + root.duration;
             }
@@ -198,7 +248,7 @@ export component TabletLibrary inherits Rectangle {
             search-box := LineEdit {
                 visible: root.search-open;
                 x: header.back ? 56px : 7px; y: 3px;
-                width: parent.width - self.x - 254px; height: 36px;
+                width: max(160px, header.options-x - self.x - 7px); height: 36px;
                 placeholder-text: "Track, artist, album or key";
                 font-size: 17px;
                 clearable: true;
@@ -206,7 +256,7 @@ export component TabletLibrary inherits Rectangle {
                 accepted(q) => { keyboard.focus(); }
             }
             if root.search-open: BrowserButton {
-                x: parent.width - 247px; width: 58px;
+                x: parent.width - header.actions; width: 58px;
                 text: root.searching ? "END" : "DONE";
                 tap => {
                     root.close-search();
@@ -227,7 +277,7 @@ export component TabletLibrary inherits Rectangle {
                 text: root.shared ? "REFRESH" : "RESCAN";
                 tap => { LibraryEdit.update-collection(); }
             }
-            if header.folder: BrowserButton {
+            if header.folder && !root.search-open: BrowserButton {
                 x: parent.width - 158px; width: 158px; height: parent.height;
                 active: FilesUi.recursive;
                 text: FilesUi.recursive ? "✓  SUBFOLDERS" : "SUBFOLDERS";

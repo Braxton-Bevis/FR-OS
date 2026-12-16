@@ -1595,37 +1595,62 @@ NS6II.FxBank = function(bank) {
     this.knobs = [];
     this.enableButtons = [];
     this.fxCaps = [];
-    // Physical FX1 / FX2 / FX3 / TAP become vocal / instrumental /
-    // bass / drums. The optional fifth stem is the upper drum band.
+    // FX1 groups drums and bass, FX2 controls instruments, FX3 controls
+    // vocals, and TAP restores the full mix. Stem 5 is the upper drum band.
+    const fourParts = [[1, 2], [3], [4], [1, 2, 3, 4]];
+    const splitDrums = [[1, 2, 5], [3], [4], [1, 2, 3, 4, 5]];
     const layerKey = bank === 1 ? "deck3" : "deck4";
     const deckIndex = upper => bank - 1 + (upper ? 2 : 0);
     let deck = deckIndex(engine.getValue("[Controller]", layerKey));
     const deckGroup = () => NS6II.decks[deck].group;
     const stemGroup = (index, stem) => "[Channel" + (index + 1) + "_Stem" + stem + "]";
+    // The tablet allocates the stem tracks before decoding any audio.
+    // Desktop controllers continue to use the track count alone.
+    const tablet = engine.getValue("[Master]", "tablet_stems") === 1;
+    const readyCount = () => tablet && !engine.getValue(deckGroup(), "stem_ready") ?
+        0 : engine.getValue(deckGroup(), "stem_count");
+    const requestPreparation = () => {
+        if (!tablet || !engine.getValue(deckGroup(), "stem_busy")) {
+            engine.setValue(deckGroup(), "prepare_stems", 1);
+        }
+    };
     const parts = n => {
-        const count = engine.getValue(deckGroup(), "stem_count");
+        const count = readyCount();
         if (count < 4) {
             return [];
         }
-        return n === 4 && count >= 5 ? [1, 5] : [5 - n];
+        return (count >= 5 ? splitDrums : fourParts)[n - 1];
     };
-    const audible = n => parts(n).some(stem => !engine.getValue(stemGroup(deck, stem), "mute"));
+    // A partial mute from an individual pad turns the group light off.
+    // Its next press restores the whole group.
+    const fullyOn = stems => stems.length > 0 && stems.every(stem => {
+        const target = stemGroup(deck, stem);
+        return !engine.getValue(target, "mute") && engine.getValue(target, "volume") > 0;
+    });
     let stemMode = false;
     const lamp = n => function(value) {
-        return stemMode ? (audible(n) ? 127 : 0) : components.Button.prototype.outValueScale.call(this, value);
+        return stemMode ? (fullyOn(parts(n)) ? 127 : 0) : components.Button.prototype.outValueScale.call(this, value);
     };
     const refresh = () => {
         unit.enableButtons.forEach(button => button.trigger());
         unit.effectFocusButton.output(unit.single);
     };
-    const togglePart = n => {
-        const mute = audible(n);
-        for (const stem of parts(n)) {
+    const pressStemButton = n => {
+        const stems = parts(n);
+        if (tablet && stems.length === 0) {
+            requestPreparation();
+            return;
+        }
+        const reset = n === 4;
+        const mute = !reset && fullyOn(stems);
+        for (const stem of stems) {
             const target = stemGroup(deck, stem);
-            engine.setValue(target, "mute", mute);
-            if (!mute) {
-                engine.setValue("[QuickEffectRack1_" + target + "]", "enabled", 0);
+            engine.setValue("[QuickEffectRack1_" + target + "]", "enabled", 0);
+            // Preserve a nonzero mix level on FX1–3. TAP always returns to unity.
+            if (reset || (!mute && engine.getValue(target, "volume") === 0)) {
+                engine.setValue(target, "volume", 1);
             }
+            engine.setValue(target, "mute", mute);
         }
         refresh();
     };
@@ -1655,9 +1680,8 @@ NS6II.FxBank = function(bank) {
         if (stemMode) {
             unit.fxCaps.forEach(cap => cap.release());
             unit.effectFocusButton.cancelTap();
-            // The tablet queues fast preparation and reports readiness via stem_count.
-            if (engine.getValue(deckGroup(), "stem_count") === 0) {
-                engine.setValue(deckGroup(), "prepare_stems", 1);
+            if (readyCount() < (tablet ? 4 : 1)) {
+                requestPreparation();
             }
         }
         engine.setValue(deckGroup(), "stem_mode", stemMode);
@@ -1677,8 +1701,12 @@ NS6II.FxBank = function(bank) {
             }
         };
         watches.push(engine.makeConnection(NS6II.decks[index].group, "stem_count", refreshActive));
+        if (tablet) {
+            watches.push(engine.makeConnection(NS6II.decks[index].group, "stem_ready", refreshActive));
+        }
         for (let stem = 1; stem <= 5; stem++) {
             watches.push(engine.makeConnection(stemGroup(index, stem), "mute", refreshActive));
+            watches.push(engine.makeConnection(stemGroup(index, stem), "volume", refreshActive));
         }
     }
     this.shutdown = () => {
@@ -1712,7 +1740,7 @@ NS6II.FxBank = function(bank) {
                     if (control >= 0x0B) {
                         engine.setValue(this.group, "next_effect", 1);
                     } else if (stemMode) {
-                        togglePart(n);
+                        pressStemButton(n);
                     } else {
                         this.inToggle();
                     }
@@ -1770,7 +1798,7 @@ NS6II.FxBank = function(bank) {
             } else if (unit.isShifted) {
                 setSingle(!unit.single);
             } else if (stemMode) {
-                togglePart(4);
+                pressStemButton(4);
             } else {
                 engine.setValue(group, "bpm_tap", 1);
                 this.timer = engine.beginTimer(500, () => {

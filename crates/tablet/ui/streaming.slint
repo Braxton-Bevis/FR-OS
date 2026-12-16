@@ -1,0 +1,220 @@
+// The first two destinations open official provider pages. Only My audio
+// can submit a direct file URL to a deck. Never share input between modes.
+import { LineEdit } from "../../app/ui/line_edit.slint";
+
+export global OnlineUi {
+    in-out property <bool> shown;
+    in-out property <bool> busy;
+    in-out property <string> status;
+    callback open(int, string); // 0 TIDAL, 1 SoundCloud
+    callback load(int, string); // deck index 0–3
+    callback cancel();
+}
+
+component OnlineKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> primary;
+    in property <bool> external;
+    in property <length> size: 16px;
+    in property <color> tint: #42c5ff;
+    callback hit();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.hit(); }
+    border-width: 1px;
+    border-color: root.active || root.primary ? root.tint : #404952;
+    background: press.pressed ? #205073 : root.primary ? root.tint :
+        root.active ? root.tint.with-alpha(0.13) :
+        @linear-gradient(180deg, #2c3238 0%, #181c21 100%);
+    border-radius: 4px;
+    if root.active: Rectangle {
+        x: 5px; y: 1px; width: parent.width - 10px; height: 2px;
+        background: root.tint;
+    }
+    Text {
+        width: parent.width - (root.external ? 42px : 6px);
+        text: root.label;
+        color: press.pressed ? #fff : root.primary ? #061119 : root.active ? root.tint : #edf0f3;
+        font-size: root.size;
+        font-weight: root.primary || root.active ? 700 : 550;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.external: Path {
+        x: parent.width - 30px; width: 15px; height: 15px;
+        viewbox-width: 16; viewbox-height: 16;
+        stroke: press.pressed ? #fff : #061119; stroke-width: 1.8px;
+        commands: "M2 14 L14 2 M3 2 H14 V13";
+    }
+    press := TouchArea { clicked => { root.hit(); } }
+}
+
+// Mounted only while shown. Keep the panel near the top even before the
+// keyboard opens so that the deck targets never jump under a finger.
+export component OnlinePanel inherits Rectangle {
+    property <int> mode: OnlineUi.busy ? 2 : 0;
+    property <bool> direct: root.mode == 2;
+    property <string> provider: root.mode == 0 ? "TIDAL" : "SoundCloud";
+    property <color> accent: root.direct ? #ff982f : #42c5ff;
+    property <bool> narrow: root.width < 624px;
+    background: #000000ad;
+    init => { keyboard.focus(); }
+
+    function dismiss() {
+        keyboard.focus();
+        field.text = "";
+        if OnlineUi.busy { OnlineUi.cancel(); }
+        OnlineUi.shown = false;
+    }
+
+    function choose(i: int) {
+        if i != root.mode {
+            keyboard.focus();
+            field.text = "";
+            OnlineUi.status = "";
+            root.mode = i;
+        }
+    }
+
+    function visit() {
+        keyboard.focus();
+        if !root.direct && !OnlineUi.busy {
+            OnlineUi.status = "";
+            OnlineUi.open(root.mode, field.text);
+        }
+    }
+
+    function load-deck(d: int) {
+        if root.direct && !OnlineUi.busy {
+            if field.text == "" {
+                OnlineUi.status = "Enter a direct HTTPS audio link first.";
+                field.focus();
+            } else {
+                keyboard.focus();
+                OnlineUi.status = "";
+                OnlineUi.load(d, field.text);
+            }
+        }
+    }
+
+    keyboard := FocusScope {
+        x: 0; y: 0; width: 1px; height: 1px;
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            reject
+        }
+    }
+    // Catch the entire gesture before closing, including over transports.
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: min(704px, root.width - 24px);
+        height: root.narrow ? 334px : 308px;
+        y: max(4px, min(32px, root.height - self.height - 6px));
+        background: #101419;
+        border-width: 1px; border-color: #4a5760;
+        border-radius: 7px;
+        drop-shadow-color: #000000aa;
+        drop-shadow-blur: 14px;
+        TouchArea { clicked => { keyboard.focus(); } }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+            HorizontalLayout {
+                height: 44px;
+                spacing: 10px;
+                Path {
+                    width: 24px; height: 24px;
+                    viewbox-width: 24; viewbox-height: 24;
+                    stroke: root.accent; stroke-width: 1.6px;
+                    commands: "M1 12 A11 11 0 1 0 23 12 A11 11 0 1 0 1 12 M1 12 H23 M12 1 C5 7 5 17 12 23 C19 17 19 7 12 1";
+                }
+                Text {
+                    horizontal-stretch: 1; text: "ONLINE";
+                    font-size: 19px; font-weight: 700;
+                    color: #fff; vertical-alignment: center;
+                }
+                OnlineKey {
+                    label: OnlineUi.busy ? "Cancel" : "Close";
+                    width: 94px;
+                    hit => { root.dismiss(); }
+                }
+            }
+            if !OnlineUi.busy: HorizontalLayout {
+                height: 46px;
+                spacing: 7px;
+                for name[i] in ["TIDAL", "SoundCloud", "My audio"]: OnlineKey {
+                    horizontal-stretch: 1;
+                    label: name;
+                    size: root.narrow ? 14px : 16px;
+                    active: root.mode == i;
+                    tint: i == 2 ? #ff982f : #42c5ff;
+                    hit => { root.choose(i); }
+                }
+            }
+            if !OnlineUi.busy: Text {
+                height: root.narrow ? 62px : 42px;
+                text: root.direct
+                    ? "Paste a direct HTTPS link to your own MP3, WAV, M4A or FLAC.\nChoose a paused deck. The file buffers before loading."
+                    : "Search by artist or track, paste a link or leave blank to browse.\nListen on " + root.provider + ". These tracks can’t load onto FR-OS decks.";
+                color: #d4dce4; font-size: root.narrow ? 14px : 15px; vertical-alignment: center;
+                wrap: word-wrap; overflow: elide;
+            }
+            HorizontalLayout {
+                visible: !OnlineUi.busy;
+                height: 46px;
+                spacing: 7px;
+                field := LineEdit {
+                    height: 46px;
+                    font-size: 17px;
+                    placeholder-text: root.direct ? "https://example.com/song.mp3"
+                        : "Artist, track or " + root.provider + " link";
+                    clearable: true;
+                    border-color: self.has-focus ? root.accent : #586574;
+                    edited(t) => { OnlineUi.status = ""; }
+                    accepted(t) => { if root.direct { keyboard.focus(); } else { root.visit(); } }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape { root.dismiss(); return accept; }
+                        reject
+                    }
+                }
+                OnlineKey {
+                    label: "Paste"; width: root.narrow ? 68px : 86px;
+                    hit => { field.focus(); field.select-all(); field.paste(); }
+                }
+            }
+            if !OnlineUi.busy && !root.direct: OnlineKey {
+                height: 48px;
+                label: "Open " + root.provider;
+                primary: true; external: true;
+                hit => { root.visit(); }
+            }
+            if !OnlineUi.busy && root.direct: HorizontalLayout {
+                height: 48px;
+                spacing: 7px;
+                for i in 4: OnlineKey {
+                    horizontal-stretch: 1; label: "LOAD " + (i + 1);
+                    size: root.narrow ? 14px : 16px;
+                    primary: true; tint: root.accent;
+                    hit => { root.load-deck(i); }
+                }
+            }
+            if OnlineUi.busy: Text {
+                text: "BUFFERING MY AUDIO";
+                color: root.accent; font-size: 18px; font-weight: 650;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Text {
+                vertical-stretch: 1;
+                text: OnlineUi.status != "" ? OnlineUi.status : OnlineUi.busy ? "Preparing the file…"
+                    : root.direct ? "64 MiB max · Up to 12 min at 48 kHz or 6 min at 96 kHz"
+                    : "Sign in only on the official " + root.provider + " website";
+                color: OnlineUi.status != "" ? #fff : #a9b6c1;
+                font-size: 15px; font-weight: 550;
+                horizontal-alignment: center; vertical-alignment: center;
+                wrap: word-wrap; overflow: elide;
+            }
+        }
+    }
+}

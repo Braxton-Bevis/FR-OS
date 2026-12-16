@@ -22,7 +22,7 @@ function rig() {
             state.set(g + key, +v);
         },
     };
-    const ctx = {engine, midi: {sendShortMsg: (...args) => lights.push(args)},
+    const ctx = {engine, midi: {sendShortMsg: (...args) => lights.push(args), routeNote() {}},
         script: {channelRegEx: /Channel(\d+)/, triggerControl: (g, k) => engine.setValue(g, k, 1)}};
     vm.runInNewContext(read("Pioneer-DDJ-FLX10-script.js"), ctx);
     const send = (bytes, value = 127) => {
@@ -137,6 +137,111 @@ test("stem pad 7 enables echo-out and pressing the vocal twice restores dry soun
         assert.equal(get("[Channel1_Stem4]", "mute"),state);
         assert.equal(get("[QuickEffectRack1_[Channel1_Stem4]]", "enabled"),state);
     }
+});
+
+test("iPad KEYBOARD requests separation on entry and track replacement, without muting unready audio", () => {
+    const {send, set, get, script, writes, lights} = rig();
+    const deck = "[Channel1]";
+    set("[Master]", "tablet_stems", 1);
+    set(deck, "track_loaded", 1);
+    set(deck, "pad_slot_5", 7);
+    send("90 69");
+    assert.equal(get(deck, "prepare_stems"), 0);
+    send("90 69");
+    assert.equal(get(deck, "prepare_stems"), 1);
+    set(deck, "prepare_stems", 0);
+    set(deck, "stem_busy", 1);
+    set(deck, "stem_count", 5);
+    send("97 40");
+    send("98 42");
+    assert.equal(get(deck, "prepare_stems"), 0);
+    assert.ok(!writes.some(([, key]) => key === "mute"));
+    assert.equal(script.stemPadLit(deck, 4), false);
+    set(deck, "stem_ready", 1);
+    script.stemCountChanged(1, deck, "stem_ready");
+    assert.ok(lights.some(([s, n, v]) => s === 0x97 && n === 0x40 && v > 0));
+    send("97 40");
+    assert.equal(get("[Channel1_Stem4]", "mute"), 1);
+    // Replacement may arrive before the outgoing deck's busy flag clears.
+    assert.equal(get(deck, "stem_busy"), 1);
+    set(deck, "stem_ready", 0);
+    set(deck, "stem_count", 0);
+    script.stemCountChanged(0, deck, "stem_count");
+    assert.equal(get(deck, "prepare_stems"), 1);
+    assert.equal(get("[Channel2]", "prepare_stems"), 0);
+});
+
+test("tablet ACTIVE PART and Part ISO request preparation and leave unready channels alone", () => {
+    const {send, set, get, writes, lights} = rig();
+    set("[Master]", "tablet_stems", 1);
+    for (const [channel, note] of ["0D", "0E", "0F", "39"].entries()) {
+        const deck = "[Channel" + (channel + 1) + "]";
+        set(deck, "stem_count", 5);
+        send("9" + channel + " " + note, 0);
+        assert.equal(get(deck, "prepare_stems"), 0);
+        send("9" + channel + " " + note);
+        assert.equal(get(deck, "prepare_stems"), 1);
+    }
+    assert.ok(!lights.some(([, n, v]) => n >= 13 && n <= 15 && v !== 0));
+    send("B3 0F", 64);
+    send("B3 2F", 0);
+    assert.ok(!writes.some(([, key]) => key === "mute" || key === "volume"));
+    set("[Channel4]", "stem_ready", 1);
+    send("B3 0F", 64);
+    send("B3 2F", 0);
+    for (const n of [1, 5]) assert.equal(get("[Channel4_Stem" + n + "]", "volume"), 1);
+});
+
+test("three ACTIVE PART buttons respect linked drums, separate vocal and grouped bass + instruments", () => {
+    for (const count of [4, 5]) {
+        const {send, set, get, lights, script} = rig();
+        const deck = "[Channel1]";
+        set("[Master]", "tablet_stems", 1);
+        set(deck, "stem_ready", 1);
+        set(deck, "stem_count", count);
+        const mutes = () => [1, 2, 3, 4, 5].map(n => get("[Channel1_Stem" + n + "]", "mute"));
+        send("90 0E");
+        assert.deepEqual(mutes(), [0, 0, 0, 1, 0]);
+        set("[Channel1_Stem2]", "mute", 1);
+        send("90 0F");
+        assert.deepEqual(mutes(), [0, 1, 1, 1, 0]);
+        send("90 0F");
+        assert.deepEqual(mutes(), [0, 0, 0, 1, 0]);
+        send("90 0D");
+        assert.deepEqual(mutes(), [1, 0, 0, 1, count === 5 ? 1 : 0]);
+        set("[Channel1_Stem5]", "mute", 0);
+        script.activePartLights(deck);
+        assert.deepEqual(lights.slice(-3)[0], [0x90, 0x0d, 0]);
+        assert.equal(script.stemPadLit(deck, 5), false);
+        send("90 0D");
+        assert.deepEqual(mutes(), [0, 0, 0, 1, 0]);
+    }
+});
+
+test("SHIFT solos vocals, instruments, bass or the whole kit, and clears prior stem effects", () => {
+    const {send, set, get, script} = rig();
+    set("[Master]", "tablet_stems", 1);
+    set("[Channel1]", "stem_ready", 1);
+    set("[Channel1]", "stem_count", 5);
+    script.keyboardStems["[Channel1]"] = true;
+    for (const [note, solo] of [["40", [4]], ["41", [3]], ["42", [2]], ["44", [1, 5]], ["45", [1, 5]]]) {
+        set("[QuickEffectRack1_[Channel1_Stem1]]", "enabled", 1);
+        send("98 " + note);
+        const playing = [1, 2, 3, 4, 5].filter(n => get("[Channel1_Stem" + n + "]", "mute") === 0);
+        assert.deepEqual(playing, solo);
+        assert.equal(get("[QuickEffectRack1_[Channel1_Stem1]]", "enabled"), 0);
+    }
+});
+
+test("desktop does not require tablet readiness controls or trigger preparation", () => {
+    const {send, set, get, script} = rig();
+    send("90 0E");
+    assert.equal(get("[Channel1_Stem4]", "mute"), 1);
+    set("[Channel1]", "stem_count", 5);
+    script.keyboardStems["[Channel1]"] = true;
+    send("97 40");
+    assert.equal(get("[Channel1_Stem4]", "mute"), 0);
+    assert.equal(get("[Channel1]", "prepare_stems"), 0);
 });
 
 test("crossfader starts only loaded, paused, assigned decks and back-cues its own starts", () => {

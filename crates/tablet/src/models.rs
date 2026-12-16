@@ -1,11 +1,11 @@
 //! Downloads the stem separation models the first time a deck needs them,
 //! from the same place the desktop app gets them, checked against the
-//! hashes the engine knows them by. With them, a track has instant stems
-//! a moment after it loads (Spleeter), and high-quality stems
-//! (HTDemucs, on the GPU) when asked for.
+//! hashes the engine knows them by. Fast separation uses Spleeter on
+//! demand, with HTDemucs available separately for high quality.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -13,15 +13,37 @@ use sha2::{Digest, Sha256};
 /// Where the models are published (the desktop's `MODELS_URL`).
 const MODELS_URL: &str = "https://github.com/openwave-studio/opendj/releases/download/stem-models";
 
+// The engine serializes model downloads. Only report the initial model,
+// so an unrelated HQ request cannot look like the pending fast model.
+static FAST_DOWNLOAD: AtomicI32 = AtomicI32::new(-1);
+
+pub fn fast_download() -> i32 {
+    FAST_DOWNLOAD.load(Ordering::Relaxed)
+}
+
+struct DownloadProgress(bool);
+impl Drop for DownloadProgress {
+    fn drop(&mut self) {
+        if self.0 {
+            FAST_DOWNLOAD.store(-1, Ordering::Relaxed);
+        }
+    }
+}
+
 /// Lets the engine download a model when it first needs one.
 pub fn install() {
     opendj_engine::separation::set_fetch(Box::new(|name, hash, to| {
-        download(&format!("{MODELS_URL}/{name}"), to)?;
+        use opendj_engine::separation::{SPLEETER, SPLEETER_COREML};
+        let progress = DownloadProgress(matches!(name, SPLEETER | SPLEETER_COREML));
+        if progress.0 {
+            FAST_DOWNLOAD.store(0, Ordering::Relaxed);
+        }
+        download(&format!("{MODELS_URL}/{name}"), to, progress.0)?;
         check(to, hash)
     }));
 }
 
-fn download(url: &str, to: &Path) -> Result<(), String> {
+fn download(url: &str, to: &Path, fast: bool) -> Result<(), String> {
     let builder = ureq::Agent::config_builder();
     #[cfg(target_os = "ios")]
     let builder = builder.tls_config(
@@ -36,9 +58,30 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
         .build()
         .into();
     let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
+    let total = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
     let mut reader = response.body_mut().with_config().limit(1 << 30).reader();
     let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
-    std::io::copy(&mut reader, &mut out).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 65536];
+    let mut received = 0u64;
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        received += n as u64;
+        if fast && total > 0 {
+            FAST_DOWNLOAD.store(
+                ((received * 100 / total).min(100)) as i32,
+                Ordering::Relaxed,
+            );
+        }
+    }
     Ok(())
 }
 
