@@ -46,6 +46,14 @@ This covers local folder access only. Verify external drive access and
 reconnection, interruptions, smaller screens, the full pad and FX controls,
 FLX10, cue isolation and sustained playback on hardware.
 
+The separate device Release archive completed locally with signing
+disabled. Its Mach-O build command reported platform iOS, arm64, minimum
+16.0 and SDK 26.5. Version 0.8.0 build 1 contained the four matching WAVs,
+compiled assets and the same controller set. It used opt-level 1 with
+debug symbols disabled to fit the build host. No physical iPad was connected.
+Apple provisioning returned a Program License Agreement update requirement.
+An unsigned archive cannot be installed via TestFlight.
+
 [Two decks](docs/screenshots/ipad/play.png) · [Four decks](docs/screenshots/ipad/four.png) · [Mixer](docs/screenshots/ipad/mixer.png) · [FX](docs/screenshots/ipad/fx.png) · [Library](docs/screenshots/ipad/library.png) · [Search](docs/screenshots/ipad/search.png)
 
 **2026-12-15 · Windows laptop · engineering preview only**
