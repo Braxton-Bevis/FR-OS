@@ -387,6 +387,19 @@ impl Listing {
     fn rebuild_category(&mut self, open: Option<String>, root: &Path, tracks: &[Arc<Track>]) {
         self.nodes.truncate(self.base_len);
         self.nodes.extend(browser::groups(self.category, tracks));
+        // A collapsed parent hides the open child without closing it.
+        // An empty category has no selection to restore on its first scan.
+        if self.current < 0 && !self.visible.is_empty() {
+            if let Some(i) = open
+                .as_ref()
+                .and_then(|key| self.nodes.iter().position(|n| &n.key == key))
+            {
+                self.open_node = i;
+                self.fold();
+                self.list(root, tracks);
+                return;
+            }
+        }
         self.fold();
         let row = open
             .and_then(|k| self.visible.iter().position(|&i| self.nodes[i].key == k))
@@ -967,6 +980,26 @@ mod tests {
         assert_eq!(listing.shown, [1, 0, 1]);
         listing.open(5, root, &tracks);
         assert_eq!(listing.shown, [1]);
+    }
+
+    #[test]
+    fn refresh_keeps_the_open_child_under_a_folded_parent() {
+        let root = Path::new("/usb");
+        let tracks: Vec<_> = ["A/B/first.wav", "C/other.wav"]
+            .iter()
+            .enumerate()
+            .map(|(i, file)| Arc::new(opendj_engine::scan::read_track(i, &root.join(file))))
+            .collect();
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        listing.category(5, root, &tracks);
+        listing.open(2, root, &tracks);
+        listing.toggle(1);
+        listing.refresh(root, &tracks, None);
+        assert_eq!(listing.current, -1);
+        assert_eq!(listing.shown, [0]);
+        listing.toggle(1);
+        assert_eq!(listing.current, 2);
     }
 
     #[test]

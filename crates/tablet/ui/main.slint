@@ -1568,10 +1568,21 @@ component PlayerStrip inherits Rectangle {
                 y: 4px; height: parent.height * 0.28; font-size: 11px; horizontal-alignment: left;
                 text: root.show-time ? "REMAIN / • TIME" : "• REMAIN / TIME";
             }
-            HorizontalLayout {
-                y: parent.height * 0.31; height: parent.height * 0.66; alignment: start;
-                RxLabel { text: root.digits; font-size: min(parent.width / 3.75, root.clock-h * 0.65); font-weight: 310; }
-                RxLabel { text: !root.deck.loaded ? "0.000" : root.show-time ? root.deck.time-ms : root.deck.remain-ms; font-size: min(parent.width / 8.2,root.clock-h * 0.28); vertical-alignment: bottom; }
+            // Keep a fixed fraction for milliseconds. A flexible row can
+            // elide both fields on compact screens or with wider numerals.
+            Rectangle {
+                y: parent.height * 0.31; height: parent.height * 0.66;
+                RxLabel {
+                    x: 0; width: parent.width * 0.73; height: parent.height; text: root.digits;
+                    font-size: min(self.width / max(2.96, self.text.character-count * 0.66 - 0.34), root.clock-h * 0.65);
+                    font-weight: 310; horizontal-alignment: right;
+                }
+                RxLabel {
+                    x: parent.width * 0.73; width: parent.width - self.x; y: 0; height: parent.height * 0.89;
+                    text: !root.deck.loaded ? ".000" : root.show-time ? root.deck.time-ms : root.deck.remain-ms;
+                    font-size: min(self.width / 2.35, root.clock-h * 0.28);
+                    horizontal-alignment: left; vertical-alignment: bottom;
+                }
             }
             TouchArea { clicked => { root.show-time = !root.show-time; } }
         }

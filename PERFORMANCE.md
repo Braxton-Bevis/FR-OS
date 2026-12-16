@@ -1,5 +1,19 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · After the build 6 archive
+
+Two fixes in the branch postdate the signed build 6 archive.
+
+- A rescan now keeps the open subfolder when its parent is collapsed.
+  A regression reproduced the loss of the open scope on build 6. The
+  patched listing passed 12 checks in the isolated host harness, including
+  a new empty playlist tree receiving its first scan.
+- The clock reserves space for whole seconds and milliseconds. The
+  [compact layout preview](docs/screenshots/ipad/post-6/stems-compact.png)
+  uses Slint Viewer 1.18.1 at 1032 × 770 with mock data. The clock also
+  fit at 1194 × 834. The tablet Slint compiler and Rust formatting passed.
+  These changes still require an iPad build and a physical screen check.
+
 ## 2026-12-16 · 0.8.0 (6) iPad build
 
 Application source `bde6bce` adds independent USB libraries, grouped NS6II
