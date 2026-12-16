@@ -19,6 +19,10 @@ Two fixes in the branch postdate the signed build 6 archive.
 Application source `bde6bce` adds independent USB libraries, grouped NS6II
 stem controls, the channel fader load setting, automatic return to
 Waveform, online source tests and waveform drawing changes.
+Apple accepted the internal upload at 11:35 AM Central on December 16.
+At 11:59 AM Central App Store Connect showed build 6 as **Internal**
+and **Testing** with the testers group assigned. The version is 0.8.0.
+No App Store review or external beta submission was made.
 
 ### Waveform drawing
 
