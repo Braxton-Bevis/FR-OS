@@ -278,13 +278,11 @@ fn string(row: &[u8], offset: usize) -> Result<String> {
         .filter(|b| b.len() <= 8192)
         .ok_or("bad string length")?;
     let value = if kind == 0x90 {
-        if !bytes.len().is_multiple_of(2) {
+        let (pairs, remainder) = bytes.as_chunks::<2>();
+        if !remainder.is_empty() {
             return Err("bad UTF-16 length");
         }
-        let units: Vec<_> = bytes
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
+        let units: Vec<_> = pairs.iter().copied().map(u16::from_le_bytes).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(bytes).into_owned()

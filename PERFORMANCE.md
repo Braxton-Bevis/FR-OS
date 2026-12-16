@@ -1,6 +1,25 @@
 # FR-OS performance evidence
 
-## 2026-12-16 · 0.8.0 (2) iPad preview
+## 2026-12-16 · 0.8.0 (2) iPad build
+
+Xcode archived `2f55d1c` for internal TestFlight. The signed app passed
+strict code signature verification, bundle and version checks, iPad
+device family verification, controller file comparisons and the four
+practice audio checks. The build targets iPadOS 16 or later with the
+26.5 SDK, arm64, opt-level 1 and no debug symbols. The package includes
+117 controller device definitions. The archive alone does not establish
+TestFlight availability.
+
+The follow-up UTF-16 reader refactor uses paired bytes and checks for a
+trailing byte in the same operation. It retains the same decoding and
+odd-length rejection as the archived source. The six playlist tests
+passed on both revisions. Clippy passed with warnings denied on all
+tablet, control and engine targets checked on macOS, with word timing,
+Link and DVS disabled for the engine. Cargo separately flagged the
+existing future compatibility warning from `block 0.1.6`. The complete
+native tablet test suite was not rerun for this revision.
+
+### Simulator evidence
 
 [Four decks and loop feedback](docs/screenshots/ipad/build-2/loop.png) ·
 [Settings](docs/screenshots/ipad/build-2/settings.png) ·
