@@ -36,7 +36,7 @@ alac-encoder = "0.3"
 # Beat and downbeat tracking (Beat This!, MIT) on the pure-Rust rten runtime.
 beat-this = { version = "1.1", default-features = false }
 # Beat This!'s thread pool, to put its threads at low priority.
-rten = { version = "0.24", default-features = false }
+rten = { version = "0.28", default-features = false }
 rayon = "1"
 # The Groove Box's Analog and Synthetic kits: Mutable Instruments Plaits'
 # drum models (MIT). Not on crates.io, so pinned to a commit.
