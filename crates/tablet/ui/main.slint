@@ -1152,6 +1152,7 @@ export component AppWindow inherits Window {
     callback play(int);
     callback cue(int, bool);
     callback seek(int, float);
+    callback search(string);
     callback select-folder(int);
     callback toggle-folder(int);
     // A track double-tapped: on the deck that isn't playing.
@@ -1476,6 +1477,7 @@ export component AppWindow inherits Window {
                         automix-length: root.automix-length;
                         automix-style: root.automix-style;
                         automix-repeat: root.automix-repeat;
+                        search(text) => { root.search(text); }
                         select-folder(i) => {
                             root.select-folder(i);
                         }

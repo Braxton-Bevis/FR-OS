@@ -31,6 +31,8 @@ mod cues;
 mod folder;
 mod library;
 mod models;
+#[cfg(all(target_os = "ios", target_env = "sim"))]
+mod preview;
 mod session;
 mod settings;
 mod shared;
@@ -89,7 +91,7 @@ const ALERT_TIME: Duration = Duration::from_secs(6);
 
 /// Where the tracks are: `OPENDJ_MUSIC` if set; on iPadOS the folder
 /// picked with Folder, else the app's own Documents folder, which the Files
-/// app shows as On My iPad › openDJ; elsewhere the user's Music folder.
+/// app shows as On My iPad › FR-OS; elsewhere the user's Music folder.
 fn music_folder() -> PathBuf {
     if let Some(dir) = std::env::var_os("OPENDJ_MUSIC").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
@@ -97,6 +99,10 @@ fn music_folder() -> PathBuf {
     if let Some(dir) = folder::restore() {
         return dir;
     }
+    local_music_folder()
+}
+
+fn local_music_folder() -> PathBuf {
     let home = opendj_engine::paths::home_dir().unwrap_or_default();
     if cfg!(target_os = "ios") {
         home.join("Documents")
@@ -717,18 +723,31 @@ fn mac_lists(
 
 /// Reads the folder's tracks off the UI thread, then lists them. Tracks
 /// still in iCloud are listed by name and asked for.
-fn scan(window: slint::Weak<AppWindow>, state: Rc<RefCell<State>>) {
+fn scan(
+    window: slint::Weak<AppWindow>,
+    state: Rc<RefCell<State>>,
+    startup: Option<(Rc<AudioEngine>, Rc<RefCell<cues::CueStore>>)>,
+) {
     let folder = state.borrow().folder.clone();
     if let Some(w) = window.upgrade() {
         w.set_status("Reading your tracks…".into());
         w.set_folder(folder_name(&folder).into());
     }
     let (tx, rx) = std::sync::mpsc::channel();
+    let requested = folder.clone();
     std::thread::spawn(move || {
-        let (files, cloud) = folder::audio_files(&folder);
+        let (mut files, cloud) = folder::audio_files(&folder);
+        // Only fall back in our own empty container. Never copy demo files to
+        // a picked drive or conceal an empty external library.
+        let documents = local_music_folder();
+        let demo = cfg!(target_os = "ios") && folder == documents && files.is_empty();
+        if demo {
+            if let Ok(exe) = std::env::current_exe() {
+                files = folder::audio_files(&exe.with_file_name("Practice")).0;
+            }
+        }
         // The Mac's library, from the newest backup in the music folder
         // or the app's own folder.
-        let documents = music_folder();
         let mac = shared::Shared::load(&[&folder, &documents]);
         let found = match &mac {
             Ok(Some(m)) => m.matches(&files),
@@ -764,7 +783,7 @@ fn scan(window: slint::Weak<AppWindow>, state: Rc<RefCell<State>>) {
             Err(e) => (None, e),
         };
         let cloud: HashSet<PathBuf> = cloud.into_iter().collect();
-        let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note));
+        let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo));
         for path in &cloud {
             folder::download(path);
         }
@@ -776,7 +795,7 @@ fn scan(window: slint::Weak<AppWindow>, state: Rc<RefCell<State>>) {
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
         move || {
-            let Ok((tracks, cloud, lists, from_mac, note)) = rx.try_recv() else {
+            let Ok((tracks, cloud, lists, from_mac, note, demo)) = rx.try_recv() else {
                 return;
             };
             keep.stop();
@@ -784,13 +803,25 @@ fn scan(window: slint::Weak<AppWindow>, state: Rc<RefCell<State>>) {
                 return;
             };
             let mut s = state.borrow_mut();
+            if s.folder != requested {
+                return;
+            }
+            if demo && !tracks.is_empty() {
+                if let Some((engine, store)) = &startup {
+                    for (deck, track) in tracks.iter().take(DECKS).enumerate() {
+                        engine.load_track(deck, with_cues(track, &store.borrow()));
+                    }
+                }
+            }
             w.set_status(if tracks.is_empty() {
                 if folder::CAN_PICK {
-                    "No tracks here: tap Folder to pick your music, or copy it into openDJ's folder in the Files app"
+                    "No tracks here: tap Folder to pick your music, or copy it into the FR-OS folder in the Files app"
                         .into()
                 } else {
                     "No tracks yet: copy music into the folder, then Rescan".into()
                 }
+            } else if demo {
+                "Practice tracks · Tap Play or choose Folder".into()
             } else {
                 status_text(cloud.len(), &note)
             });
@@ -880,6 +911,10 @@ fn main() -> Result<(), slint::PlatformError> {
     if std::env::var_os("FROS_TABLET_OFFLINE").is_none() {
         models::install();
     } else {
+        opendj_engine::separation::set_on_load(false);
+    }
+    // A first launch with four practice tracks must not start model downloads.
+    if cfg!(target_os = "ios") {
         opendj_engine::separation::set_on_load(false);
     }
     // High-quality stems only when asked for (+ HQ on the Stems pads): on a
@@ -1049,7 +1084,29 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let decks = decks.clone();
-        window.on_seek(move |d, at| decks[d as usize].position.set(at.clamp(0.0, 1.0) as f64));
+        let engine = engine.clone();
+        window.on_seek(move |d, at| {
+            let deck = &decks[d as usize];
+            if deck.play.get_bool() {
+                engine.alert("Pause the deck before seeking".into());
+            } else {
+                deck.position.set(at.clamp(0.0, 1.0) as f64);
+            }
+        });
+    }
+    {
+        let (state, window_weak) = (state.clone(), window.as_weak());
+        window.on_search(move |query| {
+            let Some(w) = window_weak.upgrade() else {
+                return;
+            };
+            let mut s = state.borrow_mut();
+            let s = &mut *s;
+            s.listing.search(query.as_str(), &s.folder, &s.tracks);
+            w.set_selected(0);
+            show_library(&w, s);
+            w.invoke_show_row(0);
+        });
     }
     {
         let (state, window_weak) = (state.clone(), window.as_weak());
@@ -1096,14 +1153,14 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let (window_weak, state) = (window.as_weak(), state.clone());
-        window.on_rescan(move || scan(window_weak.clone(), state.clone()));
+        window.on_rescan(move || scan(window_weak.clone(), state.clone(), None));
     }
     {
         // The tree's refresh button: the newest backup, and the folder, again.
         let (window_weak, state) = (window.as_weak(), state.clone());
         window
             .global::<LibraryEdit>()
-            .on_update_collection(move || scan(window_weak.clone(), state.clone()));
+            .on_update_collection(move || scan(window_weak.clone(), state.clone(), None));
     }
     window.on_pick_folder(folder::pick);
 
@@ -1163,7 +1220,11 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    scan(window.as_weak(), state.clone());
+    scan(
+        window.as_weak(),
+        state.clone(),
+        Some((engine.clone(), cue_store.clone())),
+    );
 
     // Every frame: the controller's browsing, the decks, the waveforms.
     let frame = slint::Timer::default();
@@ -1174,6 +1235,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut frames = 0u32;
         let mut last_frame = Instant::now();
         let mut shown_queue = u64::MAX;
+        #[cfg(all(target_os = "ios", target_env = "sim"))]
+        let mut preview = preview::Preview::enabled();
         frame.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(16),
@@ -1232,7 +1295,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 // A folder just picked: list its tracks.
                 if let Some(picked) = folder::take_picked() {
                     state.borrow_mut().folder = picked;
-                    scan(window_weak.clone(), state.clone());
+                    scan(window_weak.clone(), state.clone(), None);
                 }
                 // Every few seconds: the iCloud tracks that have arrived.
                 if frames.is_multiple_of(240) {
@@ -1402,6 +1465,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
                 w.set_decks(ModelRc::new(VecModel::from(views)));
                 automix.borrow().show(&w, &tracks);
+                #[cfg(all(target_os = "ios", target_env = "sim"))]
+                if let Some(check) = preview.as_mut() {
+                    check.update(
+                        &w,
+                        &registry,
+                        std::array::from_fn(|d| visual.seconds(d, now)),
+                        dt,
+                    );
+                }
                 // The list marks the tracks on the decks.
                 {
                     let on: Vec<Option<PathBuf>> = tracks

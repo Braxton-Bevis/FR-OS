@@ -2,7 +2,7 @@
 # Xcode runs this after its (empty) compile step: it builds the Rust binary
 # named in $1 for each architecture Xcode asks for, and puts it where Xcode
 # expects the app's executable. Adapted from Slint's iOS guide.
-set -euvx
+set -euo pipefail
 
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
@@ -17,7 +17,7 @@ fi
 export CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-1}"
 export CARGO_PROFILE_FAST_DEBUG="${CARGO_PROFILE_FAST_DEBUG:-1}"
 # Keep Xcode's builds apart from the desktop ones in target/.
-export CARGO_TARGET_DIR="$DERIVED_FILE_DIR/cargo"
+export CARGO_TARGET_DIR="${FROS_CARGO_DIR:-$DERIVED_FILE_DIR/cargo}"
 
 EXECUTABLES=()
 for ARCH in $ARCHS; do
@@ -32,7 +32,7 @@ for ARCH in $ARCHS; do
         x86_64) TARGET=x86_64-apple-ios ;;
         *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
     esac
-    cargo build --profile "$PROFILE" --target "$TARGET" --bin "$1" "${@:2}"
+    cargo build --locked -p opendj-tablet --profile "$PROFILE" --target "$TARGET" --bin "$1" "${@:2}"
     EXECUTABLES+=("$CARGO_TARGET_DIR/$TARGET/$PROFILE/$1")
 done
 
@@ -51,18 +51,19 @@ grep -v '^#' "$SRCROOT/../controllers.txt" | while IFS= read -r FILE; do
     fi
 done
 # Every device file: a version 2 mapping finds the one it names here.
+mkdir -p "$MAPPINGS/devices"
 cp -R "$SRCROOT/../../../res/controllers/devices/." "$MAPPINGS/devices/"
+
+# Build the four original practice tracks once per version of the synthesizer.
+FIXTURES="$SRCROOT/../../../fros"
+HASH=$(cat "$SRCROOT/practice.py" "$FIXTURES/fixtures.py" "$FIXTURES/practice.tsv" | shasum -a 256 | cut -d' ' -f1)
+PRACTICE="$CARGO_TARGET_DIR/practice-$HASH"
+python3 -B "$SRCROOT/practice.py" "$PRACTICE"
+DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Practice"
+mkdir -p "$DEST"
+cp "$PRACTICE/"*.wav "$DEST/"
+chmod 644 "$DEST/"*.wav
 
 if [[ -n "${DWARF_DSYM_FOLDER_PATH:-}" && -n "${DWARF_DSYM_FILE_NAME:-}" ]]; then
     dsymutil "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" -o "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME"
-fi
-
-# Xcode signs before this script runs, so sign the new executable again.
-if [[ "${PLATFORM_NAME:-}" != "iphonesimulator" && "${CODE_SIGNING_ALLOWED:-NO}" == "YES" && -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]]; then
-    ENTITLEMENTS="$TARGET_TEMP_DIR/$PRODUCT_NAME.app.xcent"
-    if [[ -s "$ENTITLEMENTS" ]]; then
-        codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
-    else
-        codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
-    fi
 fi

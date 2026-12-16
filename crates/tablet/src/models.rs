@@ -22,7 +22,15 @@ pub fn install() {
 }
 
 fn download(url: &str, to: &Path) -> Result<(), String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let builder = ureq::Agent::config_builder();
+    #[cfg(target_os = "ios")]
+    let builder = builder.tls_config(
+        ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::NativeTls)
+            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+            .build(),
+    );
+    let agent: ureq::Agent = builder
         .timeout_global(Some(Duration::from_secs(15 * 60)))
         .user_agent(format!("openDJ-tablet/{}", env!("CARGO_PKG_VERSION")))
         .build()

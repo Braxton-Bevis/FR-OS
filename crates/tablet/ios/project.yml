@@ -3,21 +3,20 @@
 # See crates/tablet/README.md.
 name: openDJ
 options:
-  bundleIdPrefix: app.opendj
+  bundleIdPrefix: com.fundravers
   deploymentTarget:
     iOS: "16.0"
 settings:
   ENABLE_USER_SCRIPT_SANDBOXING: NO
-  # Set your team here or in Xcode's Signing & Capabilities tab.
-  DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
 targets:
   openDJ:
     type: application
     platform: iOS
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: app.opendj.tablet
-      # iPad first; iPhone works but the layout is for a landscape tablet.
-      TARGETED_DEVICE_FAMILY: "1,2"
+      PRODUCT_BUNDLE_IDENTIFIER: com.fundravers.fros
+      TARGETED_DEVICE_FAMILY: "2"
+      CURRENT_PROJECT_VERSION: 1
+      SUPPORTS_MACCATALYST: NO
       CODE_SIGN_STYLE: Automatic
       # The home-screen icon: the desktop app's, full-bleed (Assets.xcassets).
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -26,10 +25,12 @@ targets:
       properties:
         CFBundleDisplayName: FR-OS
         CFBundleShortVersionString: "0.8.0"
-        CFBundleVersion: "1"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSRequiresIPhoneOS: true
+        # Optional HTTPS downloads use the OS TLS implementation.
+        ITSAppUsesNonExemptEncryption: false
         # The app's Documents folder shows in the Files app as
-        # On My iPad › openDJ: copy music there.
+        # On My iPad › FR-OS: copy music there.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # Keeps playing with the screen locked.
@@ -63,4 +64,4 @@ targets:
         basedOnDependencyAnalysis: false
         outputFileLists: []
         outputFiles:
-          - $TARGET_BUILD_DIR/$EXECUTABLE_PATH
+          - $(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)

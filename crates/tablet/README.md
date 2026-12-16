@@ -5,6 +5,21 @@ after installation. It opens in **2 CH** with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
+## First session on iPad
+
+With an empty FR-OS Documents folder and no selected music folder, the
+app opens with four original practice tracks loaded and paused. Start
+at low volume. Tap the first triangle, switch to **4 CH**, then try
+another track. Tap **Mixer** to adjust the levels. Return to **Library**
+to search by title, artist, album or key. Pause a deck before seeking on
+its overview or loading a replacement.
+
+The build synthesizes the practice WAVs from [fixtures.py](../../fros/fixtures.py).
+They live in the app bundle. No sample files go onto a selected drive.
+**Rescan** refreshes the list without replacing the tracks on the decks.
+Use **Folder** to select your own local music instead. An empty external
+folder stays empty.
+
 - Tap **1** or **3** for the first row and **2** or **4** for the second
   in two-channel mode. In four-channel mode those buttons choose the pair
   for the mixer and effects. A green dot marks each playing channel.
@@ -14,7 +29,7 @@ Switching the view keeps all four transports running.
 - Use **Library** to select a track and **Load** for the desired channel.
   A double tap uses the first paused channel in view. Automix uses 1 and 2.
 - Tap **Expand** for taller waveforms. The whole-track strip appears when
-  space allows. Tap it to seek. Open **Mixer** or tap a row's channel
+  space allows. Pause the deck and tap the strip to seek. Open **Mixer** or tap a row's channel
   number to see the pads, tempo faders, EQ and crossfader. **FX** opens
   the effects. Hot cue banks A and B follow the FLX10 PAGE control.
 
@@ -35,11 +50,11 @@ isn't playing; + Automix puts the picked track on Automix's list. FX has
 each deck's three effects under it as cards, and the Beat FX and both
 decks' Color FX under the mixer. A Pad FX page on the pads plays an effect
 while a pad is held.
-Stems: a track has instant stems a moment after it loads, and
-high-quality stems made on the iPad's GPU (or asked for with + HQ beside
-the Stems pad page); NI STEM files play their own. The models are
-downloaded the first time a deck needs them (`src/models.rs`). The
-Stems page on the pads mutes stems, as the desktop's stem pads do.
+On iPad, automatic stem downloads on load are disabled. **+ HQ** on
+the Stems page requests high-quality separation and may download a large
+model the first time. The iOS downloader uses platform TLS and verifies
+the expected SHA-256. Ordinary local playback works without that model.
+NI STEM files use their embedded stems.
 Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
 it is), in the side panel. It keeps mixing while the app is in the
 background.
@@ -82,9 +97,10 @@ sees, the mapping each runs (or why it doesn't), and Reload mappings.
 Left out on purpose: changing the library (crates, playlists, grids)
 on the iPad, history, recording, add-ons, the plugin host and HID controllers.
 
-This build is for personal use, installed from Xcode. It is not for the
-App Store: openDJ is GPL and contains Mixxx code, and the App Store's terms
-conflict with the GPL.
+Keep this demo for personal use. The upstream tablet project flags
+licensing concerns with App Store distribution of GPL and Mixxx code.
+Retain the upstream licenses and notices. No public distribution or
+external beta is part of this build.
 
 ## Try it on the desktop
 
@@ -105,10 +121,10 @@ verify that all four waveforms advance when playing.
 
 ## Put it on an iPad
 
-On a Mac with Xcode, an Apple ID (a free one installs for 7 days, a paid
-developer account for a year) and the iPad plugged in:
+On a Mac with Xcode, an Apple ID (with signing access) and the iPad plugged in:
 
 ```sh
+# Install Rust with rustup first. The practice synthesizer needs Python 3.9+.
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 brew install xcodegen
 cd crates/tablet/ios
@@ -125,6 +141,45 @@ developer in **Settings › General › VPN & Device Management** and turn on
 After pulling changes to `ios/project.yml` (or `ios/Assets.xcassets`), run
 `xcodegen` again in `crates/tablet/ios`, then **Run**.
 
+## Simulator and internal builds
+
+Use XcodeGen after editing the project source. The app target is
+**openDJ**, the display name is **FR-OS**, and the deployment target
+is iPadOS 16. From the repository root, build a separate preview with
+
+```sh
+cd crates/tablet/ios
+xcodegen generate
+xcodebuild -project openDJ.xcodeproj -scheme openDJ -configuration Release \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$HOME/Library/Caches/FROS-build/Preview" \
+  ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO \
+  PRODUCT_BUNDLE_IDENTIFIER=local.fundravers.fros.preview \
+  FROS_CARGO_DIR="$HOME/Library/Caches/FROS-build/cargo" \
+  CARGO_BUILD_JOBS=4 CARGO_PROFILE_RELEASE_DEBUG=0 \
+  CARGO_PROFILE_RELEASE_OPT_LEVEL=1 CARGO_PROFILE_RELEASE_LTO=off build
+```
+
+Install the resulting `Preview/Build/Products/Release-iphonesimulator/openDJ.app`
+with `xcrun simctl install <iPad-UDID> <app-path>`. Launch with
+`xcrun simctl launch <iPad-UDID> local.fundravers.fros.preview`.
+Use an empty preview container for the practice run. Prefix the launch
+command with `SIMCTL_CHILD_FROS_SIM_CHECK=1 SIMCTL_CHILD_FROS_TABLET_OFFLINE=1 SIMCTL_CHILD_FROS_TABLET_NO_MIDI=1`
+and add `--console` after `launch` to run the Simulator-only check. It
+starts the bundled tracks at low level and logs UI intervals, position
+changes, and engine overloads while switching panels.
+
+For the account owner's private TestFlight build, the iOS app record
+must match `com.fundravers.fros`. Sign in to Xcode and supply
+`TEAM_ID` and a fresh numeric `BUILD_NUMBER` in the local environment.
+For API authentication also set `ASC_KEY_ID` and `ASC_ISSUER_ID`.
+Keep the API key outside this checkout in
+`~/.appstoreconnect/private_keys/AuthKey_<key-id>.p8` or set `ASC_KEY_PATH`.
+From `crates/tablet/ios`, run `./internal-testflight.bash --archive` to
+produce a signed archive or `./internal-testflight.bash --upload` to archive
+and upload with Apple's internal-only flag. Verify processing and internal
+tester access in App Store Connect. Neither command submits for review.
+
 ## Music
 
 Tap **Folder** and pick the folder your music is in: in iCloud Drive, On
@@ -133,8 +188,8 @@ Tracks in iCloud Drive that aren't on the iPad yet show **iCloud** as their
 length and download in the background; they load once they're here. Pick
 a smaller folder if the iPad is short of space.
 
-Or copy tracks into **Files › On My iPad › openDJ** (from a Mac: Finder ›
-the iPad › Files › openDJ), then press **Rescan**.
+Or copy tracks into **Files › On My iPad › FR-OS** (from a Mac: Finder ›
+the iPad › Files › FR-OS), then press **Rescan**.
 
 ## Controllers and audio
 
@@ -158,6 +213,6 @@ four-channel routing.
 
 ## Known gaps
 
-- No layout for iPhone yet; it runs there, cramped.
+- The iPad target excludes iPhone.
 - Android would reuse this crate; it needs Android MIDI, an APK build and
   the Storage Access Framework.

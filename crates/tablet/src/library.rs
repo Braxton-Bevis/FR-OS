@@ -139,6 +139,7 @@ pub struct Listing {
     pub current: i32,
     /// The listed tracks, as indices into the folder's tracks.
     pub shown: Vec<usize>,
+    query: String,
     /// The tree's rows, changed in place so the tree keeps its scroll.
     model: std::rc::Rc<VecModel<Folder>>,
 }
@@ -265,6 +266,11 @@ impl Listing {
         }
     }
 
+    pub fn search(&mut self, query: &str, root: &Path, tracks: &[Arc<Track>]) {
+        self.query = query.trim().to_lowercase();
+        self.list(root, tracks);
+    }
+
     fn list(&mut self, root: &Path, tracks: &[Arc<Track>]) {
         let opens = self
             .nodes
@@ -281,6 +287,14 @@ impl Listing {
                 .collect(),
             Opens::Tracks(t) => t.into_iter().filter(|&i| i < tracks.len()).collect(),
         };
+        if !self.query.is_empty() {
+            self.shown.retain(|&i| {
+                let t = &tracks[i];
+                [&t.title, &t.artist, &t.album, &t.key]
+                    .iter()
+                    .any(|field| field.to_lowercase().contains(&self.query))
+            });
+        }
     }
 
     /// The open row's name, for the list's header.
@@ -499,4 +513,33 @@ pub fn side_rows(queue: &[Arc<Track>]) -> (ModelRc<SideRow>, SharedString) {
         n => format!("{n} tracks · {}", clock(seconds)).into(),
     };
     (ModelRc::new(VecModel::from(rows)), total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_keeps_track_indices_and_folder_scope() {
+        let root = Path::new("/tracks");
+        let tracks: Vec<_> = ["A/first.wav", "A/second.wav", "B/third.wav"]
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let mut t = opendj_engine::scan::read_track(i, &root.join(name));
+                if i > 0 {
+                    t.artist = "Soleil".into();
+                }
+                Arc::new(t)
+            })
+            .collect();
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        listing.search(" SOLEIL ", root, &tracks);
+        assert_eq!(listing.shown, [1, 2]);
+        listing.open(1, root, &tracks);
+        assert_eq!(listing.shown, [1]);
+        listing.search("", root, &tracks);
+        assert_eq!(listing.shown, [0, 1]);
+    }
 }

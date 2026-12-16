@@ -26,6 +26,7 @@ export component TabletLibrary inherits Rectangle {
     in property <int> automix-length;
     in property <int> automix-style;
     in property <bool> automix-repeat;
+    callback search(string);
     callback select-folder(int);
     callback toggle-folder(int);
     callback activate(int);
@@ -66,7 +67,8 @@ export component TabletLibrary inherits Rectangle {
             folder-name: root.folder-name;
             duration: root.duration;
             empty-title: root.rows.length == 0 ? "No tracks here" : "";
-            empty-text: "Tap Folder to pick your music, or copy it into openDJ's folder in the Files app.";
+            empty-text: "Tap Folder to pick your music, or copy it into the FR-OS folder in the Files app.";
+            search(text) => { root.search(text); }
             activate(i) => {
                 root.activate(i);
             }
