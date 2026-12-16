@@ -30,7 +30,7 @@ pub fn start() {
                 eprintln!("audio session category: {}", e.localizedDescription());
             }
         }
-        // The buffer picked in the AUDIO menu (256 frames, about 5 ms, at
+        // The buffer picked in the AUDIO menu (512 frames, about 11 ms, at
         // first) is asked for in `set_buffer`, as the outputs open.
         if let Err(e) = session.setActive_error(true) {
             eprintln!("audio session: {}", e.localizedDescription());

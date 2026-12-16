@@ -82,7 +82,8 @@ impl Default for Audio {
         Self {
             master: 0,
             phones: Some(1),
-            buffer: 1,
+            // More headroom during the first four concurrent analyses.
+            buffer: if cfg!(target_os = "ios") { 2 } else { 1 },
         }
     }
 }

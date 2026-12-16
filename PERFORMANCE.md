@@ -1,5 +1,53 @@
 # FR-OS performance evidence
 
+## 2026-12-15 · iPad Pro 13-inch (M5) Simulator
+
+The starting checkout was `b731a3e5a774b66d6f98fe34d1583f556cfe291b`.
+The build host ran macOS 26.5.2 on arm64 with 8 GiB of memory. Xcode
+26.6 (17F113) at `/Applications/Xcode.app/Contents/Developer` provided
+the iOS 26.5 (23F77) runtime. Rust 1.100.1, Cargo 1.100.1 and XcodeGen
+2.49.1 built the standalone tablet. Use the [preview commands](crates/tablet/README.md#simulator-and-internal-builds)
+for the reduced-space Release profile, with opt-level 1 and no debug
+symbols. The native macOS tablet suite passed 69 tests. Cargo reported
+a future compatibility warning for `block 0.1.6`.
+
+The preview installed with the iPad device family only and a 16.0 minimum.
+All listed scripts and mappings matched the source byte for byte. The
+bundle contained 116 controller device definitions directly in
+`controllers/devices`. A normal launch loaded four bundled WAVs, paused.
+The timed runs below used the Simulator-only check, disabled model setup
+and MIDI discovery, and kept Core Audio active. They included screenshot
+capture, both channel views, mixer, effects and a search for Relay that
+returned one track. Each position delta is the advance of each of the four
+decks, rounded to milliseconds. RSS is the largest sample from ps.
+
+| Run and requested buffer | Elapsed | Advance per deck | UI updates | UI interval median / p95 | Engine overloads | Peak sampled RSS |
+|---|---:|---:|---:|---:|---:|---:|
+| Cold, portrait host with landscape app, 256 | 18.002 s | 17.440 s | 706 | 16.90 / 37.33 ms | 9 | 243 MiB |
+| Cached, landscape, 256 | 18.011 s | 17.941 s | 843 | 17.33 / 24.22 ms | 3 | 305 MiB |
+| Cached, landscape, 512 | 18.014 s | 18.016 s | 932 | 17.08 / 26.44 ms | 0 | 366 MiB |
+
+The first analysis took 7.52–8.13 seconds per track. Skia reported shader
+compilation timeouts on the first run. The two cached runs loaded analysis
+in 125–290 ms. The second cached run requested 512 frames through the
+app's audio settings. The device build now defaults to 512. These short
+runs do not isolate the effect of the buffer size. UI timer intervals
+do not measure frame presentation. The engine counter includes late and
+over-budget callbacks. Actual speaker latency, input delay and hardware
+underruns remain unmeasured.
+
+A separate run used simulated taps. Four generated WAVs in Documents/Set
+appeared after Rescan. All four Load buttons worked. A paused overview
+seek landed around 0:38 and the position held through all five zoom
+levels. A playing track resisted a seek and replacement, then accepted
+a new file when paused. Files opened the local Set folder and restored
+its four tracks on relaunch. The source WAVs still matched byte for byte.
+This covers local folder access only. Verify external drive access and
+reconnection, interruptions, smaller screens, the full pad and FX controls,
+FLX10, cue isolation and sustained playback on hardware.
+
+[Two decks](docs/screenshots/ipad/play.png) · [Four decks](docs/screenshots/ipad/four.png) · [Mixer](docs/screenshots/ipad/mixer.png) · [FX](docs/screenshots/ipad/fx.png) · [Library](docs/screenshots/ipad/library.png) · [Search](docs/screenshots/ipad/search.png)
+
 **2026-12-15 · Windows laptop · engineering preview only**
 
 In the single-display NS6II demo, the Windows receiver reported 58.7–59.9

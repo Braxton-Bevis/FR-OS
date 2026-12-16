@@ -5,6 +5,10 @@ after installation. It opens in **2 CH** with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
+See the [Simulator measurements](../../PERFORMANCE.md) and
+[landscape screenshots](../../docs/screenshots/ipad). iPad requests
+a 512-frame buffer by default. Change it in **Audio**.
+
 ## First session on iPad
 
 With an empty FR-OS Documents folder and no selected music folder, the

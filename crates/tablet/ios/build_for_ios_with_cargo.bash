@@ -25,6 +25,9 @@ for ARCH in $ARCHS; do
         arm64)
             if [[ "${PLATFORM_NAME:-}" == "iphonesimulator" ]]; then
                 TARGET=aarch64-apple-ios-sim
+                # Clang rejects Rust's -sim suffix when bindgen parses the
+                # time-stretcher headers. Use the versioned Clang triple.
+                export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}-simulator -isysroot \"$SDKROOT\""
             else
                 TARGET=aarch64-apple-ios
             fi

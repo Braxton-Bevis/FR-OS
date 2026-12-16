@@ -1066,7 +1066,7 @@ fn main() -> Result<(), slint::PlatformError> {
             // With the hot cues saved for it.
             let track = with_cues(track, &cue_store.borrow());
             if decks[deck].play.get_bool() || !engine.load_track(deck, track) {
-                w.set_status("That deck is playing: pause it first".into());
+                engine.alert("Pause the deck before loading another track".into());
             }
         }
     };
