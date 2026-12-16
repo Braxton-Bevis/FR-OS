@@ -715,6 +715,20 @@ fn with_cues(track: &Arc<Track>, store: &cues::CueStore) -> Arc<Track> {
     }
 }
 
+/// Keep URLs, temporary file paths and backend diagnostics out of the dialog.
+fn hq_problem(reason: &str) -> &'static str {
+    let reason = reason.to_ascii_lowercase();
+    if reason.contains("memory") || reason.contains("allocation") {
+        "HQ needs more memory. Unload other decks and retry."
+    } else if reason.contains("no space") || reason.contains("disk full") {
+        "HQ needs more storage. Free some space and retry."
+    } else if reason.contains("download") || reason.contains("checksum") {
+        "HQ download failed. Check your connection and retry."
+    } else {
+        "HQ processing failed. Reload the track if it happens again."
+    }
+}
+
 /// The stems part of a deck's info, as the desktop fills it: the stems
 /// playing, whether high-quality ones are being made, and how far along.
 fn stem_info(track: &Track) -> DeckInfo {
@@ -722,10 +736,9 @@ fn stem_info(track: &Track) -> DeckInfo {
     let stems = track.audio.as_ref().and_then(|a| a.stems());
     let hq = stems.is_some_and(|s| s.playing_quality() == Quality::High);
     let separation = path_of(track).and_then(stems::separation);
-    let busy = matches!(
-        separation,
-        Some(Separation::Waiting | Separation::Running | Separation::Done)
-    );
+    // Done describes a previous job, not necessarily this playback. Its
+    // cache could have been evicted since the last time we played the file.
+    let busy = matches!(separation, Some(Separation::Waiting | Separation::Running));
     let file = path_of(track).is_some();
     DeckInfo {
         loaded: true,
@@ -742,7 +755,10 @@ fn stem_info(track: &Track) -> DeckInfo {
                 .collect()
         }))),
         stem_status: match &separation {
-            Some(Separation::Failed(e)) => e.as_str().into(),
+            Some(Separation::Running) => models::hq_download()
+                .map(|pct| format!("↓{pct}%").into())
+                .unwrap_or_default(),
+            Some(Separation::Failed(e)) => hq_problem(e).into(),
             _ => SharedString::new(),
         },
         stem_hq: hq,
@@ -754,8 +770,7 @@ fn stem_info(track: &Track) -> DeckInfo {
                     .map(|(_, done)| done)
             })
             .unwrap_or(-1.0),
-        // HQ attaches a container before fetching the model. Keep a
-        // working fast layer underneath it even if that download fails.
+        // Require a usable fast layer before requesting the upgrade.
         can_prepare_hq: file && !hq && !busy && stems.is_some_and(|s| s.decoded() > 0),
         ..Default::default()
     }
@@ -1362,6 +1377,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
+    window.set_hq_needs_download(models::hq_needs_download());
     window.set_show_set_timer(
         settings::load()["show_set_timer"]
             .as_bool()
@@ -1810,7 +1826,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 .read()
                 .ok()
                 .and_then(|t| t.get(d as usize).cloned().flatten());
-            if let Some(track) = track {
+            if let Some(track) = track.filter(|t| stem_info(t).can_prepare_hq) {
                 engine.prepare_hq_stems(&track);
             }
         });
@@ -1903,6 +1919,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
 
                 feedback.update(&w, now);
+                if w.get_hq_needs_download() && !models::hq_needs_download() {
+                    w.set_hq_needs_download(false);
+                }
                 stem_bank.update(&w, &loaded, now);
                 if frames.is_multiple_of(4) {
                     if w.get_panel() == 0 && !w.global::<SourceUi>().get_shown() {
@@ -2335,6 +2354,14 @@ fn main() -> Result<(), slint::PlatformError> {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn hq_retry_explains_resource_limits_without_exposing_paths() {
+        assert!(hq_problem("HQ needs more memory (300 MiB free)").contains("memory"));
+        assert!(hq_problem("couldn't download: No space left on device").contains("storage"));
+        assert!(hq_problem("couldn't download model").contains("connection"));
+        assert!(!hq_problem("failed to decode /private/file").contains("private"));
+    }
 
     #[test]
     fn zoom_tracks_four_beat_bars_in_source_time() {

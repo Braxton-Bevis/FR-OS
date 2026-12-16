@@ -690,6 +690,12 @@ pub fn find(path: &Path) -> Option<StemSource> {
         return Some(StemSource::NiStem(path.to_owned()));
     }
     let dir = crate::cache::stems_dir(path)?;
+    // A legacy HTDemucs-only cache has no isolated-vocal pass. Leave it
+    // untouched until the DJ explicitly prepares the replacement.
+    #[cfg(target_os = "ios")]
+    if !dir.join(ISOLATED_HQ).is_file() {
+        return None;
+    }
     let files = separated_files(&dir);
     let kept = files
         .iter()
@@ -701,6 +707,10 @@ pub fn find(path: &Path) -> Option<StemSource> {
 /// The file that marks a separation as lined up with its track at any
 /// sample rate (see [`mark_aligned`]).
 const ALIGNED: &str = "aligned";
+
+/// Written only after successful Mel-RoFormer + HTDemucs separation.
+#[cfg(target_os = "ios")]
+pub(crate) const ISOLATED_HQ: &str = "mel-kim-v2-ht-linked-v1";
 
 /// Marks the stems in `dir` as made at the track's own rate, sample for
 /// sample with it, and not on the Neural Engine (the mark says "2"; see

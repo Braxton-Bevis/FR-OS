@@ -1,6 +1,6 @@
 # FR-OS on iPhone and iPad
 
-FR-OS build 10 runs openDJ on iPhone and iPad in landscape. Local playback
+FR-OS build 12 runs openDJ on iPhone and iPad in landscape. Local playback
 works without a PC. The **2 CH** view opens with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
@@ -177,14 +177,25 @@ The app processes areas near the playhead first. Other sections fill in
 as stems become available. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
 represent the track, independent of the deck’s stem mix.
 
-Fast separation uses Spleeter on the device. It starts at the play position
-and runs one track at a time. Changing songs while this mode is active
-prepares the new song. After the initial separation, **MIXER → Stems → + HQ**
-requests HTDemucs. NI STEM files use their embedded stems. First use can
-require large model downloads. Beat analysis may also fetch missing Beat This!
-models. The app downloads model files from openDJ releases on GitHub, checks
-their SHA-256 hashes and processes audio locally. Ordinary playback works
-without these models.
+On iPhone and iPad, press **SLIP** on the NS6II or open **STATUS → STEMS**
+for fast on-device separation with Spleeter, starting near the playhead.
+Pressing **SLIP** again switches to the original waveform and cue pads.
+Mute and solo choices stay in effect. Each deck has its own view.
+
+For higher isolation, wait for fast stems and tap **+ HQ** in that deck's
+stem controls or the mixer. Confirm **DOWNLOAD + HQ** on Wi-Fi. The optional
+vocal model is 456 MB and the backing model is 84 MB. Existing files are
+reused. After installation, switching into stem view with **SLIP** also
+requests HQ. Wait for the **HQ** label before comparing separation.
+Fast stems stay playable until HQ is ready. Allow time for a whole song
+and keep FR-OS in the foreground. The app can reuse completed HQ stems
+on later loads. NI STEM files keep their embedded parts.
+
+The app downloads Kim Vocal 2 from Hugging Face and Spleeter, HTDemucs and
+optional Beat This! analysis models from openDJ releases on GitHub. Downloads
+are checked against pinned SHA-256 digests. Music stays on device during
+analysis. Ordinary local playback works without these models.
+See [the isolation test notes](../../docs/stems-testflight.md).
 
 Use **MENU → Waveform** or **INFO → COLOR** to apply one of nine looks to
 decks, overviews and track previews. The selection persists between launches.

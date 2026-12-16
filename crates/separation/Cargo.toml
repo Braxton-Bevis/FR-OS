@@ -29,3 +29,6 @@ burn = { version = "0.20.1", default-features = false, features = ["vulkan"] }
 objc2 = "0.6"
 objc2-core-ml = { version = "0.3", default-features = false, features = ["std", "MLModel", "MLModelConfiguration", "MLMultiArray", "MLFeatureValue", "MLFeatureProvider", "MLDictionaryFeatureProvider", "MLModel_MLModelCompilation", "MLNeuralEngineComputeDevice", "MLAllComputeDevices", "MLComputeDeviceProtocol"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSError", "NSDictionary", "NSArray", "NSValue", "NSFileManager"] }
+
+[build-dependencies]
+cc = "1"

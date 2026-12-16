@@ -8626,6 +8626,7 @@ version = "0.9.9-dev"
 dependencies = [
  "burn",
  "burn-ndarray 0.22.1",
+ "cc",
  "demucs-core",
  "half",
  "matrixmultiply",

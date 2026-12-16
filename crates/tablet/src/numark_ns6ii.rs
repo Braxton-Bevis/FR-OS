@@ -137,6 +137,41 @@ fn deck_layers_transport_library_and_displays() {
 }
 
 #[test]
+fn slip_requests_stems_and_toggles_the_same_deck_while_preparing() {
+    let reg = ControlRegistry::new();
+    let _engine = Engine::new(&reg, 48_000.);
+    reg.free("[Master]", "tablet_stems").set_bool(true);
+    for deck in 1..=4 {
+        for key in [
+            "stem_slip",
+            "stem_busy",
+            "stem_original",
+            "prepare_stems",
+            "stem_mode",
+        ] {
+            reg.free(&format!("[Channel{deck}]"), key);
+        }
+    }
+    let mut map = controller(&reg);
+    let left = |key| reg.get("[Channel1]", key).unwrap();
+    let event = left("stem_slip");
+    press(&mut map, 0x90, 0x1f);
+    assert!(super::take(&event) > 0.);
+    assert!(super::take(&left("prepare_stems")) > 0.);
+    assert!(!left("stem_original").get_bool());
+    left("stem_busy").set_bool(true);
+    for expected in [true, false] {
+        press(&mut map, 0x90, 0x1f);
+        assert!(super::take(&event) > 0.);
+        assert_eq!(left("stem_original").get_bool(), expected);
+        assert!(!left("prepare_stems").get_bool());
+    }
+    assert!(!reg.get("[Channel2]", "stem_slip").unwrap().get_bool());
+    map.shutdown();
+    assert!(map.errors().is_empty(), "{:?}", map.errors());
+}
+
+#[test]
 fn direct_stems_with_independent_touch_effects_and_waveform_toggle() {
     let reg = ControlRegistry::new();
     let _engine = Engine::new(&reg, 48_000.);
@@ -144,6 +179,7 @@ fn direct_stems_with_independent_touch_effects_and_waveform_toggle() {
     let ready = reg.free("[Channel1]", "stem_ready");
     reg.free("[Channel1]", "stem_busy");
     reg.free("[Channel1]", "stem_mode");
+    reg.free("[Channel1]", "stem_slip");
     let original = reg.free("[Channel1]", "stem_original");
     let prepare = reg.free("[Channel1]", "prepare_stems");
     let mut map = controller(&reg);

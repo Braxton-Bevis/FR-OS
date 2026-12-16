@@ -10,6 +10,7 @@ struct Side {
     controller: ControlHandle,
     original: ControlHandle,
     prepare: ControlHandle,
+    slip: ControlHandle,
     panel: ControlHandle,
     usable: ControlHandle,
     busy: ControlHandle,
@@ -20,6 +21,7 @@ struct Side {
     pending: bool,
     queued: bool,
     failed: bool,
+    slip_hq: bool,
 }
 
 struct Job {
@@ -88,6 +90,7 @@ impl Bank {
                     original: reg.free(&g, "stem_original"),
                     controller: reg.free(&g, "stem_controller"),
                     prepare: reg.free(&g, "prepare_stems"),
+                    slip: reg.free(&g, "stem_slip"),
                     panel: reg.free(&g, "stem_panel"),
                     usable: reg.free(&g, "stem_ready"),
                     busy: reg.free(&g, "stem_busy"),
@@ -102,6 +105,7 @@ impl Bank {
                     pending: false,
                     queued: false,
                     failed: false,
+                    slip_hq: false,
                 }
             }),
             jobs,
@@ -141,12 +145,17 @@ impl Bank {
             let changed = original != side.last_original;
             side.last_original = original;
             let press = crate::take(&side.prepare) > 0.;
+            let slip = crate::take(&side.slip) > 0.;
+            if slip {
+                w.invoke_slip_view(i as i32, !original);
+            }
             let panel = side.panel.get_bool();
             let deck = i + 1;
             let Some(audio) = tracks[i].as_ref().and_then(|t| t.audio.as_ref()) else {
                 side.requested = Weak::new();
                 side.pending = false;
                 side.queued = false;
+                side.slip_hq = false;
                 side.busy.set_bool(false);
                 side.usable.set_bool(false);
                 if press {
@@ -161,9 +170,15 @@ impl Bank {
                 side.requested = weak.clone();
                 side.pending = false;
                 side.queued = false;
+                side.slip_hq = false;
                 side.usable.set_bool(false);
             }
-            let requested = press || (panel && switched);
+            if slip || original {
+                // A controller gesture never authorizes a large download.
+                // Queue one upgrade after fast stems first become usable.
+                side.slip_hq = cfg!(target_os = "ios") && !original && !w.get_hq_needs_download();
+            }
+            let requested = press || (panel && switched) || (slip && !original);
             let frame =
                 (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
             let ready = audio.stems().is_some_and(|s| s.ready_at(frame));
@@ -180,6 +195,9 @@ impl Bank {
                 notice = Some(format!("DECK {deck}    {view}"));
             }
             if ready {
+                if std::mem::take(&mut side.slip_hq) {
+                    w.invoke_make_hq(i as i32);
+                }
                 if requested || (!was_ready && (panel || side.queued)) {
                     notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")

@@ -1,49 +1,93 @@
 //! Downloads the stem separation models the first time a deck needs them,
-//! from the same place the desktop app gets them, checked against the
-//! hashes the engine knows them by. Fast separation uses Spleeter on
-//! demand, with HTDemucs available separately for high quality.
+//! checked against the engine's SHA-256 pins. Fast separation uses
+//! Spleeter. The optional iOS HQ pass uses Mel-RoFormer and HTDemucs.
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU8, Ordering};
 use std::time::Duration;
 
+use opendj_engine::separation::{
+    self, HTDEMUCS, HTDEMUCS_COREML, MEL_ROFORMER, SPLEETER, SPLEETER_COREML,
+};
 use sha2::{Digest, Sha256};
 
 /// Where the models are published (the desktop's `MODELS_URL`).
 const MODELS_URL: &str = "https://github.com/openwave-studio/opendj/releases/download/stem-models";
+const MEL_URL: &str = "https://huggingface.co/mlx-community/mel-roformer-kim-vocal-2-mlx/resolve/64cbfcb004e39430e5f584552c05949440ec39ce/model.safetensors";
 
-// The engine serializes model downloads. Only report the initial model,
-// so an unrelated HQ request cannot look like the pending fast model.
+fn model_url(name: &str) -> String {
+    match name {
+        MEL_ROFORMER => MEL_URL.into(),
+        _ => format!("{MODELS_URL}/{name}"),
+    }
+}
+
+// Never probe the filesystem from the frame loop or a controller callback.
+const HQ_FILES: [&str; 2] = [MEL_ROFORMER, HTDEMUCS];
+static HQ_INSTALLED: AtomicU8 = AtomicU8::new(0);
+
+fn installed(name: &str) {
+    if let Some(index) = HQ_FILES.iter().position(|&n| n == name) {
+        HQ_INSTALLED.fetch_or(1 << index, Ordering::Relaxed);
+    }
+}
+
+pub fn hq_needs_download() -> bool {
+    cfg!(target_os = "ios") && HQ_INSTALLED.load(Ordering::Relaxed) != 3
+}
+
+// The engine serializes downloads. Never report HQ progress as fast progress.
 static FAST_DOWNLOAD: AtomicI32 = AtomicI32::new(-1);
+static HQ_DOWNLOAD: AtomicI32 = AtomicI32::new(-1);
 
 pub fn fast_download() -> i32 {
     FAST_DOWNLOAD.load(Ordering::Relaxed)
 }
 
-struct DownloadProgress(bool);
+pub fn hq_download() -> Option<i32> {
+    let pct = HQ_DOWNLOAD.load(Ordering::Relaxed);
+    (pct >= 0).then_some(pct)
+}
+
+struct DownloadProgress(Option<&'static AtomicI32>);
+impl DownloadProgress {
+    fn set(&self, pct: i32) {
+        if let Some(value) = self.0 {
+            value.store(pct, Ordering::Relaxed);
+        }
+    }
+}
 impl Drop for DownloadProgress {
     fn drop(&mut self) {
-        if self.0 {
-            FAST_DOWNLOAD.store(-1, Ordering::Relaxed);
-        }
+        self.set(-1);
     }
 }
 
 /// Lets the engine download a model when it first needs one.
 pub fn install() {
-    opendj_engine::separation::set_fetch(Box::new(|name, hash, to| {
-        use opendj_engine::separation::{SPLEETER, SPLEETER_COREML};
-        let progress = DownloadProgress(matches!(name, SPLEETER | SPLEETER_COREML));
-        if progress.0 {
-            FAST_DOWNLOAD.store(0, Ordering::Relaxed);
+    if cfg!(target_os = "ios") {
+        for name in HQ_FILES {
+            if separation::model(name).is_some() {
+                installed(name);
+            }
         }
-        download(&format!("{MODELS_URL}/{name}"), to, progress.0)?;
-        check(to, hash)
+    }
+    separation::set_fetch(Box::new(|name, hash, to| {
+        let progress = DownloadProgress(match name {
+            SPLEETER | SPLEETER_COREML => Some(&FAST_DOWNLOAD),
+            MEL_ROFORMER | HTDEMUCS | HTDEMUCS_COREML => Some(&HQ_DOWNLOAD),
+            _ => None,
+        });
+        progress.set(0);
+        download(&model_url(name), to, &progress)?;
+        check(to, hash)?;
+        installed(name);
+        Ok(())
     }));
 }
 
-fn download(url: &str, to: &Path, fast: bool) -> Result<(), String> {
+fn download(url: &str, to: &Path, progress: &DownloadProgress) -> Result<(), String> {
     let builder = ureq::Agent::config_builder();
     #[cfg(target_os = "ios")]
     let builder = builder.tls_config(
@@ -75,11 +119,8 @@ fn download(url: &str, to: &Path, fast: bool) -> Result<(), String> {
         }
         out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         received += n as u64;
-        if fast && total > 0 {
-            FAST_DOWNLOAD.store(
-                ((received * 100 / total).min(100)) as i32,
-                Ordering::Relaxed,
-            );
+        if total > 0 {
+            progress.set(((received * 100 / total).min(99)) as i32);
         }
     }
     Ok(())
@@ -117,6 +158,14 @@ fn sha256(file: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_vocal_model_uses_the_pinned_hugging_face_revision() {
+        assert_eq!(model_url(MEL_ROFORMER), MEL_URL);
+        for name in [HTDEMUCS, SPLEETER, SPLEETER_COREML] {
+            assert_eq!(model_url(name), format!("{MODELS_URL}/{name}"));
+        }
+    }
 
     #[test]
     fn checks_the_hash() {

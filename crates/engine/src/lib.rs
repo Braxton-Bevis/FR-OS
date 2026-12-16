@@ -1059,6 +1059,19 @@ impl AudioEngine {
         let Source::File(path) = &track.source else {
             return;
         };
+        // On iOS the separation worker checks the cache. The deck's
+        // button handler must not wait on a removable drive.
+        #[cfg(target_os = "ios")]
+        if stems::is_ni_stem(path)
+            || track
+                .audio
+                .as_ref()
+                .and_then(|a| a.stems())
+                .is_some_and(|s| s.playing_quality() == stems::Quality::High)
+        {
+            return;
+        }
+        #[cfg(not(target_os = "ios"))]
         if stems::find(path).is_some() {
             return;
         }

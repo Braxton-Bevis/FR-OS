@@ -446,9 +446,7 @@ component PadBlock inherits Rectangle {
                 Text {
                     text: root.tab == 0 ? (b == 0 ? "A" : "B")
                         : !parent.hq-cell ? ""
-                        : root.info.stem-preparing && root.info.stem-progress >= 0 ? Math.round(root.info.stem-progress * 100) + "%"
-                        : root.info.stem-preparing ? "HQ…"
-                        : root.info.stem-hq ? "HQ" : root.info.can-prepare-hq ? "+ HQ" : "";
+                        : StemUi.hq-label(root.info);
                     color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
                     font-size: parent.hq-cell ? 11px : 14px;
                     font-weight: 700;
@@ -582,9 +580,7 @@ component PadBlock inherits Rectangle {
                 Text {
                     text: root.tab == 0 ? (b == 0 ? "A" : "B")
                         : !parent.hq-cell ? ""
-                        : root.info.stem-preparing && root.info.stem-progress >= 0 ? Math.round(root.info.stem-progress * 100) + "%"
-                        : root.info.stem-preparing ? "HQ…"
-                        : root.info.stem-hq ? "HQ" : root.info.can-prepare-hq ? "+ HQ" : "";
+                        : StemUi.hq-label(root.info);
                     color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
                     font-size: parent.hq-cell ? 11px : 14px;
                     font-weight: 700;
@@ -1721,6 +1717,28 @@ export component AppWindow inherits Window {
     callback wave-look(int, int);
     // Makes high-quality stems for a deck's track.
     callback make-hq(int);
+    in property <bool> hq-needs-download;
+    property <int> hq-deck;
+    property <float> hq-revision;
+    pure function stem-revision(d: int) -> float {
+        Controls.value(Controls.resolve("[Channel" + (d + 1) + "]", "stem_revision"), Controls.tick)
+    }
+    function request-hq(d: int) {
+        if root.hq-needs-download || root.decks[d].info.stem-status != "" {
+            root.hq-deck = d;
+            root.hq-revision = root.stem-revision(d);
+            hq-prompt.show();
+        } else {
+            root.make-hq(d);
+        }
+    }
+    public function slip-view(d: int, show: bool) {
+        StemUi.player[d] = show;
+        if show {
+            root.panel = 3;
+            root.show-beat-fx = false;
+        }
+    }
     // Automix, as the desktop shows it (see the shared automix.rs).
     in property <bool> automix-on;
     in property <string> automix-status;
@@ -1970,7 +1988,8 @@ export component AppWindow inherits Window {
         for d in 4: PlayerPads {
             visible: root.panel == 3 && !root.show-beat-fx && (d == root.left-deck || d == root.right-deck);
             x: mod(d, 2) * (root.half + root.gap); width: root.half; height: parent.height;
-            channel: d; loaded: root.decks[d].loaded;
+            channel: d; loaded: root.decks[d].loaded; info: root.decks[d].info;
+            make-hq => { root.request-hq(d); }
             RxPads { channel: d; }
         }
     }
@@ -2031,7 +2050,7 @@ export component AppWindow inherits Window {
                 root.seek(d, at);
             }
             make-hq => {
-                root.make-hq(d);
+                root.request-hq(d);
             }
         }
         Rectangle {
@@ -2212,6 +2231,45 @@ export component AppWindow inherits Window {
     // Keeps the picked row in view when the controller's browse knob moves it.
     public function show-row(index: int) {
         library.show-row(index);
+    }
+    hq-prompt := PopupWindow {
+        x: root.left-pad + (root.usable-w - self.width) / 2;
+        y: root.top-pad + (root.usable-h - self.height) / 2;
+        width: min(480px, root.usable-w - 20px); height: 218px;
+        close-policy: close-on-click-outside;
+        hq-body := Rectangle {
+            background: #11151b; border-color: #505965; border-width: 1px; border-radius: 6px;
+            property <bool> changed-track: root.stem-revision(root.hq-deck) != root.hq-revision;
+            property <string> problem: root.decks[root.hq-deck].info.stem-status;
+            VerticalLayout {
+                padding: 16px; spacing: 8px;
+                RxLabel {
+                    height: 24px; font-size: 18px; font-weight: 700; color: #ccadff;
+                    text: "DECK " + (root.hq-deck + 1) + "    /    HQ STEMS";
+                }
+                Text {
+                    color: #e5ebf4; font-size: 15px; wrap: word-wrap; vertical-alignment: center;
+                    text: hq-body.changed-track ? "Track changed. Choose HQ again on the new track."
+                        : (hq-body.problem != "" ? hq-body.problem + " " : "")
+                        + (root.hq-needs-download
+                        ? "Download the vocal model (456 MB) and backing model (84 MB) once. Wi-Fi recommended. After installation, SLIP also prepares HQ."
+                        : "Fast stems remain available.");
+                }
+                HorizontalLayout {
+                    height: 44px; spacing: 10px;
+                    RxKey { label: "CANCEL"; hit => { hq-prompt.close(); } }
+                    if !hq-body.changed-track: RxKey {
+                        label: root.hq-needs-download ? "DOWNLOAD + HQ" : "RETRY HQ"; on: true;
+                        hit => {
+                            if root.stem-revision(root.hq-deck) == root.hq-revision {
+                                root.make-hq(root.hq-deck);
+                            }
+                            hq-prompt.close();
+                        }
+                    }
+                }
+            }
+        }
     }
     settings-popup := PopupWindow {
         x: root.left-pad + (root.usable-w - self.width) / 2;

@@ -383,7 +383,61 @@ fn fill(edge: f32, d: f32) -> f32 {
     (edge - d + 0.5).clamp(0.0, 1.0)
 }
 
-/// What one column draws: a shaded shape, or for 3-Band three layers.
+// Drums, bass, instruments, vocals in StemUi button colours. The lighter
+// tint picks out attacks and the darker tint separates adjacent parts.
+const STEM_BASE: [[f32; 3]; 4] = [rgb(0x329bff), rgb(0xf355c6), rgb(0xff594b), rgb(0x36e69b)];
+const STEM_SHADOW: [[f32; 3]; 4] = [rgb(0x2b23aa), rgb(0x5d10ab), rgb(0xb31114), rgb(0x007075)];
+const STEM_LIGHT: [[f32; 3]; 4] = [rgb(0x83eaff), rgb(0xff9cee), rgb(0xffdb4c), rgb(0xb4ffe1)];
+
+#[derive(Clone, Copy, Default)]
+struct StemInk {
+    inner: f32,
+    edge: f32,
+    body: [f32; 3],
+    light: [f32; 3],
+}
+
+/// One common vertical scale even when a part is muted. Local peak power
+/// sets each part's thickness. The other four bin values summarize the
+/// power of those peaks when zoomed out. A rise over the preceding audio
+/// brightens the attack. A silent part contributes neither height nor light.
+fn stem_ink(s: &Slice, before: &Slice, overview: bool) -> [StemInk; 4] {
+    let mut levels = [0.; 4];
+    let mut energy = 0.;
+    let mut layers = [StemInk::default(); 4];
+    for (i, level) in levels.iter_mut().enumerate() {
+        let peak = s.peak[i];
+        if peak <= 0. {
+            continue;
+        }
+        let body = if s.rms[i] > 0. {
+            s.rms[i].min(peak)
+        } else {
+            peak
+        };
+        let rise = smoothstep(0., 0.7, (peak - before.peak[i]) / peak);
+        let crest = smoothstep(0.1, 0.65, 1. - body / peak);
+        let flash = (rise + 0.55 * crest).min(1.);
+        *level = (0.72 * peak + 0.28 * body) * (1. + 0.22 * rise);
+        energy += *level * *level;
+        layers[i].body = mix(STEM_SHADOW[i], STEM_BASE[i], 0.20 + 0.38 * flash);
+        layers[i].light = mix(STEM_BASE[i], STEM_LIGHT[i], 0.55 + 0.45 * flash);
+    }
+    // Soft knee, leaving room for the beat grid on heavily limited tracks.
+    let drive = if overview { 2.6 } else { 2.05 };
+    let height = drive * energy.sqrt() / (1. + drive * drive * energy).sqrt();
+    let mut edge = 0.;
+    for i in (0..4).rev() {
+        if levels[i] > 0. {
+            layers[i].inner = edge;
+            edge += height * levels[i] * levels[i] / energy;
+            layers[i].edge = edge;
+        }
+    }
+    layers
+}
+
+/// What one column draws.
 enum Ink {
     Shape {
         reach: f32,
@@ -405,21 +459,8 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
     };
     match look.style {
         Style::Stems => {
-            // Drum transients on the outside, vocals at the centre. Use the
-            // same colours as StemUi. Missing and muted parts occupy no area.
-            let colours = [rgb(0x329bff), rgb(0xf355c6), rgb(0xff594b), rgb(0x36e69b)];
-            let levels = s.peak.map(f32::sqrt);
-            let sum = levels.iter().sum::<f32>();
-            let scale = (sum * 0.56).min(1.) / sum.max(1e-6);
-            let mut edge = 0.;
-            let mut layers = [(0., [0.; 3]); 4];
-            for i in (0..4).rev() {
-                if levels[i] > 0. {
-                    edge += levels[i] * scale;
-                    layers[i] = (edge, colours[i]);
-                }
-            }
-            Ink::Layers(layers)
+            let layers = stem_ink(s, before, overview);
+            Ink::Layers(std::array::from_fn(|i| (layers[i].edge, STEM_BASE[i])))
         }
         Style::Rgb => Ink::Shape {
             reach,
@@ -492,6 +533,55 @@ fn blank(width: u32, height: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::new(width.max(1), height.max(1));
     buffer.make_mut_slice().fill(CLEAR);
     buffer
+}
+
+/// Draw the same antialiased profile above and below the centre. Thin
+/// ridges and spill fall off in pixels, so zooming preserves sharp attacks.
+fn stem_column(
+    pixels: &mut [Rgba8Pixel],
+    width: u32,
+    height: u32,
+    x: u32,
+    span: f32,
+    layers: &[StemInk; 4],
+) {
+    let center = height / 2;
+    let offset = 0.5 * (height % 2) as f32;
+    let mut outermost = true;
+    let limit = height.div_ceil(2).saturating_sub((height / 18).clamp(1, 9));
+    // Draw from the outside inward. Each layer covers only its own band
+    // and the shared antialiased pixel at the adjoining boundary.
+    for layer in layers.iter().filter(|layer| layer.edge > 0.) {
+        let edge = layer.edge * span;
+        let inner = layer.inner * span;
+        let thickness = (edge - inner).max(1.);
+        let halo = if outermost { 2.25 } else { 0. };
+        let start = (inner + offset).floor() as u32;
+        let end = ((edge + offset + halo).ceil() as u32).min(limit);
+        for index in start..end {
+            let d = index as f32 + 0.5 - offset;
+            let t = ((d - inner) / thickness).clamp(0., 1.);
+            let ridge = (1. - (edge - d - 0.8).abs() / 1.7).max(0.);
+            let core = 1. - t;
+            let light = (0.93 * core * core + 0.76 * ridge * ridge).min(1.);
+            let colour = mix(layer.body, layer.light, light);
+            let mut alpha = if d == 0. {
+                (2. * edge).min(1.)
+            } else {
+                fill(edge, d)
+            };
+            if outermost {
+                let spill = (1. - (d - edge).max(0.) / halo).max(0.);
+                alpha += (1. - alpha) * 0.24 * spill * spill * (edge - inner).min(1.);
+            }
+            let lower = center + index;
+            let upper = height - 1 - lower;
+            let p = &mut pixels[(lower * width + x) as usize];
+            blend(p, colour, alpha);
+            pixels[(upper * width + x) as usize] = *p;
+        }
+        outermost = false;
+    }
 }
 
 /// Draws `ink` in column `x`, mirrored about the middle row, its tallest
@@ -752,18 +842,32 @@ fn raster(
         if b <= 0.0 || a >= len {
             continue;
         }
-        // A faint centre line, so silence still reads as a track.
-        let mid = (half - 0.5 * k).floor() as u32;
-        for y in mid..(mid + k.round().max(1.0) as u32).min(height) {
-            blend(&mut pixels[(y * width + x) as usize], WHITE, 0.12);
+        // Keep the original track's faint centre line. Fully muted stem
+        // images should show only the beat grid and any external overlays.
+        if look.style != Style::Stems {
+            let mid = (half - 0.5 * k).floor() as u32;
+            for y in mid..(mid + k.round().max(1.0) as u32).min(height) {
+                blend(&mut pixels[(y * width + x) as usize], WHITE, 0.12);
+            }
         }
         let s = sample_range(w, a, b);
-        let before = if look.style == Style::Rgb {
+        let before = if matches!(look.style, Style::Rgb | Style::Stems) {
             let ms = rate / 1000.0;
             sample_range(w, a - ATTACK_BACK[0] * ms, a - ATTACK_BACK[1] * ms)
         } else {
             s
         };
+        if look.style == Style::Stems {
+            stem_column(
+                pixels,
+                width,
+                height,
+                x,
+                wave_span,
+                &stem_ink(&s, &before, false),
+            );
+            continue;
+        }
         column(
             pixels,
             width,
@@ -905,6 +1009,63 @@ mod tests {
                 assert_eq!(seen, mask & (1 << i) != 0, "mask {mask}, channel {i}");
             }
         }
+    }
+
+    #[test]
+    fn stem_detail_draws_only_audible_parts_on_even_and_odd_rows() {
+        let held = Slice {
+            peak: [0.4; 4],
+            rms: [0.4; 4],
+        };
+        for mask in 0..16 {
+            let peak = std::array::from_fn(|i| if mask & (1 << i) != 0 { 0.4 } else { 0. });
+            let layers = stem_ink(&Slice { peak, rms: peak }, &held, false);
+            for height in [126, 127] {
+                let mut pixels = vec![CLEAR; height as usize];
+                stem_column(&mut pixels, 1, height, 0, 50., &layers);
+                assert!(pixels.iter().eq(pixels.iter().rev()));
+                assert_eq!(pixels.iter().all(|p| *p == CLEAR), mask == 0);
+                for (i, layer) in layers.iter().enumerate() {
+                    if mask & (1 << i) == 0 {
+                        assert_eq!(layer.edge, 0.);
+                        continue;
+                    }
+                    assert!(layer.edge > layer.inner);
+                    let middle = ((layer.edge + layer.inner) * 25.) as usize;
+                    let p = pixels[height as usize / 2 + middle];
+                    assert_eq!(p.a, 255);
+                    for (k, c) in unpixel(p).iter().enumerate() {
+                        let range = layer.body[k].min(layer.light[k]) - 0.005
+                            ..=layer.body[k].max(layer.light[k]) + 0.005;
+                        assert!(range.contains(c), "mask {mask} stem {i} pixel {p:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn stem_attacks_respond_to_audio_and_silence_draws_no_line() {
+        let quiet = Slice::default();
+        let loud = Slice {
+            peak: [0.3; 4],
+            rms: [0.3; 4],
+        };
+        let attack = stem_ink(&loud, &quiet, false);
+        let held = stem_ink(&loud, &loud, false);
+        assert!(attack[0].edge > held[0].edge);
+        for (hit, sustain) in attack.iter().zip(held) {
+            assert_ne!(hit.light, sustain.light);
+        }
+        let mut t = track();
+        t.waveform = Arc::new(Waveform::from_finest(512., vec![[0; 8]; 5120]));
+        t.bpm = 0.;
+        let look = Look {
+            style: Style::Stems,
+            palette: 0,
+        };
+        let img = detail(&t, look, 5., 4., 400, 99);
+        assert!(img.as_slice().iter().all(|p| *p == CLEAR));
     }
 
     #[test]

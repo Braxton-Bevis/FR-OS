@@ -195,6 +195,11 @@ NS6II.Deck = function(channelOffset) {
                         engine.setValue(theDeck.group, "stem_original", 0);
                         engine.setValue(theDeck.group, "prepare_stems", 1);
                     }
+                    // A dedicated gesture lets the tablet show this deck's
+                    // stem controls without opening them on every FX press.
+                    if (tablet) {
+                        engine.setValue(theDeck.group, "stem_slip", 1);
+                    }
                 }
             }
         },

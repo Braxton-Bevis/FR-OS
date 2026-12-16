@@ -136,10 +136,20 @@ impl Waves {
                 if !view.audio.ptr_eq(&identity) || view.gains.map(mask) != gains.map(mask) {
                     view.revision = view.revision.wrapping_add(1);
                     view.last_sent = None;
-                    // A mute must not leave the old colours on screen.
+                    // Hide removed parts immediately. When restoring the full
+                    // mix, keep this track's last stem image until its redraw.
+                    let previous = view
+                        .audio
+                        .ptr_eq(&identity)
+                        .then(|| view.image.clone())
+                        .flatten();
                     view.image = gains.and_then(|g| {
                         let n = audio?.stems()?.count();
-                        g[..n].contains(&0.).then(|| self.silent.clone())
+                        if g[..n].contains(&0.) {
+                            Some(self.silent.clone())
+                        } else {
+                            previous
+                        }
                     });
                 }
                 view.pending |= gains.is_some() || view.gains.is_some();
@@ -189,9 +199,11 @@ impl Waves {
                     let frames = (a.sample_rate as usize).max(1) * SECONDS;
                     let tile = frame / frames;
                     let rendered = view.coverage.get(tile).copied().unwrap_or_default();
-                    // A seek may land in audio the separator finished more
-                    // recently than the waveform worker. Keep the USB view
-                    // until this tile is current rather than drawing a gap.
+                    // Wait for the first tile only. A seek or HQ refresh must
+                    // not flash the full USB mix underneath isolated parts.
+                    if view.visible.get_bool() && view.image.is_some() {
+                        return true;
+                    }
                     a.stems().is_some_and(|s| {
                         s.ready_at(frame)
                             && (view
@@ -341,6 +353,9 @@ impl Work {
                     }
                     *value = (v.sqrt() * 255.).round() as u8;
                 }
+                // Seed both peak and energy lanes. Coarser waveform levels
+                // can now distinguish a brief transient from a sustained part.
+                out.copy_within(0..4, 4);
                 out
             })
             .collect();
@@ -504,6 +519,10 @@ mod tests {
             &bank.waveform(0, &track).levels[0][10][..4],
             &[180, 0, 0, 128]
         );
+        // Simulate a render revision changing under the playhead.
+        bank.views[0].coverage.clear();
+        bank.update(&tracks);
+        assert!(!standard(&bank, 0));
         reg.get(&deck_group(0), "stem_original")
             .unwrap()
             .set_bool(true);

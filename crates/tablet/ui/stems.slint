@@ -1,6 +1,7 @@
 // The player strip and mixer operate the same engine controls as the deck
 // hardware. A touch view can change without repurposing the controller's FX.
 import { Controls } from "../../app/ui/controls.slint";
+import { DeckInfo } from "../../app/ui/deck_state.slint";
 
 export global StemUi {
     in-out property <[bool]> player: [false, false, false, false];
@@ -16,6 +17,12 @@ export global StemUi {
     }
     public function prepare(group: string) {
         Controls.set-value(Controls.resolve(group, "prepare_stems"), 1);
+    }
+    public pure function hq-label(info: DeckInfo) -> string {
+        info.stem-hq ? "HQ"
+        : info.stem-preparing ? (info.stem-status != "" ? info.stem-status
+            : info.stem-progress >= 0 ? round(info.stem-progress * 100) + "%" : "HQ…")
+        : !info.can-prepare-hq ? "" : info.stem-status != "" ? "Retry" : "+ HQ"
     }
 }
 
@@ -190,15 +197,30 @@ export component StemButtons inherits Rectangle {
 export component PlayerPads inherits Rectangle {
     in property <int> channel;
     in property <bool> loaded;
+    in property <DeckInfo> info;
+    callback make-hq();
     property <bool> stems: StemUi.player[channel];
     property <string> group: "[Channel" + (channel + 1) + "]";
     property <length> key: clamp(root.width * 0.118, 47px, 76px);
+    property <bool> show-hq: root.stems && root.loaded && StemUi.hq-label(root.info) != "";
     StemKey {
-        x: 0; width: root.key;
+        x: 0; y: 0; width: root.key;
+        height: root.show-hq ? (parent.height - 3px) / 2 : parent.height;
         label: root.stems ? "CUES" : "STEMS";
-        state: "DECK " + (root.channel + 1);
+        state: root.show-hq ? "" : "DECK " + (root.channel + 1);
         on: root.stems;
-        hit => { StemUi.player[root.channel] = !root.stems; }
+        hit => {
+            if !root.stems { Controls.set-value(Controls.resolve(root.group, "stem_original"), 0); }
+            StemUi.player[root.channel] = !root.stems;
+        }
+    }
+    if root.show-hq: StemKey {
+        x: 0; width: root.key; y: (parent.height + 3px) / 2; height: parent.height - self.y;
+        label: StemUi.hq-label(root.info);
+        tint: root.info.can-prepare-hq && root.info.stem-status != "" ? #ffa64f : #ccadff;
+        on: root.info.stem-hq;
+        accessible-label: "Deck " + (root.channel + 1) + " high quality stems " + self.label;
+        hit => { if root.info.can-prepare-hq { root.make-hq(); } }
     }
     Rectangle {
         x: root.key + 5px; width: parent.width - self.x;

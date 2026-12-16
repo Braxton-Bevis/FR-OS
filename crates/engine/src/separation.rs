@@ -8,6 +8,9 @@
 //! simply has no stems on load, and high-quality stems fall back to the
 //! Demucs command if it is installed.
 
+#[cfg(target_os = "ios")]
+mod ios;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +36,8 @@ pub const SPLEETER_COREML: &str = "spleeter-4stems.mlpackage.zip";
 pub const HTDEMUCS_COREML: &str = "htdemucs.mlpackage.zip";
 /// The HTDemucs weights.
 pub const HTDEMUCS: &str = "htdemucs.safetensors";
+/// Separately hosted iOS vocal model. Never fetched by fast separation.
+pub const MEL_ROFORMER: &str = "mel-roformer-kim-v2.safetensors";
 
 /// Each model file and its SHA-256, as the `stem-models` release of openDJ
 /// has them (`.github/workflows/stem-models.yml`).
@@ -457,7 +462,8 @@ pub fn separate_fast(
 /// leaving four FLAC files at the track's own rate where
 /// [`crate::stems::find`] looks. Uses the GPU (Metal on macOS, Vulkan on
 /// Linux), or the CPU once the GPU has failed. Without the model, or when
-/// both fail, the Demucs command does it if it is installed.
+/// both fail, the Demucs command does it if it is installed. On iOS
+/// the vocal pass is mandatory and errors leave fast stems in place.
 pub fn separate_hq(path: &Path) -> Result<StemSource, String> {
     separate_hq_watched(path, &[], &mut |_, _| {}, &|| true)
 }
@@ -472,8 +478,30 @@ pub fn separate_hq(path: &Path) -> Result<StemSource, String> {
 /// there and works outwards, and each stretch of the stems plays as soon
 /// as it is separated (see [`Stems::set_upgrade`]), so a deck has
 /// high-quality stems seconds after asking rather than once the whole
-/// track is done.
+/// track is done. On iOS the upgrade waits until the two-pass separation
+/// and stereo-linked residual correction finish successfully.
 pub fn separate_hq_watched(
+    path: &Path,
+    live: &[(Arc<Audio>, usize)],
+    progress: &mut dyn FnMut(usize, usize),
+    keep_going: &dyn Fn() -> bool,
+) -> Result<StemSource, String> {
+    #[cfg(target_os = "ios")]
+    {
+        let result = caught(|| ios::run(path, live, progress, keep_going));
+        if !keep_going() {
+            return Err(opendj_separation::htdemucs::STOPPED.into());
+        }
+        result
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        desktop_hq(path, live, progress, keep_going)
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
+fn desktop_hq(
     path: &Path,
     live: &[(Arc<Audio>, usize)],
     progress: &mut dyn FnMut(usize, usize),
@@ -721,6 +749,7 @@ fn caught<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 /// High-quality stems for the decks in `live` that fit `track`: set as
 /// the upgrade of the stems they have (or as their stems, if none), to be
 /// filled as HTDemucs goes. With the first deck's play position.
+#[cfg(not(target_os = "ios"))]
 fn attach(live: &[(Arc<Audio>, usize)], track: &Audio) -> Option<(Arc<Stems>, usize)> {
     let mut info = default_info();
     split_drums(&mut info);
@@ -744,8 +773,10 @@ fn attach(live: &[(Arc<Audio>, usize)], track: &Audio) -> Option<(Arc<Stems>, us
 
 /// Merged stretches of samples.
 #[derive(Default)]
+#[cfg(not(target_os = "ios"))]
 struct Stretches(Vec<std::ops::Range<usize>>);
 
+#[cfg(not(target_os = "ios"))]
 impl Stretches {
     fn add(&mut self, r: std::ops::Range<usize>) {
         self.0.push(r);
@@ -765,6 +796,7 @@ impl Stretches {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn htdemucs(
     path: &Path,
     track: &Audio,
@@ -867,13 +899,21 @@ fn htdemucs(
             up.finish();
         }
     }
-    let stems: Vec<[Vec<f32>; 2]> = match &back {
-        Some(b) => stems
-            .into_iter()
-            .map(|[sl, sr]| [b.resample_all(&sl, threads), b.resample_all(&sr, threads)])
-            .collect(),
-        None => stems,
-    };
+    cache_hq(path, track, stems, back, threads, keep_going)
+}
+
+/// Convert and encode one stereo stem at a time. Avoid duplicating the
+/// entire song's estimates on devices with limited memory.
+fn cache_hq(
+    path: &Path,
+    track: &Audio,
+    stems: Vec<[Vec<f32>; 2]>,
+    back: Option<Rates>,
+    threads: usize,
+    keep_going: &dyn Fn() -> bool,
+) -> Result<StemSource, String> {
+    let rate = track.sample_rate;
+    let len = track.len();
     let dir = crate::cache::stems_dir(path).ok_or("no cache folder")?;
     let work = dir.with_extension(format!("work{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
@@ -883,14 +923,20 @@ fn htdemucs(
         // left out: it is the track less the rest (see `stems::OTHER`).
         for (k, (name, [sl, sr])) in opendj_separation::htdemucs::STEMS
             .iter()
-            .zip(&stems)
+            .zip(stems)
             .enumerate()
         {
             if k == crate::stems::OTHER {
                 continue;
             }
-            let fit = |x: &[f32]| -> Vec<f32> {
-                let mut y = x.to_vec();
+            if !keep_going() {
+                return Err(opendj_separation::htdemucs::STOPPED.into());
+            }
+            let fit = |x: Vec<f32>| -> Vec<f32> {
+                let mut y = match back {
+                    Some(b) => b.resample_all(&x, threads),
+                    None => x,
+                };
                 y.resize(len, 0.0);
                 y
             };
@@ -898,6 +944,11 @@ fn htdemucs(
             crate::recorder::write_flac(&work.join(format!("{name}.flac")), rate, [&sl, &sr])
                 .map_err(|e| e.to_string())?;
         }
+        if !keep_going() {
+            return Err(opendj_separation::htdemucs::STOPPED.into());
+        }
+        #[cfg(target_os = "ios")]
+        std::fs::write(work.join(crate::stems::ISOLATED_HQ), b"1").map_err(|e| e.to_string())?;
         Ok(())
     })();
     if let Err(e) = written {

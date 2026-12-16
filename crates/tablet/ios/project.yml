@@ -59,6 +59,8 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
     sources:
       - path: Assets.xcassets
+      - path: KimVocal2-LICENSE.txt
+        buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
     postCompileScripts:
