@@ -5,6 +5,8 @@
 
 #[path = "export_db.rs"]
 mod export_db;
+#[path = "manifest.rs"]
+pub mod manifest;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
@@ -31,6 +33,7 @@ pub struct Entry {
 
 #[derive(Default)]
 pub struct Sources {
+    pub portable: HashMap<usize, manifest::Item>,
     pub tags: HashMap<usize, Tags>,
     pub analysis: HashMap<PathBuf, PathBuf>,
     pub engine: Vec<Entry>,
@@ -345,11 +348,95 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
         result.local.sort_by_cached_key(|p| sort_key(&p.name));
         notes.push(format!("{} local playlists", result.local.len()));
     }
+    for path in sidecars
+        .iter()
+        .filter(|p| {
+            p.starts_with(root)
+                && p.file_name()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("library.json"))
+        })
+        .take(16)
+    {
+        if let Some(n) = manifest::load(path, audio, &mut result) {
+            notes.push(format!("FR-OS · {n} matched tracks"));
+        } else {
+            skipped += 1;
+        }
+    }
     if skipped > 0 {
         notes.push(format!("{skipped} playlists skipped"));
     }
     result.note = notes.join(" · ");
     result
+}
+
+/// Reopen each database independently, even when both are present.
+pub fn inspect(
+    root: &Path,
+    audio: &[PathBuf],
+    sidecars: &[PathBuf],
+    mut readable_wave: impl FnMut(&Path) -> bool,
+) -> Vec<(String, usize, usize, usize, usize, usize)> {
+    let files = Files::new(root, audio);
+    let anlz = Files::new(root, sidecars);
+    let mut reports = Vec::new();
+    for p in sidecars {
+        let Some(base) = p.parent().and_then(Path::parent).and_then(Path::parent) else {
+            continue;
+        };
+        if base != root {
+            continue;
+        }
+        let file = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        let Some(layout) = p.strip_prefix(root).ok().and_then(Path::to_str) else {
+            continue;
+        };
+        let layout = layout.replace('\\', "/").to_ascii_lowercase();
+        let valid = match file.as_str() {
+            "m.db" => layout == "engine library/database2/m.db",
+            "export.pdb" | "exportlibrary.db" => {
+                layout == format!("pioneer/rekordbox/{file}")
+                    || layout == format!(".pioneer/rekordbox/{file}")
+            }
+            _ => false,
+        };
+        if !valid {
+            continue;
+        }
+        let (name, db) = match file.as_str() {
+            "export.pdb" => (
+                "Legacy",
+                read_limited(p, 128 * 1024 * 1024).and_then(|data| Device::parse(&data)),
+            ),
+            "exportlibrary.db" => ("OneLibrary", export_db::read(p, false)),
+            "m.db" => ("Engine DJ", export_db::read(p, true)),
+            _ => continue,
+        };
+        let total = db.as_ref().map_or(0, |d| d.tracks.len());
+        let resolved = db
+            .and_then(|d| d.resolve(&files, &anlz))
+            .unwrap_or_default();
+        // An unrelated preview elsewhere on the media must never compensate
+        // for a broken or duplicate reference in this particular database.
+        let unique: HashSet<_> = resolved.analysis.values().collect();
+        let waves = unique
+            .into_iter()
+            .filter(|p| readable_wave(p.as_path()))
+            .count();
+        reports.push((
+            name.into(),
+            total,
+            resolved.tags.len(),
+            resolved.analysis.len(),
+            waves,
+            resolved.rekordbox.iter().filter(|p| !p.folder).count(),
+        ));
+    }
+    reports
 }
 
 fn u16_at(data: &[u8], offset: usize) -> Result<usize> {

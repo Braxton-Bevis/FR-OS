@@ -1,4 +1,5 @@
 // Source notifications are non-modal. Keep the transports available.
+import { Prep } from "dj-usb.slint";
 import { OnlineUi } from "streaming.slint";
 
 export global SourceUi {
@@ -118,6 +119,8 @@ component SourceScreen inherits Rectangle {
     Rectangle {
         x: 0; y: 0; height: root.phone ? 33px : 46px; background: black;
         SourceLabel { x: 15px; width: parent.width - 147px; text: "SOURCE"; font-weight: 700; }
+        SourceButton { x: parent.width - 237px; width: 119px; height: root.phone ? 33px : 44px;
+            primary: true; label: "DJ USB"; activate => { SourceUi.shown = false; Prep.open(); } }
         SourceButton { x: parent.width - 110px; width: 100px; height: root.phone ? 33px : 44px; label: "Close"; activate => { SourceUi.shown = false; } }
     }
     Rectangle {

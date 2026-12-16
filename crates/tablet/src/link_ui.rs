@@ -26,7 +26,7 @@ enum Job {
 enum Reply {
     Library(Vec<Song>),
     Progress(String),
-    Copied(Arc<Track>),
+    Copied(Arc<Track>, &'static str),
     Error(&'static str),
 }
 
@@ -94,7 +94,36 @@ fn worker(
                 if track.artist.is_empty() {
                     track.artist = song.artist;
                 }
-                Ok(Reply::Copied(Arc::new(track)))
+                let prefs = super::settings::load();
+                let mut status = "Saved in Files · Library Link";
+                if prefs["prep_auto"].as_bool().unwrap_or(false) {
+                    let _ = tx.send((serial, Reply::Progress("Analyzing local copy…".into())));
+                    match opendj_engine::loader::analyse_file(&track, false) {
+                        Ok(analyzed) => {
+                            track = analyzed;
+                            status = "Analyzed · ready to load";
+                        }
+                        Err(_) => {
+                            return Ok(Reply::Copied(
+                                Arc::new(track),
+                                "Saved · analysis failed. Retry in DJ USB.",
+                            ))
+                        }
+                    }
+                }
+                let track = Arc::new(track);
+                if live() && prefs["prep_auto_export"].as_bool().unwrap_or(false) {
+                    let progress = |_: f32, msg: String| {
+                        let _ = tx.send((serial, Reply::Progress(msg)));
+                    };
+                    status = if super::dj_usb::after_copy(track.clone(), &prefs, &progress).is_ok()
+                    {
+                        "Ready · Files → FR-OS → DJ USB Exports"
+                    } else {
+                        "Saved · export failed. Retry in DJ USB."
+                    };
+                }
+                Ok(Reply::Copied(track, status))
             }
             Job::Disconnect => unreachable!(),
         })();
@@ -333,10 +362,10 @@ pub fn setup(w: &AppWindow, load: impl Fn(usize, Arc<Track>) -> bool + 'static) 
                         v.apply(&ui, ui.get_query().as_str(), ui.get_category());
                     }
                     Reply::Progress(s) => ui.set_message(s.into()),
-                    Reply::Copied(track) => {
+                    Reply::Copied(track, status) => {
                         v.copy = Some(track);
                         ui.set_ready(true);
-                        ui.set_message("Saved in Files · Library Link".into());
+                        ui.set_message(status.into());
                     }
                     Reply::Error(msg) => ui.set_message(msg.into()),
                 }

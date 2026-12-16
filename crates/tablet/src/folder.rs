@@ -72,6 +72,17 @@ pub fn slot_for(path: &Path) -> Option<usize> {
     owner(SLOTS.lock().ok()?.as_ref()?, path)
 }
 
+/// Only roots currently granted by the system picker. Rechecked before publication.
+pub fn granted(slot: usize) -> Option<PathBuf> {
+    let guard = SLOTS.lock().ok()?;
+    let item = guard.as_ref()?.get(slot)?;
+    #[cfg(target_os = "ios")]
+    if !item.online {
+        return None;
+    }
+    item.root.clone()
+}
+
 pub fn source_name(path: &Path) -> String {
     SLOTS
         .lock()
@@ -145,6 +156,12 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
             {
                 continue;
             } else if kind.is_dir() && depth < 12 {
+                if depth == 0
+                    && e.file_name() == "DJ USB Exports"
+                    && dir == crate::local_music_folder()
+                {
+                    continue;
+                }
                 stack.push((path, depth + 1));
             } else if kind.is_file() && opendj_engine::scan::is_audio(&path) {
                 if opendj_engine::scan::is_cloud_only(&path) {
@@ -155,7 +172,10 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
                 let name = e.file_name().to_string_lossy().to_ascii_lowercase();
                 let playlist = name.ends_with(".m3u") || name.ends_with(".m3u8");
                 let analysis = name.starts_with("anlz") && name.ends_with(".dat");
-                let database = matches!(name.as_str(), "export.pdb" | "exportlibrary.db" | "m.db");
+                let database = (name == "library.json"
+                    && d.file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("FR-OS")))
+                    || matches!(name.as_str(), "export.pdb" | "exportlibrary.db" | "m.db");
                 if (database
                     || (playlist && local_lists < 4096)
                     || (analysis && analyses < opendj_engine::scan::MAX_FILES))

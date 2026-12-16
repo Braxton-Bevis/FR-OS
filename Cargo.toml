@@ -111,3 +111,6 @@ femtovg = { path = "third_party/femtovg" }
 # Key lock's time-stretcher with split computation; see
 # third_party/signalsmith-stretch/OPENDJ.md.
 signalsmith-stretch = { path = "third_party/signalsmith-stretch" }
+
+# iOS has no desktop process enumeration. See third_party/rbox-core/FR-OS.md.
+rbox-core = { path = "third_party/rbox-core" }

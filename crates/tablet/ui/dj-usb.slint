@@ -1,0 +1,126 @@
+// DJ prep uses the active browser and Files grants. No disk commands on iOS.
+import { ScrollView } from "std-widgets.slint";
+export global Prep {
+    in-out property <bool> shown;
+    in-out property <bool> busy;
+    in-out property <bool> armed;
+    in-out property <bool> auto;
+    in-out property <bool> auto-export;
+    in-out property <bool> bxv;
+    in-out property <bool> portable: true;
+    in-out property <bool> m3u: true;
+    in-out property <int> scope;
+    in-out property <int> target;
+    in-out property <int> format;
+    in-out property <int> page;
+    in-out property <string> source;
+    in-out property <string> selection;
+    in-out property <string> destination;
+    in-out property <string> status;
+    in-out property <string> report;
+    in-out property <string> title: "FR-OS Set";
+    in-out property <float> progress;
+    callback open();
+    callback refresh();
+    callback start(int);
+    callback stop();
+}
+component Key inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> enabled: !Prep.busy;
+    in property <bool> accent;
+    callback tap();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if (root.enabled) { root.tap(); } }
+    background: press.pressed ? #21557e : selected ? #006493 : accent ? #0868bb : #23262a;
+    border-width: 1px; border-color: selected ? #3ac9ff : accent ? #258fe5 : #46494e;
+    opacity: enabled ? 1 : 0.52;
+    border-radius: 3px;
+    Text { x: 3px; width: parent.width - 6px; text: root.label; color: white;
+        overflow: elide; font-size: parent.height < 41px || parent.width < 155px ? 13px : 15px; font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center; }
+    press := TouchArea { enabled: root.enabled; clicked => { root.tap(); } }
+}
+component Line inherits Text {
+    color: white; font-size: 15px; vertical-alignment: center; overflow: elide;
+}
+export component PrepPanel inherits Rectangle {
+    background: #050607;
+    TouchArea {}
+    property <bool> small: self.height < 510px;
+    property <length> h: small ? 36px : 48px;
+    property <length> rail: small ? 140px : 190px;
+    property <length> pad: small ? 7px : 18px;
+    Rectangle {
+        y: 0; height: root.h + 4px; background: #191d20;
+        Line { x: root.pad; width: root.rail - root.pad; text: "DJ USB"; font-size: root.small ? 18px : 23px; font-weight: 800; }
+        Line { x: root.rail; width: parent.width - self.x - 116px; text: Prep.source; color: #86d9ff; }
+        Key { x: parent.width - 93px; y: 2px; width: 89px; height: root.h; label: "Close"; enabled: true; tap => { Prep.shown = false; } }
+    }
+    Rectangle {
+        x: 0; y: root.h + 5px; height: parent.height - self.y; width: root.rail - 4px; background: #101213;
+        for name[i] in ["Overview", "Format USB", "Music Analysis", "Playlists", "Export & Sync", "Inspector", "Backup / Restore"]: Key {
+            property <length> row-h: min(parent.height / 7, 62px);
+            y: i * row-h; height: row-h - 2px; width: parent.width;
+            label: name; selected: i == Prep.page;
+            tap => { Prep.page = i; Prep.refresh(); }
+        }
+    }
+    Rectangle {
+        x: root.rail; y: root.h + 6px; height: parent.height - self.y; width: parent.width - self.x;
+        background: #0c0e10;
+        property <length> pad: root.pad;
+        property <length> inner: self.width - 2 * pad;
+        Line { x: parent.pad; y: 0; height: root.h; width: parent.inner; text: Prep.selection; font-weight: 600; }
+        HorizontalLayout {
+            x: parent.pad; y: root.h; width: parent.inner; spacing: 4px; height: root.h;
+            if Prep.page == 0 || Prep.page == 3: Key {
+                label: "Set: " + ["Browse","Tag List","Selected","All Music"][Prep.scope];
+                tap => { Prep.scope = mod(Prep.scope + 1,4); Prep.refresh(); }
+            }
+            if Prep.page == 2: Key { label: Prep.bxv ? "☑ BXV House" : "☐ BXV House"; selected: Prep.bxv;
+                tap => { Prep.bxv = !Prep.bxv; Prep.refresh(); } }
+            if Prep.page == 2: Key { label: Prep.auto ? "☑ On copy" : "☐ On copy"; selected: Prep.auto;
+                tap => { Prep.auto = !Prep.auto; if !Prep.auto { Prep.auto-export = false; } Prep.refresh(); } }
+            if Prep.page == 2: Key { label: Prep.auto-export ? "☑ Auto export" : "☐ Auto export"; selected: Prep.auto-export;
+                tap => { Prep.auto-export = !Prep.auto-export; if Prep.auto-export { Prep.auto = true; } Prep.refresh(); } }
+            if Prep.page == 3: Rectangle {
+                background: #1e2328; border-color: #465362; border-width: 1px;
+                TextInput { x: 8px; width: parent.width - 16px; color: white; single-line: true; text <=> Prep.title; font-size: 16px;
+                    enabled: !Prep.busy; edited => { Prep.armed = false; } }
+            }
+            if Prep.page == 4: Key {
+                label: ["Dual Pioneer","Legacy PDB","OneLibrary","Engine DJ","Audio files"][Prep.format];
+                tap => { Prep.format = mod(Prep.format+1,5); Prep.refresh(); }
+            }
+            if Prep.page == 4: Key { label: Prep.portable ? "☑ FR-OS" : "☐ FR-OS"; selected: Prep.portable;
+                tap => { Prep.portable = !Prep.portable; Prep.refresh(); } }
+            if Prep.page == 4: Key { label: Prep.m3u ? "☑ M3U8" : "☐ M3U8"; selected: Prep.m3u;
+                tap => { Prep.m3u = !Prep.m3u; Prep.refresh(); } }
+            if Prep.page == 0 || Prep.page == 1 || Prep.page == 4 || Prep.page == 6: Key {
+                label: Prep.destination; tap => { Prep.target = mod(Prep.target+1,4); Prep.refresh(); }
+            }
+            if Prep.page == 5: Key { label: "Verify active library"; tap => { Prep.start(5); } }
+        }
+        ScrollView {
+            x: parent.pad; y: 2 * root.h + 6px; width: parent.inner;
+            height: parent.height - self.y - 2 * root.h - 8px;
+            content-width: self.visible-width; content-height: max(self.visible-height,note.preferred-height + 8px);
+            note := Text { y: 4px; width: parent.width - 5px; text: Prep.report; color: #d7dce1; wrap: word-wrap;
+                font-size: root.small ? 13px : 16px; vertical-alignment: top; }
+        }
+        Rectangle { x: parent.pad; y: parent.height - 2 * root.h - 7px; width: parent.inner; height: 3px;
+            background: #333; Rectangle { x: 0; width: parent.width * Prep.progress; background: #17c2ff; } }
+        Line { x: parent.pad; y: parent.height - 2 * root.h - 4px; height: root.h; width: parent.inner;
+            text: Prep.status; color: Prep.armed ? #ffb343 : #75d1ff; font-size: root.small ? 13px : 16px; }
+        HorizontalLayout { x: parent.pad; y: parent.height - root.h - 4px; height: root.h; width: parent.inner; spacing: 5px;
+            if Prep.busy: Key { label: "Cancel after current file"; enabled: true; tap => { Prep.stop(); } }
+            if !Prep.busy && Prep.page != 6: Key { label: "Analyze set"; tap => { Prep.start(2); } }
+            if !Prep.busy && Prep.page == 6: Key { label: "Back up to Files"; tap => { Prep.start(6); } }
+            if !Prep.busy: Key { label: Prep.armed ? "Confirm write" : Prep.page == 6 ? "Preview restore" : Prep.page == 4 ? "Preview export" : "Export & Sync";
+                accent: true; tap => { if Prep.page == 4 || Prep.page == 6 { Prep.start(Prep.page == 6 ? 7 : 4); } else { Prep.page = 4; Prep.refresh(); } } }
+        }
+    }
+}

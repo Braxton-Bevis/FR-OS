@@ -28,6 +28,7 @@ mod automix;
 #[path = "../../app/src/automix_phrases.rs"]
 mod automix_phrases;
 mod cues;
+mod dj_usb;
 mod feedback;
 mod folder;
 mod library;
@@ -975,6 +976,9 @@ fn scan(
                                 t.info.key_detected = Some(false);
                             }
                         }
+                        if let Some(extras) = source.portable.remove(&i) {
+                            dj_usb::apply(&mut t, extras);
+                        }
                         t
                     }
                 })
@@ -1154,10 +1158,13 @@ fn start_engine(registry: Arc<ControlRegistry>, setup: AudioSetup) -> AudioEngin
 /// goes to the app first rather than to Control Center or the Home swipe.
 #[cfg(target_os = "ios")]
 fn full_screen() -> Result<(), slint::PlatformError> {
-    use slint::winit_030::winit::platform::ios::{ScreenEdge, WindowAttributesExtIOS};
+    use slint::winit_030::winit::platform::ios::{
+        ScreenEdge, ValidOrientations, WindowAttributesExtIOS,
+    };
     slint::BackendSelector::new()
         .with_winit_window_attributes_hook(|a| {
-            a.with_prefers_status_bar_hidden(true)
+            a.with_valid_orientations(ValidOrientations::Landscape)
+                .with_prefers_status_bar_hidden(true)
                 .with_prefers_home_indicator_hidden(true)
                 .with_preferred_screen_edges_deferring_system_gestures(
                     ScreenEdge::TOP | ScreenEdge::BOTTOM,
@@ -1438,6 +1445,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Copying PC audio only makes it available. A separate, explicit
     // LOAD goes through the same deck protection and saved cues as Files.
+    let _usb_prep = dj_usb::setup(&window, state.clone(), cue_store.clone());
     let _library_link = {
         let weak = window.as_weak();
         let engine = engine.clone();

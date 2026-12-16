@@ -3,6 +3,7 @@
 import { RxBeatFx, RxFxBar } from "rx-effects.slint";
 import { RxTimer } from "rx-time.slint";
 import { ListView } from "std-widgets.slint";
+import { Prep, PrepPanel } from "dj-usb.slint";
 import { SourceUi, SourcePrompt } from "source.slint";
 import { OnlineUi, OnlinePanel, LinkUi, LinkSong } from "streaming.slint";
 import { StemUi, StemBinding, StemButtons, StemWaiting, PlayerPads } from "stems.slint";
@@ -18,7 +19,7 @@ import { SideKnob, Knob, ModeMenu } from "../../app/ui/mixer.slint";
 import { TabletLibrary } from "library.slint";
 import { ColumnUi, FilesUi, Folder, HealthUi, LibraryEdit, RailOrder, SideRow, SideTabs, TrackRow } from "../../app/ui/library_state.slint";
 
-export { SourceUi, OnlineUi, LinkUi, LinkSong, DialValue, Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
+export { Prep, SourceUi, OnlineUi, LinkUi, LinkSong, DialValue, Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
 import { FilterUi } from "../../app/ui/filters.slint";
 
 export struct DeckView {
@@ -1816,10 +1817,19 @@ export component AppWindow inherits Window {
     property <bool> grid-locked: Controls.value(grid-lock,Controls.tick) > 0;
     property <bool> source-banner;
     property <bool> phone: root.height < 540px || root.width < 930px;
-    property <length> left-pad: phone ? root.safe-area-insets.left : 0px;
-    property <length> top-pad: phone ? root.safe-area-insets.top : 0px;
-    property <length> usable-w: root.width - left-pad - (phone ? root.safe-area-insets.right : 0px);
-    property <length> usable-h: root.height - top-pad - (phone ? root.safe-area-insets.bottom : 0px);
+    // UIKit on some landscape devices supplies zero on the first layout.
+    // Reserve the camera island on either side of edge-to-edge phones.
+    property <bool> wide-phone: root.phone && root.width > 2 * root.height;
+    property <length> guard-pad: wide-phone ? 59px : 0px;
+    property <length> left-pad: phone ? max(root.safe-area-insets.left, guard-pad) : 0px;
+    // In a landscape-only UIKit scene Slint may still report the portrait
+    // top and bottom (59 + 34 on the 15 Pro Max). The camera is at the side.
+    property <length> top-pad: root.height > root.width ? root.safe-area-insets.top : 0px;
+    property <length> foot-pad: wide-phone ? 12px : 0px;
+    property <length> edge-room: wide-phone && !SourceUi.shown && !Prep.shown && !OnlineUi.shown ? max(0px, guard-pad - 30px) : 0px;
+    property <length> phone-half: root.half + root.edge-room;
+    property <length> usable-w: root.width - left-pad - (phone ? max(root.safe-area-insets.right,guard-pad) : 0px);
+    property <length> usable-h: root.height - top-pad - root.foot-pad;
     property <length> player-h: root.phone ? 55px : root.panel == 0 ? clamp(root.usable-h * 0.104,72px,98px) : clamp(root.usable-w * 0.163,152px,226px);
     property <length> fx-h: root.phone ? 57px : clamp(root.usable-h * 0.09,70px,91px);
     property <length> transport-h: root.phone ? 44px : 54px;
@@ -1836,7 +1846,7 @@ export component AppWindow inherits Window {
     workspace := Rectangle {
         x: root.left-pad; y: root.top-pad; width: root.usable-w; height: root.usable-h;
     nav := Rectangle {
-        x: 0; y: 0; width: root.usable-w; height: root.phone ? 36px : 52px;
+        x: -root.edge-room; y: 0; width: root.usable-w + 2 * root.edge-room; height: root.phone ? 38px : 52px;
         background: @linear-gradient(180deg, #262628 0%, #191919 60%, #111 100%);
         HorizontalLayout {
             padding-left: root.phone ? 2px : 9px; padding-right: root.phone ? 2px : 9px;
@@ -1874,7 +1884,7 @@ export component AppWindow inherits Window {
     }
     info-bar := Rectangle {
         visible: root.panel != 0;
-        x: 0; y: nav.height; width: root.usable-w; height: root.phone ? 30px : 45px;
+        x: -root.edge-room; y: nav.height; width: root.usable-w + 2 * root.edge-room; height: root.phone ? 30px : 45px;
         RxTimer {
             x: 0; width: root.phone ? 194px : root.usable-w * 0.5; height: 30px;
             clock-running <=> root.clock-running; reset-clock <=> root.reset-clock; clock-seconds: root.clock-seconds;
@@ -2016,7 +2026,7 @@ export component AppWindow inherits Window {
     }
     for i in (root.phone ? 2 : 0): PhonePlayer {
         visible: root.panel == 3 || root.panel == 0;
-        x: i * (root.half + root.gap); width: root.half; height: root.player-h;
+        x: i * (root.phone-half + root.gap) - root.edge-room; width: root.phone-half; height: root.player-h;
         y: root.usable-h - root.player-h - (root.panel == 3 ? root.transport-h : 0px);
         channel: i == 0 ? root.left-deck : root.right-deck;
         active: self.channel == root.active-deck; deck: root.decks[self.channel];
@@ -2038,7 +2048,7 @@ export component AppWindow inherits Window {
     for i in 2: Transport {
         phone: root.phone;
         visible: root.panel == 3;
-        x: i * (root.half + root.gap); width: root.half; height: root.transport-h; y: root.usable-h - self.height;
+        x: i * (root.phone-half + root.gap) - root.edge-room; width: root.phone-half; height: root.transport-h; y: root.usable-h - self.height;
         channel: i == 0 ? root.left-deck : root.right-deck;
         deck: root.decks[self.channel];
         play => { root.pick(self.channel); if self.deck.loaded { root.play(self.channel); } else { root.panel = 0; } }
@@ -2229,6 +2239,7 @@ export component AppWindow inherits Window {
     }
 
     if OnlineUi.shown: OnlinePanel { width: 100%; height: 100%; }
+    if Prep.shown: PrepPanel { width: 100%; height: 100%; }
     }
 
     public function restore-source-view(query: string, category: int, folders: bool) {

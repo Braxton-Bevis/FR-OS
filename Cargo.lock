@@ -8704,7 +8704,9 @@ name = "opendj-tablet"
 version = "0.9.9-dev"
 dependencies = [
  "block2 0.6.2",
+ "chrono",
  "hound",
+ "libc",
  "objc2 0.6.5",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
@@ -8713,6 +8715,7 @@ dependencies = [
  "opendj-control",
  "opendj-controllers",
  "opendj-engine",
+ "opendj-export",
  "opendj-library",
  "opendj-waveform",
  "rusqlite",
@@ -8721,6 +8724,7 @@ dependencies = [
  "sha2 0.11.3",
  "slint",
  "slint-build",
+ "tempfile",
  "ureq",
  "zip 9.9.0",
 ]
@@ -9878,8 +9882,6 @@ dependencies = [
 [[package]]
 name = "rbox-core"
 version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5154598a9ae6371b4f45a1e6527abb2ddf345c5758b3dc0a5096259644bd270e"
 dependencies = [
  "diesel",
  "fast_image_resize",

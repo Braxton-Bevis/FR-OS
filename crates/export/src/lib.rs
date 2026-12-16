@@ -86,6 +86,8 @@ pub enum Step {
 /// How an export went.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Report {
+    /// Volume-relative paths, in successful first-appearance order.
+    pub audio_paths: Vec<String>,
     /// Tracks on the stick.
     pub tracks: usize,
     /// Audio files copied; the others were on the stick already.
@@ -384,6 +386,11 @@ pub fn export(
         return Err(Error::Cancelled);
     }
     write_library(root, options, &model)?;
+    report.audio_paths = model
+        .tracks
+        .iter()
+        .map(|t| t.path.trim_start_matches('/').to_owned())
+        .collect();
     Ok(report)
 }
 
