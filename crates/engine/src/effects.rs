@@ -27,8 +27,10 @@ use crate::dsp::{Isolator, Svf};
 use crate::inputs::{input_group, MICROPHONE, NUM_INPUTS};
 use crate::tap_tempo::{tap_time, TapTempo};
 
-/// Mixxx's built-in effects that this engine implements, in `loaded_effect` order.
-pub const AVAILABLE_EFFECTS: [&str; 38] = [
+mod sweep;
+
+/// Built-in effects that this engine implements, in `loaded_effect` order.
+pub const AVAILABLE_EFFECTS: [&str; 39] = [
     "Echo",
     "Reverb",
     "Filter",
@@ -67,6 +69,7 @@ pub const AVAILABLE_EFFECTS: [&str; 38] = [
     "Slip Roll",
     "Pitch Echo",
     "Robot",
+    "Sweep",
 ];
 
 /// The built-in effects' `loaded_effect` numbers in the order the effect
@@ -74,9 +77,9 @@ pub const AVAILABLE_EFFECTS: [&str; 38] = [
 /// distortion, rhythm), then A to Z. `next_effect`, `prev_effect` and
 /// `effect_selector` step through them in this order, then through the
 /// plugins; the numbers themselves never change.
-pub const EFFECT_MENU_ORDER: [usize; 38] = [
-    1, 33, 9, 32, 18, 27, 37, 26, 12, 31, 30, 19, 16, 23, 17, 2, 29, 28, 3, 15, 25, 22, 14, 4, 34,
-    6, 38, 5, 13, 11, 20, 10, 7, 35, 21, 8, 36, 24,
+pub const EFFECT_MENU_ORDER: [usize; 39] = [
+    1, 33, 9, 32, 18, 27, 37, 26, 12, 31, 30, 19, 16, 23, 17, 2, 29, 28, 3, 15, 25, 22, 39, 14, 4,
+    34, 6, 38, 5, 13, 11, 20, 10, 7, 35, 21, 8, 36, 24,
 ];
 
 /// The effect `step` places from `current` in list order, over the built-in
@@ -391,9 +394,10 @@ enum Kind {
     SlipRoll,
     PitchEcho,
     Robot,
+    Sweep,
 }
 
-const KINDS: [Kind; 38] = [
+const KINDS: [Kind; 39] = [
     Kind::Echo,
     Kind::Reverb,
     Kind::Filter,
@@ -432,6 +436,7 @@ const KINDS: [Kind; 38] = [
     Kind::SlipRoll,
     Kind::PitchEcho,
     Kind::Robot,
+    Kind::Sweep,
 ];
 
 impl Kind {
@@ -521,7 +526,8 @@ impl Kind {
             | Kind::Resonator
             | Kind::Shepard
             | Kind::Pan
-            | Kind::Robot => Memory::None,
+            | Kind::Robot
+            | Kind::Sweep => Memory::None,
         }
     }
 }
@@ -532,7 +538,7 @@ struct Manifest {
     defaults: &'static [f64],
 }
 
-const MANIFESTS: [Manifest; 38] = [
+const MANIFESTS: [Manifest; 39] = [
     Manifest {
         names: &["Time", "Feedback", "Ping Pong", "Send"],
         // Time: 1/2 beat.
@@ -704,6 +710,10 @@ const MANIFESTS: [Manifest; 38] = [
         // Pitch: 120 Hz.
         defaults: &[0.25, 0.5],
     },
+    Manifest {
+        names: &["Sweep", "Level"],
+        defaults: &[0.5, 1.0],
+    },
 ];
 
 /// The beat switch's range: 1/16 to 64 beats, as powers of two. Each effect
@@ -750,7 +760,8 @@ fn time_parameter(kind: Kind) -> Option<(usize, i32, i32, bool)> {
         | Kind::ReverbUp
         | Kind::ReverbDown
         | Kind::SlipRoll
-        | Kind::Robot => None,
+        | Kind::Robot
+        | Kind::Sweep => None,
     }
 }
 
@@ -792,7 +803,7 @@ fn link(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
         Kind::Pan | Kind::Helix | Kind::Robot => [None, Some(meta), None, None],
         Kind::SlipRoll => [Some(meta), None, None, None],
         Kind::PitchEcho => [None, None, None, Some(meta)],
-        Kind::Ducker => [Some(meta), None, None, None],
+        Kind::Ducker | Kind::Sweep => [Some(meta), None, None, None],
         // Its pattern is the FX bar's slider; Solo has nothing to turn.
         Kind::Rhythm | Kind::Solo => [None; MAX_PARAMETERS],
         Kind::Filter => [Some(1.0), None, Some(meta), None],
@@ -1365,6 +1376,7 @@ struct Instance {
     echo: Echo,
     reverb: Reverb,
     filter: Filter,
+    sweep: sweep::Sweep,
     flanger: Flanger,
     crusher: Bitcrusher,
     phaser: Phaser,
@@ -1418,6 +1430,7 @@ impl Instance {
             echo,
             reverb: Reverb::new(sample_rate),
             filter: Filter::new(sample_rate),
+            sweep: sweep::Sweep::default(),
             flanger: Flanger::new(sample_rate),
             crusher: Bitcrusher::default(),
             phaser: Phaser::default(),
@@ -1528,6 +1541,7 @@ impl Instance {
             Some(Kind::Echo) => self.echo.reset(&mut self.mem),
             Some(Kind::Reverb) => self.reverb.reset(&mut self.mem),
             Some(Kind::Filter) => self.filter.reset(),
+            Some(Kind::Sweep) => self.sweep = sweep::Sweep::default(),
             Some(Kind::Flanger) => self.flanger.reset(&mut self.mem),
             Some(Kind::Bitcrusher) => self.crusher = Bitcrusher::default(),
             Some(Kind::Phaser) => self.phaser = Phaser::default(),
@@ -1571,6 +1585,7 @@ impl Instance {
             Some(Kind::Echo) => self.echo.prepare(p, ctx),
             Some(Kind::Reverb) => self.reverb.prepare(p),
             Some(Kind::Filter) => self.filter.prepare(p),
+            Some(Kind::Sweep) => self.sweep.prepare(self.rate, p[0], p[1]),
             Some(Kind::Flanger) => self.flanger.prepare(p, ctx),
             Some(Kind::Bitcrusher) => self.crusher.prepare(p),
             Some(Kind::Phaser) => self.phaser.prepare(p, ctx),
@@ -1676,6 +1691,7 @@ impl Instance {
             Some(Kind::Echo) => self.echo.process(&mut self.mem, x),
             Some(Kind::Reverb) => self.reverb.process(&mut self.mem, x),
             Some(Kind::Filter) => self.filter.process(x),
+            Some(Kind::Sweep) => self.sweep.process(x),
             Some(Kind::Flanger) => self.flanger.process(&mut self.mem, x),
             Some(Kind::Bitcrusher) => self.crusher.process(x),
             Some(Kind::Phaser) => self.phaser.process(x),
@@ -4263,8 +4279,8 @@ impl Spiral {
 /// `[QuickEffectRack1_[ChannelN]],loaded_chain_preset` values 1 and up (0 is
 /// none: the knob does nothing). Each deck picks its own from the menu
 /// beside its filter knob; the DDJ-FLX4's SHIFT + SMART CFX steps both decks.
-pub const COLOR_FX: [&str; 7] = [
-    "Filter", "Space", "Dub Echo", "Noise", "Crush", "Pitch", "Jet",
+pub const COLOR_FX: [&str; 8] = [
+    "Filter", "Space", "Dub Echo", "Noise", "Crush", "Pitch", "Jet", "Sweep",
 ];
 
 /// The `loaded_chain_preset` value of the Pitch Color FX.
@@ -4403,6 +4419,7 @@ impl ColorFx {
             4 => Some(Kind::Noise),
             5 => Some(Kind::Bitcrusher),
             7 => Some(Kind::Flanger),
+            8 => Some(Kind::Sweep),
             _ => None,
         };
         self.inst.reset();
@@ -4431,7 +4448,7 @@ impl ColorFx {
         self.sweep.set(filter_knob);
         if a > 0.005 {
             // Pitch and Jet have nothing to ring on: long enough to fade out.
-            let seconds = if preset == COLOR_PITCH || preset == 7 {
+            let seconds = if preset == COLOR_PITCH || matches!(preset, 7 | 8) {
                 0.25
             } else {
                 COLOR_TAIL_SECONDS
@@ -4457,6 +4474,7 @@ impl ColorFx {
             4 => [a, (0.5 + side as f32).clamp(0.0, 1.0), 0.3, 0.0],
             // Bit depth, downsampling.
             5 => [1.0 - 0.75 * a, 1.0 - 0.92 * a, 0.0, 0.0],
+            8 => [knob as f32, 1., 0., 0.],
             // Jet: the slowest sweep, a full mix; the knob moves the delay
             // itself (longer to the left, so the jet falls; shorter to the
             // right, so it rises) and the feedback grows with it.

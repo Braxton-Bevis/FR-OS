@@ -925,6 +925,7 @@ impl Engine {
             metronome_beat: f64::NAN,
             click: None,
             velocity: 0.0,
+            was_scrubbing: false,
             jog_pending: 0.0,
             scratch_pending: 0.0,
             jog_in: 0.0,
@@ -1341,6 +1342,7 @@ impl Engine {
                     // deck still for good; a new track starts free.
                     d.c.seek_hold.set_bool(false);
                     d.c.scrub_enable.set_bool(false);
+                    d.was_scrubbing = false;
                     d.velocity = 0.0;
                     d.jog_pending = 0.0;
                     d.scratch_pending = 0.0;
@@ -2813,11 +2815,18 @@ impl Engine {
                 d.c.scratch2_enable.get_bool() || d.c.scrub_enable.get_bool() || d.vinyl.active();
             // Holding the overview cuts the sound at once instead of winding
             // down through what the deck was playing.
-            let from = if d.c.seek_hold.get_bool() || (playing != d.was_playing && !held) {
-                target
-            } else {
-                d.velocity
-            };
+            // A search strip can commit its final position while still
+            // gliding at up to SCRUB_MAX_SPEED. Ramping down from that speed
+            // would carry playback a fraction of a beat past the release.
+            let scrubbing = d.c.scrub_enable.get_bool();
+            let released = d.was_scrubbing && !scrubbing;
+            d.was_scrubbing = scrubbing;
+            let from =
+                if released || d.c.seek_hold.get_bool() || (playing != d.was_playing && !held) {
+                    target
+                } else {
+                    d.velocity
+                };
             d.was_playing = playing;
             // Key lock and key shifts go through the time-stretcher while
             // playing forwards, nudges and pitch bends included; scratching,

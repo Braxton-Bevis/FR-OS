@@ -52,6 +52,7 @@ impl Job {
 }
 
 pub struct Bank {
+    pub waves: crate::stem_wave::Waves,
     sides: [Side; DECKS],
     jobs: mpsc::SyncSender<Job>,
     errors: mpsc::Receiver<Weak<Audio>>,
@@ -79,6 +80,7 @@ impl Bank {
                 }
             });
         Self {
+            waves: crate::stem_wave::Waves::new(reg),
             sides: std::array::from_fn(|deck| {
                 let g = deck_group(deck);
                 Side {
@@ -126,6 +128,7 @@ impl Bank {
         let Ok(tracks) = loaded.read().map(|t| t.clone()) else {
             return;
         };
+        self.waves.update(&tracks);
         for (i, side) in self.sides.iter_mut().enumerate() {
             side.download.set(if side.queued {
                 f64::from(crate::models::fast_download())

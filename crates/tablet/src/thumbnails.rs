@@ -21,6 +21,8 @@ struct Artwork {
 
 #[derive(Default)]
 struct Images {
+    bins: Vec<[u8; 4]>,
+    look: wave::Look,
     wave: Option<Image>,
     cover: Option<Image>,
 }
@@ -28,6 +30,7 @@ struct Images {
 pub struct BrowserImages {
     visible: Rc<Cell<(usize, usize)>>,
     previous: std::ops::Range<usize>,
+    look: wave::Look,
     generation: u64,
     pending: HashMap<PathBuf, Arc<AtomicBool>>,
     cache: HashMap<PathBuf, Images>,
@@ -35,7 +38,7 @@ pub struct BrowserImages {
     results: Receiver<Artwork>,
 }
 
-fn mini(bins: &[[u8; 4]]) -> Option<Image> {
+fn mini(bins: &[[u8; 4]], look: wave::Look) -> Option<Image> {
     if bins.is_empty() {
         return None;
     }
@@ -43,6 +46,7 @@ fn mini(bins: &[[u8; 4]]) -> Option<Image> {
     const HEIGHT: usize = 68;
     let mut img = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(WIDTH as u32, HEIGHT as u32);
     let pixels = img.make_mut_bytes();
+    let colours = look.preview();
     for x in 0..WIDTH {
         let start = x * bins.len() / WIDTH;
         let end = ((x + 1) * bins.len() / WIDTH).max(start + 1);
@@ -54,11 +58,11 @@ fn mini(bins: &[[u8; 4]]) -> Option<Image> {
         for y in 0..total {
             let at = 4 * ((HEIGHT - 1 - y) * WIDTH + x);
             let rgba = if y + 1 >= total || y >= body {
-                [255, 255, 255, 255]
+                colours[2]
             } else if y < bass {
-                [0, 88, 255, 255]
+                colours[0]
             } else {
-                [255, 166, 0, 255]
+                colours[1]
             };
             pixels[at..at + 4].copy_from_slice(&rgba);
         }
@@ -160,6 +164,7 @@ impl BrowserImages {
         Self {
             visible,
             previous: 0..0,
+            look: wave::Look::default(),
             generation: 0,
             cache: HashMap::new(),
             pending: HashMap::new(),
@@ -175,6 +180,9 @@ impl BrowserImages {
     }
 
     pub fn update(&mut self, w: &AppWindow, state: &State) {
+        let look = wave::Look::from_picks(w.get_wave_style(), w.get_wave_palette());
+        let recolour = self.look != look;
+        self.look = look;
         if self.generation != state.scan_id {
             self.generation = state.scan_id;
             self.cache.clear();
@@ -188,7 +196,7 @@ impl BrowserImages {
             }
             let path = data.request.path;
             self.pending.remove(&path);
-            let wave = mini(&data.bins);
+            let wave = mini(&data.bins, look);
             let cover = data.cover.map(|art| {
                 let mut buf =
                     slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(art.width, art.height);
@@ -198,7 +206,15 @@ impl BrowserImages {
             if self.cache.len() >= 128 {
                 self.cache.clear();
             }
-            self.cache.insert(path, Images { wave, cover });
+            self.cache.insert(
+                path,
+                Images {
+                    wave,
+                    cover,
+                    bins: data.bins,
+                    look,
+                },
+            );
         }
         let (first, count) = self.visible.get();
         let rows = w.get_rows();
@@ -215,7 +231,7 @@ impl BrowserImages {
         // A VecModel retains every row as the user scrolls. Drop GPU image
         // references on the way out so the cache bounds the working set.
         for i in std::mem::replace(&mut self.previous, visible.clone()) {
-            if !visible.contains(&i) {
+            if recolour || !visible.contains(&i) {
                 if let Some(mut row) = rows.row_data(i) {
                     if row.has_wave || row.has_cover {
                         row.wave = Image::default();
@@ -238,15 +254,13 @@ impl BrowserImages {
                 continue;
             };
             let old = (row.has_wave, row.has_cover);
-            if !row.has_wave && row.deck >= 0 {
-                if let Some(deck) = w.get_decks().row_data(row.deck as usize) {
-                    if deck.overview.size().width > 0 && deck.wave_ready {
-                        row.wave = deck.overview;
-                        row.has_wave = true;
-                    }
+            // The deck overview follows the live stem mix. A library row
+            // always uses the whole track, even if all parts are muted.
+            if let Some(images) = self.cache.get_mut(path) {
+                if images.look != look {
+                    images.wave = mini(&images.bins, look);
+                    images.look = look;
                 }
-            }
-            if let Some(images) = self.cache.get(path) {
                 if !row.has_wave {
                     if let Some(wave) = &images.wave {
                         row.wave = wave.clone();

@@ -1,13 +1,13 @@
 # FR-OS on iPhone and iPad
 
-This standalone client runs openDJ on iPhone and iPad in landscape. It does not need a PC
-after installation. It opens in **2 CH** with two equal-height channels
+FR-OS build 10 runs openDJ on iPhone and iPad in landscape. Local playback
+works without a PC. The **2 CH** view opens with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
 See the [performance notes](../../PERFORMANCE.md), [build 9 layout previews](../../docs/screenshots/ipad/build-9) and
 [build 3 Simulator screenshots](../../docs/screenshots/ipad/build-3). iPad requests
-a 512-frame buffer by default. Change it in **MENU → Audio Output**.
+a 512-frame buffer by default. Change it in **MENU → Audio & decks → Audio Output**.
 
 For USB preparation, open **SOURCE → DJ USB**. The [DJ USB guide](../../docs/dj-usb.md)
 covers local analysis, preparing copied songs automatically, choosing a destination,
@@ -15,20 +15,32 @@ and verifying a backup or export before taking it to the booth.
 
 ## First session
 
-Accept the internal invitation and open **TestFlight → FR-OS → Install**
-or **Update** on the device. FR-OS opens without sample music. Connect
-your drive, tap **SOURCE → USB 1 → Choose USB 1 in Files** and choose
-its root. Repeat with **USB 2** for a second drive. You can also copy audio into **Files → On My iPhone or On My iPad → FR-OS**.
+For the private beta, accept the invitation and open **TestFlight → FR-OS → Install**
+or **Update**. Open FR-OS once so its folder appears in Files. The installed app
+starts without sample music. Bring your own audio in either of these ways.
+
+- In Files, open **On My iPhone** or **On My iPad** and copy tracks into **FR-OS**.
+  Tap the local library in **SOURCE**, then **INFO → RESCAN** if needed.
+- Connect a drive and tap an empty **USB 1** or **USB 2** row in **SOURCE**.
+  If a drive notice appears first, tap **Connect USB 1** or **Connect USB 2**.
+  Choose the top folder in Files. For a rekordbox export, include both
+  **PIONEER** and **Contents**. Wait for the scan, then tap a track in
+  **BROWSE** and choose the destination **LOAD** button.
 
 FR-OS starts on **Waveform**. The layout follows the [XDJ-RX3
 display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
 Navigation runs along the top. The touch transports sit below the two
-players. Open **MENU** for audio, crossfader and tempo settings.
+players. **MENU → Audio & decks** contains output routing, crossfader,
+tempo and loading settings. **MENU → Waveform** controls display colors.
+**MENU → Privacy** explains local files, network access and data removal.
 
 - Tap the elapsed or remaining time to switch modes. Drag the large
   waveform left to move forward or right to rewind. Tap or drag the small
   track overview to jump to a position. Playback continues during both
-  gestures. Orange shading and markers show the active loop. Seeking outside it exits the loop.
+  gestures. Orange shading and markers show the active loop. Seeking outside
+  it exits the loop. On the NS6II, the strip above the jog also searches during
+  playback without Shift. Stop moving for about 100 ms to play from that point.
+  Searching on a paused deck leaves it paused.
 - Tap the bar count to open Beat Jump. Tap the jump size to cycle through
   steps. The counter counts down to the next stored cue, then forward when
   there is no upcoming cue. Tap **QUANTIZE** to toggle snapping.
@@ -46,25 +58,58 @@ players. Open **MENU** for audio, crossfader and tempo settings.
   visual so it stays out of the master mix. **INFO** shows the loaded
   tracks and opens the controller list, rescan and color controls.
 
-The SYNC button lights when synchronization is active. The active
-loop pad lights along with IN and OUT. **SYNC** stays paired while a deck pauses. The follower returns to the
-grid on resume or after a jog, scratch or scrub. It can take a few beats
-to settle. Tap SYNC off to keep a deliberate offset. The engine needs an
-accurate beat grid on each track. Changing tracks can change the leader.
+The SYNC button lights when synchronization is active. **SYNC** stays paired
+while a deck pauses. The follower returns to the grid on resume or after a jog,
+scratch or scrub. It can take a few beats to settle. Tap SYNC off to keep a
+deliberate offset. The engine needs an accurate beat grid on each track.
+Changing tracks can change the leader.
 
-**SOURCE** lists both USB slots and the local iPad library. Select a row
-and press **Use** or its arrow. Its name and number appear on the player.
-The USB keys beside **SORT** switch libraries without replacing loaded
-tracks. During a session each library retains its category, selection,
-search and sort order. See [the USB guide](../../docs/ipad-usb.md).
-**FOLDER** includes recognized USB playlists and physical folders.
-**RESCAN** refreshes the list. The app tries to reopen the saved folders
-on reconnect. To browse a paired computer, tap **SOURCE → Library Link → Computer** and enter the private LAN address and pairing code from the [Windows companion](../../tools/library-link/README.md). Select a file, tap **Copy track**, then tap a deck's **LOAD** button. The TIDAL and SoundCloud tabs open each provider's search and discovery pages. See [Library Link and catalog search](../../docs/ipad-streaming.md).
+On the NS6II, the first two **LOOP** pages and the default **AUTO** page
+use pads 7 and 8 for 4 and 8 beats. Hold **Shift** for 16 and 32 beats.
+The active pad lights green, including after Shift is released. Tap the
+same length again to exit. In LOOP, pads 5 and 6 set in and out points.
+**Shift + 5** toggles reloop and **Shift + 6** retriggers the loop.
+Parameter changes the range in AUTO. Return to the 1/16-beat starting
+size for the shifted shortcuts. See the [NS6II guide](../../docs/ns6ii-ipad.md)
+for saved loops, rolls and other pages.
+
+## Sources and loading
+
+**SOURCE** lists two USB slots and the local library. Tap the drive name
+to browse. Tap **Info** on its right to inspect the song and playlist counts
+without switching, then use **Change USB** to assign another folder.
+**Selected** marks the active browser source. **Ready** means an available
+alternative. The USB keys beside **SORT** switch libraries without replacing
+loaded tracks. Each source keeps its category, selection, search and sort
+order during the session.
+
+A **Detected** name means the system reported a drive. Only Files can grant
+folder access. When available, FR-OS remembers the folder and drive identity.
+**Temporary access** means you will need to choose the folder again next time.
+An **Offline** slot remains assigned. Reconnecting the active drive triggers
+a rescan in place. For another saved drive, choose **Use USB** or dismiss
+the notice to keep the current library. Use **Retry USB** if a saved folder
+is temporarily unavailable. If the system omits a drive notice, open **SOURCE**
+manually. Keep a drive connected while using its tracks or writing an export.
+
+**FOLDER** includes recognized USB playlists and physical folders. Use
+**RESCAN** after adding music. The [USB guide](../../docs/ipad-usb.md)
+covers database formats and playlist order. Use the build 10 buttons above
+when older screenshots or instructions differ.
+
+To browse a paired computer, tap **SOURCE → Library Link → Computer** and
+enter the private LAN address and pairing code from the
+[Windows companion](../../tools/library-link/README.md). Select an existing
+file, tap **Copy track**, then tap a deck's **LOAD** button. Pause all decks
+before opening TIDAL or SoundCloud. These tabs open provider websites for
+discovery and listening. They cannot send catalog tracks to a deck. Use
+**My audio** for a direct HTTPS file link you have permission to play.
+See [Library Link and catalog search](../../docs/ipad-streaming.md).
 
 Loading into a playing deck is allowed by default only at zero on that
-channel’s volume fader. To require a paused deck, set **MENU → Load on
-a playing deck → Never**. The master volume and the crossfader do not
-qualify. An accepted song starts paused. The browser returns to Waveform
+channel’s volume fader. To require a paused deck, set **Never** under **MENU →
+Audio & decks → Load on a playing deck**. On small screens the label reads
+**Load during play / Channel fader**. Only the channel fader qualifies. An accepted song starts paused. The browser returns to Waveform
 when the replacement reaches the deck.
 
 - Tap the lower **DECK** number to switch 1/3 or 2/4. In **4 CH**, tap
@@ -79,16 +124,13 @@ when the replacement reaches the deck.
 - **MIXER** opens the faders, EQ, pads and crossfader. **FX** opens the
   per-deck effect controls. Automix uses decks 1 and 2.
 
-The decks reuse the desktop's control-bound parts
-(`crates/app/ui/controls.slint` and `deck.slint`): play, cue, SYNC,
-headphone cue, hot cues in banks A and B, beat loop, beat jump and loop
-roll pads, the loop unit, the tempo fader with key lock and the phrase
-counter. Hot cues are kept between launches in `tablet-cues.json` in the
-config folder; beat grids are kept with the analysis. The screen stays
-awake while the app is open, and the sound comes back after a call.
-The mixer shows all four channel faders, meters and headphone cue buttons
-in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
-the selected left and right decks. The crossfader remains shared.
+Hot cues persist between launches in the config folder’s `tablet-cues.json`.
+The app keeps beat grids with the analysis. Both the touch controls and
+MIDI mappings use the same transport, headphone cue, beat jump, loop and
+key lock controls. The mixer shows all four channel
+faders, meters and headphone cue buttons in 3, 1, 2, 4 order. The outer gain,
+EQ and filter columns follow the selected left and right decks. The crossfader
+remains shared.
 
 Use **FOLDER → SUBFOLDERS** to include nested folders. In a track list,
 tap **SORT** and choose **TRACK**, **ARTIST**, **BPM**, **KEY** or **TIME**.
@@ -100,53 +142,80 @@ On the NS6II, **VIEW** opens or closes the list. Turn **BROWSE** to
 highlight a track and press the target deck’s **LOAD** button.
 
 **TAG LIST** shows Automix and **+ TAG** queues the selected song.
-Hiding the queue keeps the mix running. FX has
-each deck's three effects under it as cards, and the Beat FX and both
-decks' Color FX under the mixer. A Pad FX page on the pads plays an effect
-while a pad is held. A temporary dial shows the current value when you
-adjust trim, EQ, Color FX, beat effects or channel effects using touch or
-a mapped controller. It disappears about 1.35 seconds after a change.
+Hiding the queue keeps the mix running. Automix shares the desktop
+implementation in `crates/app/src/automix.rs` and can run in the background.
+
+## Effects, stems and waveforms
+
+Open **FX** and tap a slot name to open **Choose Effect**. The centered
+picker highlights the current selection. Choose an effect, **Clear slot**
+or **Cancel**. The side arrows step through choices. On phones the deck
+cards follow the active deck. The middle section has Beat FX and Color FX.
+Tap a Color FX name to choose from eight options. FR-OS remembers the
+three slot selections for each deck, including empty slots. The live on/off
+state and knob positions reset on relaunch. Hold a pad on the Pad FX page
+for a temporary effect.
+
+**Sweep** starts in FX1 on each deck unless you have selected a different
+effect or cleared the slot. Turn the slot on. The Sweep knob leaves the
+signal dry at center. Turning left gates quieter sounds and turning right
+narrows the frequency band. **Level** sets the effect strength. The live
+dial shows **Gate**, **Dry** or **Band** as you turn the knob. It also
+appears for changes to trim, EQ, Color FX, beat effects and deck effects
+from touch or a mapped controller.
 
 Tap **SLIP** on an NS6II to enable stem controls on that side.
 **FX1** switches bass and the full drum kit together. **FX2** switches
 instruments and **FX3** switches vocals. **TAP** restores all parts.
-A lit group means all its parts are on. **STATUS → STEMS** provides four
-independent parts on the iPad. Tap **SOLO**, then a part, to isolate it.
+A lit group means all its parts are ready at the current position and on.
+**STATUS → STEMS** provides four independent parts on screen. Tap **SOLO**, then a part, to isolate it.
 Tap **ALL** for the original mix. Every new load clears stem mutes and
 effects and restores each level to unity on that deck. Tap **SLIP** again to
 restore the FX controls. Use **SHIFT + SLIP** for ordinary Slip and hold
 that combination for Quantize. SLIP with a jog still adjusts the grid.
-Fast separation uses Spleeter on the iPad, with a model download the
-first time. It starts at the play position and runs one track at a time.
-Changing songs while this mode is active prepares the new song.
-**MIXER → Stems → + HQ** after the initial separation requests HTDemucs separately and may
-download a large model the first time. The iOS downloader uses platform TLS and verifies
-the expected SHA-256. Ordinary local playback works without that model.
-NI STEM files use their embedded stems.
-Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
-it is), in the side panel. It keeps mixing while the app is in the
-background.
-Waveforms default to **3-Band** with blue lows, orange mids and white
-highs. Open **INFO → COLOR** to choose either RGB palette or Mono. The tablet
-remembers the selection between launches.
 
-**MENU → Master Tempo / Key Lock** defaults to **All on**. This keeps
+As you mute, isolate or change the level of a part, the scrolling waveform
+and deck overview redraw for the selected mix, including while paused.
+The app processes areas near the playhead first. Other sections fill in
+as stems become available. Muting all parts gives a flat display. Restore
+all parts at normal level to see the original waveform. Library previews
+represent the track, independent of the deck’s stem mix.
+
+Fast separation uses Spleeter on the device. It starts at the play position
+and runs one track at a time. Changing songs while this mode is active
+prepares the new song. After the initial separation, **MIXER → Stems → + HQ**
+requests HTDemucs. NI STEM files use their embedded stems. First use can
+require large model downloads. Beat analysis may also fetch missing Beat This!
+models. The app downloads model files from openDJ releases on GitHub, checks
+their SHA-256 hashes and processes audio locally. Ordinary playback works
+without these models.
+
+Use **MENU → Waveform** or **INFO → COLOR** to apply one of nine looks to
+decks, overviews and track previews. The selection persists between launches.
+
+| Style | Palettes |
+| --- | --- |
+| RGB | Warm, Spectrum, Neon |
+| 3-BAND | Classic (default), RGB bands, Glacier |
+| MONO | Lilac, Blue, Silver |
+
+## Audio and controls
+
+**MENU → Audio & decks → Master Tempo / Key Lock** defaults to **All on**. This keeps
 pitch steady while BPM changes. Tap the key in two-channel Waveform or
 the padlock on a Mixer deck to change one player. Each player remembers
 its setting across launches.
 
-**MENU → Audio Output** shows the active device. **Auto** follows
-iPadOS. **iPad Speakers** requests the built-in stereo output for the
-master mix. The [speaker override](https://developer.apple.com/documentation/avfaudio/avaudiosession/portoverride/speaker)
+**MENU → Audio & decks → Audio Output** shows the active device. **Auto** follows
+the system audio route. **iPad Speakers** or **Device speaker** requests the
+built-in stereo output for the master mix. The [speaker override](https://developer.apple.com/documentation/avfaudio/avaudiosession/portoverride/speaker)
 is temporary and iPadOS may change the route when an accessory changes.
 Check the **Active** line. Return to **Auto** to use a USB interface.
 Separate headphone monitoring requires a multichannel route. FR-OS
 retains USB pair assignments when the speakers are selected.
 
-The Settings screen shows the output iPadOS plays
-through and its channels, the master's and the headphones' channel pairs
-(1-2 and 3-4 on a controller's own sound card, at first) and the buffer
-size. High-quality separation runs only on request.
+The same screen lets you set the master and headphone channel pairs,
+buffer size, crossfader behavior, tempo slider direction and pitch range.
 
 Your Mac's library comes along in its backups. The desktop app backs the
 library up once a day (Settings › Library › Backups); put that backup
@@ -180,8 +249,8 @@ history, recording, add-ons, the plugin host and HID controllers.
 
 Keep this demo for personal use. The upstream tablet project flags
 licensing concerns with App Store distribution of GPL and Mixxx code.
-Retain the upstream licenses and notices. No public distribution or
-external beta is part of this build.
+Retain the upstream licenses and notices. A private TestFlight build is separate
+from any App Store submission.
 
 ## Try it on the desktop
 
@@ -191,7 +260,7 @@ OPENDJ_MUSIC=~/Music/some-folder cargo run --locked -p opendj-tablet
 
 For a silent test on Linux, set `OPENDJ_NO_AUDIO=1`,
 `FROS_TABLET_NO_MIDI=1` and `FROS_TABLET_OFFLINE=1` to skip the sound
-device, controller discovery and stem model setup. Start two tracks in
+device, controller discovery and model downloads. Start two tracks in
 [2 CH](../../docs/screenshots/tablet-12.png), select
 [4 CH](../../docs/screenshots/tablet.png) and load two more. Check that
 all meters move, then switch back while the other two continue playing.
@@ -200,9 +269,9 @@ from the workspace root after building the tablet client. It uses Xvfb,
 xdotool and xwd to check all five zoom levels on a paused track and
 verify that all four waveforms advance when playing.
 
-## Put it on an iPad
+## Put it on an iPhone or iPad
 
-On a Mac with Xcode, an Apple ID (with signing access) and the iPad plugged in:
+On a Mac with Xcode, an Apple ID (with signing access) and the device plugged in.
 
 ```sh
 # Install Rust with rustup first. The practice synthesizer needs Python 3.9+.
@@ -214,8 +283,8 @@ open openDJ.xcodeproj
 ```
 
 In Xcode: pick the **openDJ** target › **Signing & Capabilities** › your
-**Team**, choose the iPad as the run destination, and press **Run**. The
-first build takes a while (Skia and the engine). On the iPad, allow the
+**Team**, choose the connected device as the run destination, and press **Run**. The
+first build takes a while (Skia and the engine). On the device, allow the
 developer in **Settings › General › VPN & Device Management** and turn on
 **Settings › Privacy & Security › Developer Mode** if asked.
 
@@ -226,7 +295,7 @@ After pulling changes to `ios/project.yml` (or `ios/Assets.xcassets`), run
 
 Use XcodeGen after editing the project source. The app target is
 **openDJ**, the display name is **FR-OS**, and the deployment target
-is iPadOS 16. From the repository root, build a separate preview with
+is iOS and iPadOS 16. From the repository root, build a separate preview with
 
 ```sh
 cd crates/tablet/ios
@@ -268,8 +337,7 @@ produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
 
-Version 0.8.0 build 8 reached **Testing** in the internal group on
-December 16, 2026. In TestFlight, open **FR-OS** and tap **Update**
+In TestFlight, open **FR-OS**, check the build number and tap **Update**
 if an older build is installed. Use a new build number for later uploads.
 If automatic distribution is off, open the
 internal group's **Builds** tab and use **+** to assign the processed
@@ -282,51 +350,42 @@ build. See [Apple's internal testing instructions](https://developer.apple.com/h
 2. Set a hot cue, relaunch and recall it. Try replacing a playing track
    with the channel fader raised, then at zero. Only the second load
    should succeed and return to Waveform with the new track paused.
-   Set **MENU → Load on a playing deck → Never** and retry at zero.
+   Set **MENU → Audio & decks → Load on a playing deck → Never** and retry at zero.
    The track should keep playing and the browser should stay open.
 3. Connect one powered controller at a time. Check deck layers, jogs,
    pads and LEDs. Verify master and headphone cue separately at low level
    before connecting to a PA. Repeat after reconnecting the USB cable.
-4. Check the external music folder after a relaunch. Run a longer set
-   while watching for audio gaps, heat and interruptions.
+4. Reconnect each of two drives separately after relaunch. Check the label
+   and playlists of each, then verify each keeps its own sort during the session. Try a fresh
+   folder grant and an unavailable drive with the other library active.
+5. Scrub a synced track with touch and the NS6II strip, then check release,
+   pause and cue. Try all four LOOP lengths. Isolate vocals while paused and
+   during playback. Check the scrolling and overview waveforms, restore the
+   full mix, then load another track and check for stale parts or colors.
+6. Change a bottom-row effect on iPhone and iPad, then reopen the app and
+   check that the selection persisted. Verify the Sweep center and both
+   directions. Run a longer set while watching for gaps, heat and interruptions.
 
-## Music
+## External devices and limitations
 
-Open **SOURCE**, select an empty USB slot and tap **Choose USB 1 in Files**
-or **Choose USB 2 in Files**. Pick a folder in iCloud Drive, On My iPad
-or a USB drive. For a rekordbox export choose the drive root
-containing both **PIONEER** and **Contents**. See the [USB and playlist
-guide](../../docs/ipad-usb.md) for supported formats and reconnect steps.
-FR-OS remembers both selected folders when permitted and reads subfolders.
-Tracks in iCloud Drive that aren't on the iPad yet show **iCloud** as their
-length and download in the background. Try loading again once the file arrives. Pick
-a smaller folder if the iPad is short of space.
+For USB, iCloud Drive or a folder under **On My iPhone** or **On My iPad**,
+follow [Sources and loading](#sources-and-loading). Tracks still in iCloud Drive
+show **iCloud** as their length. Let the download finish before retrying.
+Select a smaller folder if free space is limited.
 
-Or copy tracks into **Files › On My iPad › FR-OS** (from a Mac: Finder ›
-the iPad › Files › FR-OS), then press **Rescan**.
+With a DDJ-FLX4, DDJ-FLX10 or NS6II, connect power and a USB data cable.
+Use a powered hub if needed. Check **INFO → CONTROLLER** for MIDI and
+**MENU → Audio & decks → Audio Output** for the available outputs.
+If four channels are available, start with master on 1–2 and headphones
+on 3–4. Check both pairs separately at low volume. MIDI detection alone
+does not confirm multichannel audio support.
 
-## Controllers and audio
+For the Xone:K2 mapping, start with Latching Layers off and MIDI channel
+15. Check the available system audio routes separately. On the desktop,
+`OPENDJ_CHANNELS=4` requests four-channel routing.
 
-Plug the DDJ-FLX4 into the iPad's USB-C port (through a hub with power if
-the iPad can't power it). It is class compliant: the iPad uses it as its
-sound card, and openDJ finds its MIDI within a few seconds. With its four
-output channels the master plays on 1-2 (the FLX4's master out) and the
-headphones on 3-4; openDJ follows when it is plugged in or out, and the
-**MENU → Audio Output** panel shows the routing. Without it, only the master plays
-(on the iPad's speakers or whatever is connected).
-
-For the FLX10 or NS6II, connect power and USB, then check **INFO → CONTROLLER** for the
-mapping and **MENU** for the available outputs. Check the master and
-headphone pairs separately at low volume before mixing. MIDI detection
-alone does not confirm multichannel audio support.
-
-The Xone:K2 is MIDI only: use it with the FLX4 or another sound card
-through a USB hub. Set it to its factory settings (Latching Layers off,
-MIDI channel 15). On the desktop, `OPENDJ_CHANNELS=4` tries the
-four-channel routing.
-
-## Known gaps
-
-- The iPad target excludes iPhone.
-- Android would reuse this crate; it needs Android MIDI, an APK build and
-  the Storage Access Framework.
+Simulator and message replay checks cannot verify physical controller
+lamps, strip timing, USB reconnection, audio isolation or sustained
+performance. Validate these on the exact phone or tablet, controller
+firmware, hub and storage media before a live set. Android would require
+its own MIDI, storage and packaging integrations.

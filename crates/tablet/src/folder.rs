@@ -10,17 +10,22 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// A folder the picker returned, waiting for the frame timer.
-static PICKED: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Foreground choices open Browse. An automatic rescan must leave the
+/// performance screen alone.
+pub struct Picked {
+    pub path: PathBuf,
+    pub automatic: bool,
+}
+static PICKED: Mutex<Option<Picked>> = Mutex::new(None);
 
 /// Cached metadata only. Keep the two live security scopes on the worker.
 #[derive(Clone, Default)]
 struct Slot {
     root: Option<PathBuf>,
     name: String,
-    #[cfg(target_os = "ios")]
     online: bool,
-    #[cfg(target_os = "ios")]
+    generation: u64,
+    #[cfg(any(target_os = "ios", test))]
     saved: bool,
 }
 
@@ -28,7 +33,8 @@ type Slots = [Slot; 2];
 static SLOTS: Mutex<Option<Slots>> = Mutex::new(None);
 
 fn owner(slots: &Slots, path: &Path) -> Option<usize> {
-    // Match whole path components, preferring a more specific nested grant.
+    // Match whole components. A stale path must never mask a live grant
+    // on a reused mount. Within live grants prefer the most specific one.
     if path
         .components()
         .any(|part| part == std::path::Component::ParentDir)
@@ -41,18 +47,27 @@ fn owner(slots: &Slots, path: &Path) -> Option<usize> {
         .filter_map(|(i, slot)| {
             let root = slot.root.as_deref()?;
             path.starts_with(root)
-                .then(|| (root.components().count(), i))
+                .then(|| (slot.online, root.components().count(), i))
         })
         .max()
-        .map(|(_, i)| i)
+        .map(|(_, _, i)| i)
 }
 
 #[cfg(any(target_os = "ios", test))]
 fn destination(slots: &Slots, target: usize, path: &Path) -> usize {
     slots
         .iter()
-        .position(|slot| slot.root.as_deref() == Some(path))
+        .position(|slot| slot.online && slot.root.as_deref() == Some(path))
         .unwrap_or(target)
+}
+
+/// Only offer an unassigned slot on an unsolicited connection notice.
+/// An offline bookmark still belongs to the user who assigned it.
+#[cfg(any(target_os = "ios", test))]
+fn free_slot(slots: &Slots) -> Option<usize> {
+    slots
+        .iter()
+        .position(|s| !s.online && !s.saved && s.root.is_none())
 }
 
 /// The active library and the slot that should rescan after a remount.
@@ -70,6 +85,16 @@ fn startup(last: Option<&str>, online: [bool; 2]) -> (Option<usize>, Option<usiz
 
 pub fn slot_for(path: &Path) -> Option<usize> {
     owner(SLOTS.lock().ok()?.as_ref()?, path)
+}
+
+/// A mount point can be reused for another disk. Never reuse scans or
+/// cached browser rows from an earlier grant on the same path.
+pub fn generation(slot: usize) -> u64 {
+    SLOTS
+        .lock()
+        .ok()
+        .and_then(|slots| Some(slots.as_ref()?.get(slot)?.generation))
+        .unwrap_or(0)
 }
 
 /// Only roots currently granted by the system picker. Rechecked before publication.
@@ -96,7 +121,7 @@ pub fn source_name(path: &Path) -> String {
 }
 
 /// Takes the folder the user just picked, if any.
-pub fn take_picked() -> Option<PathBuf> {
+pub fn take_picked() -> Option<Picked> {
     PICKED.lock().ok()?.take()
 }
 
@@ -207,7 +232,7 @@ pub fn is_here(path: &Path) -> bool {
 mod drive;
 
 #[cfg(target_os = "ios")]
-pub use ios::{download, monitor, restore};
+pub use ios::{download, monitor};
 
 #[cfg(target_os = "ios")]
 mod ios {
@@ -218,14 +243,13 @@ mod ios {
     use std::time::{Duration, Instant};
 
     use objc2::rc::Retained;
-    use objc2::runtime::{Bool, ProtocolObject};
+    use objc2::runtime::{AnyClass, Bool, ProtocolObject};
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
     use objc2_foundation::{
         NSArray, NSData, NSFileManager, NSNumber, NSObject, NSObjectProtocol, NSString,
         NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLLocalizedNameKey,
-        NSURLVolumeIsEjectableKey, NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey,
-        NSURLVolumeIsRemovableKey, NSURLVolumeLocalizedNameKey, NSURLVolumeNameKey,
-        NSVolumeEnumerationOptions, NSURL,
+        NSURLVolumeIsEjectableKey, NSURLVolumeIsInternalKey, NSURLVolumeIsRemovableKey,
+        NSURLVolumeLocalizedNameKey, NSURLVolumeNameKey, NSURLVolumeUUIDStringKey, NSURL,
     };
     use objc2_ui_kit::{
         UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIViewController,
@@ -265,7 +289,6 @@ mod ios {
         /// timer both run on the main thread.
         static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
         static PICK_SLOT: Cell<usize> = const { Cell::new(0) };
-        static STARTUP: RefCell<Option<Sources>> = const { RefCell::new(None) };
         static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
         static PICKER: RefCell<Option<Retained<UIDocumentPickerViewController>>> = const { RefCell::new(None) };
     }
@@ -294,6 +317,8 @@ mod ios {
         url: Retained<NSURL>,
         path: PathBuf,
         scoped: bool,
+        identity: Option<(u64, u64)>,
+        volume: Option<String>,
     }
 
     impl Drop for Access {
@@ -314,7 +339,45 @@ mod ios {
             if !scoped && !path.starts_with(crate::local_music_folder()) {
                 return None;
             }
-            Some(Self { url, path, scoped })
+            Some(Self {
+                url,
+                path,
+                scoped,
+                identity: None,
+                volume: None,
+            })
+        }
+
+        fn directory_id(&self) -> Option<(u64, u64)> {
+            use std::os::unix::fs::MetadataExt;
+            let metadata = std::fs::metadata(&self.path).ok()?;
+            metadata.is_dir().then(|| (metadata.dev(), metadata.ino()))
+        }
+
+        fn volume_id(&self) -> Option<String> {
+            // A retained URL caches resource values across an unplug. Read
+            // through a fresh URL while the original scope is still held.
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&self.path.to_string_lossy()));
+            let mut value = None;
+            // SAFETY: Foundation documents a nullable NSString for this key.
+            unsafe { url.getResourceValue_forKey_error(&mut value, NSURLVolumeUUIDStringKey) }
+                .ok()?;
+            value?
+                .downcast::<NSString>()
+                .ok()
+                .map(|s| s.to_string())
+                .filter(|id| !id.is_empty())
+        }
+
+        /// Always run file-provider probes on the source worker after a pick.
+        fn checked(mut self, expected: Option<&str>) -> Option<Self> {
+            self.identity = Some(self.directory_id()?);
+            self.volume = self.volume_id();
+            if !super::drive::matches_volume(expected, self.volume.as_deref()) {
+                return None;
+            }
+            std::fs::read_dir(&self.path).ok()?;
+            Some(self)
         }
 
         /// File providers may use opaque component names for mount points.
@@ -338,7 +401,10 @@ mod ios {
         }
 
         fn readable(&self) -> bool {
-            std::fs::read_dir(&self.path).is_ok()
+            self.identity.is_some()
+                && self.identity == self.directory_id()
+                && (self.volume.is_none() || self.volume == self.volume_id())
+                && std::fs::read_dir(&self.path).is_ok()
         }
 
         fn save(&self, slot: usize) -> bool {
@@ -355,14 +421,16 @@ mod ios {
             else {
                 return false;
             };
+            let bytes = super::drive::bookmark(&data.to_vec(), self.volume.as_deref());
             let path = NSString::from_str(&file.to_string_lossy());
             std::fs::create_dir_all(file.parent().unwrap_or(Path::new("."))).is_ok()
-                && data.writeToFile_atomically(&path, true)
+                && NSData::with_bytes(&bytes).writeToFile_atomically(&path, true)
         }
 
-        fn resolve(slot: usize) -> Option<Self> {
+        fn resolve(slot: usize) -> Option<(Self, bool)> {
             let bytes = std::fs::read(super::bookmark_file(slot)?).ok()?;
-            let data = NSData::with_bytes(&bytes);
+            let (expected, payload) = super::drive::unpack(&bytes)?;
+            let data = NSData::with_bytes(payload);
             let mut stale = Bool::NO;
             // SAFETY: the stale out-parameter lives until the method returns.
             // Background checks never mount media or initiate system UI.
@@ -376,25 +444,10 @@ mod ios {
                 )
             }
             .ok()?;
-            let access = Self::open(url)?;
-            if !access.readable() {
-                return None;
-            }
-            if stale.as_bool() {
-                access.save(slot);
-            }
-            Some(access)
+            let access = Self::open(url)?.checked(expected)?;
+            let refresh = stale.as_bool() || (expected.is_none() && access.volume.is_some());
+            Some((access, refresh))
         }
-    }
-
-    pub fn restore() -> Option<PathBuf> {
-        let sources = Sources::open();
-        let path = sources.active.and_then(|i| sources.slots[i].root.clone());
-        if let Ok(mut cache) = SLOTS.lock() {
-            *cache = Some(sources.slots.clone());
-        }
-        STARTUP.set(Some(sources));
-        path
     }
 
     fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
@@ -404,47 +457,58 @@ mod ios {
         Some(value?.downcast::<NSNumber>().ok()?.boolValue())
     }
 
-    // Foundation documents nil outside macOS. Never rely on enumeration
-    // to reconnect an authorized source: the bookmark is checked separately.
+    #[link(name = "AVFoundation", kind = "framework")]
+    unsafe extern "C" {}
+
+    /// The Files API does not enumerate mounts on iOS. On supported iOS 17+
+    /// hardware AVFoundation can report connected-device display metadata.
+    /// No capture permissions are requested and no paths come from this API.
     fn volumes() -> Option<Volumes> {
-        // SAFETY: public, immutable Foundation keys available since iOS 5.
-        let (removable, ejectable, internal, local, label) = unsafe {
-            (
-                NSURLVolumeIsRemovableKey,
-                NSURLVolumeIsEjectableKey,
-                NSURLVolumeIsInternalKey,
-                NSURLVolumeIsLocalKey,
-                NSURLVolumeNameKey,
-            )
-        };
-        let keys = NSArray::from_slice(&[removable, ejectable, internal, local, label]);
-        let urls = NSFileManager::defaultManager()
-            .mountedVolumeURLsIncludingResourceValuesForKeys_options(
-                Some(&keys),
-                NSVolumeEnumerationOptions::SkipHiddenVolumes,
-            )?;
+        let class = AnyClass::get(c"AVExternalStorageDeviceDiscoverySession")?;
+        // SAFETY: the class and these two class methods shipped together
+        // in iOS 17. sharedSession is nullable on unsupported hardware.
+        let supported: bool = unsafe { msg_send![class, isSupported] };
+        if !supported {
+            return None;
+        }
+        // SAFETY: sharedSession returns an AVExternalStorageDeviceDiscoverySession.
+        let session: Option<Retained<NSObject>> = unsafe { msg_send![class, sharedSession] };
+        let session = session?;
+        // SAFETY: the public property is NSArray<AVExternalStorageDevice *>.
+        let devices: Retained<NSArray<NSObject>> =
+            unsafe { msg_send![&*session, externalStorageDevices] };
         let mut visible = Volumes::new();
-        for url in urls.iter() {
-            if flag(&url, removable) == Some(true)
-                || flag(&url, ejectable) == Some(true)
-                || (flag(&url, internal) == Some(false) && flag(&url, local) == Some(true))
-            {
-                if let Some(path) = path_of(&url) {
-                    if let Some(name) = path.file_name() {
-                        let mut value = None;
-                        // SAFETY: the volume name key returns an NSString.
-                        let display =
-                            unsafe { url.getResourceValue_forKey_error(&mut value, label) }
-                                .ok()
-                                .and(value)
-                                .and_then(|v| v.downcast::<NSString>().ok())
-                                .map(|s| s.to_string())
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or_else(|| name.to_string_lossy().into_owned());
-                        visible.insert(path, display);
-                    }
-                }
+        for (index, device) in devices.iter().enumerate() {
+            // SAFETY: each device is an AVExternalStorageDevice. Its name
+            // and identifier may be nil while connection details load.
+            let (connected, name, uuid): (
+                bool,
+                Option<Retained<NSString>>,
+                Option<Retained<NSObject>>,
+            ) = unsafe {
+                (
+                    msg_send![&*device, isConnected],
+                    msg_send![&*device, displayName],
+                    msg_send![&*device, uuid],
+                )
+            };
+            if !connected {
+                continue;
             }
+            let name = name
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "External drive".into());
+            let id = if let Some(uuid) = uuid {
+                // SAFETY: the uuid property is an NSUUID with a non-null UUIDString.
+                let text: Retained<NSString> = unsafe { msg_send![&*uuid, UUIDString] };
+                text.to_string()
+            } else {
+                // Preserve the count while metadata is loading. This key
+                // never leaves the snapshot comparison or selects a slot.
+                format!("pending-{index}")
+            };
+            visible.insert(id, name);
         }
         Some(visible)
     }
@@ -454,12 +518,11 @@ mod ios {
         Pick(usize, Option<Access>),
         Select(usize),
         Local,
-        Resume,
     }
 
     enum Event {
-        Notify(i32, String),
-        Selected(PathBuf, bool),
+        Notify(i32, String, Option<usize>),
+        Selected(super::Picked, bool),
         Choose(usize),
     }
 
@@ -470,6 +533,7 @@ mod ios {
         access: [Option<Access>; 2],
         watches: [Watch; 2],
         devices: Watch,
+        observed_devices: bool,
         slots: Slots,
         active: Option<usize>,
         wanted: Option<usize>,
@@ -492,7 +556,8 @@ mod ios {
                     state.slots[i].saved = true;
                     state.slots[i].name = label_file(i)
                         .and_then(|p| std::fs::read_to_string(p).ok())
-                        .unwrap_or_default();
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "Remembered folder".into());
                     if !state.resolve(i) {
                         state.watches[i] = Watch::awaiting_restore();
                     }
@@ -517,22 +582,26 @@ mod ios {
                 name,
                 online: true,
                 saved,
+                generation: self.slots[i].generation.wrapping_add(1),
             };
             self.access[i] = Some(access);
         }
 
         fn resolve(&mut self, i: usize) -> bool {
-            let Some(access) = Access::resolve(i) else {
+            let Some((access, refresh)) = Access::resolve(i) else {
                 return false;
             };
-            if self.slots[1 - i].root.as_deref() == Some(&access.path) {
+            if super::destination(&self.slots, i, &access.path) != i {
                 return false;
+            }
+            if refresh {
+                access.save(i);
             }
             self.install(i, access, true);
             true
         }
 
-        fn selected(&mut self, index: Option<usize>) -> Event {
+        fn selected(&mut self, index: Option<usize>, automatic: bool) -> Event {
             self.active = index;
             self.wanted = index;
             if let Some(path) = preference() {
@@ -551,11 +620,20 @@ mod ios {
             if let Some(i) = index {
                 let slot = &self.slots[i];
                 Event::Selected(
-                    slot.root.clone().expect("selected a readable slot"),
+                    super::Picked {
+                        path: slot.root.clone().expect("selected a readable slot"),
+                        automatic,
+                    },
                     slot.saved,
                 )
             } else {
-                Event::Selected(crate::local_music_folder(), true)
+                Event::Selected(
+                    super::Picked {
+                        path: crate::local_music_folder(),
+                        automatic,
+                    },
+                    true,
+                )
             }
         }
 
@@ -567,54 +645,65 @@ mod ios {
                 && !(self.slots[i].saved && self.resolve(i))
             {
                 self.slots[i].online = false;
+                if self.slots[i].saved {
+                    self.access[i] = None;
+                }
                 self.watches[i] = Watch::awaiting_restore();
-                return Event::Notify(2, self.slots[i].name.clone());
+                return Event::Notify(2, self.slots[i].name.clone(), Some(i));
             }
             self.slots[i].online = true;
             self.watches[i].reset();
-            self.selected(Some(i))
+            self.selected(Some(i), false)
         }
 
         fn apply(&mut self, request: Request) -> Option<Event> {
             match request {
                 Request::Pick(target, access) => {
-                    let Some(valid) = access.filter(Access::readable) else {
-                        return Some(Event::Notify(4, String::new()));
+                    let Some(valid) = access.and_then(|a| a.checked(None)) else {
+                        return Some(Event::Notify(4, String::new(), Some(target)));
                     };
                     // Picking an existing root again refreshes that slot,
                     // preserving the other bookmark and its active grant.
                     if valid.path == crate::local_music_folder() {
-                        return Some(self.selected(None));
+                        return Some(self.selected(None, false));
+                    }
+                    let other = 1 - target;
+                    if self.slots[other].root.as_deref() == Some(&valid.path)
+                        && !self.access[other].as_ref().is_some_and(Access::readable)
+                    {
+                        self.slots[other].online = false;
+                        self.watches[other] = Watch::awaiting_restore();
+                        if self.slots[other].saved {
+                            self.access[other] = None;
+                        }
                     }
                     let i = super::destination(&self.slots, target, &valid.path);
                     // Temporary access leaves the previous saved grant intact.
                     let saved = valid.save(i);
                     self.install(i, valid, saved);
                     self.watches[i].reset();
-                    return Some(self.selected(Some(i)));
+                    return Some(self.selected(Some(i), false));
                 }
                 Request::Select(i) => return Some(self.select(i)),
-                Request::Local => return Some(self.selected(None)),
-                Request::Resume => {
-                    return Some(match self.active.or(self.wanted) {
-                        Some(i) => self.select(i),
-                        None => self.selected(None),
-                    })
-                }
+                Request::Local => return Some(self.selected(None, false)),
                 Request::Poll => {}
             }
 
-            let device = self.devices.update(volumes(), None);
+            let snapshot = volumes();
+            let initial = !self.observed_devices;
+            self.observed_devices |= snapshot.is_some();
+            let device = self.devices.update(snapshot, None);
             let mut event = None;
             let mut changed = false;
             for i in 0..2 {
-                if self.access[i].is_none() && self.slots[i].saved {
-                    self.resolve(i);
-                }
-                let readable = self.access[i]
-                    .as_ref()
-                    .map(Access::readable)
-                    .or(self.slots[i].saved.then_some(false));
+                let readable = if let Some(access) = self.access[i].as_ref() {
+                    Some(access.readable())
+                } else if self.slots[i].saved {
+                    // resolve already checked both identity and readability.
+                    Some(self.resolve(i))
+                } else {
+                    None
+                };
                 match self.watches[i].update(None, readable) {
                     Some(Change::Unavailable) => {
                         self.slots[i].online = false;
@@ -622,14 +711,16 @@ mod ios {
                             self.access[i] = None;
                         }
                         if self.wanted == Some(i) {
-                            event = Some(Event::Notify(2, self.slots[i].name.clone()));
+                            event = Some(Event::Notify(2, self.slots[i].name.clone(), Some(i)));
                         }
                         changed = true;
                     }
                     Some(Change::Recovered) => {
                         self.slots[i].online = true;
                         if self.wanted == Some(i) {
-                            event = Some(self.selected(Some(i)));
+                            event = Some(self.selected(Some(i), true));
+                        } else if event.is_none() {
+                            event = Some(Event::Notify(3, self.slots[i].name.clone(), Some(i)));
                         }
                         changed = true;
                     }
@@ -640,11 +731,10 @@ mod ios {
                 return event;
             }
             match device {
-                Some(Change::Attached(name)) if !self.slots.iter().any(|s| s.name == name) => {
-                    Some(Event::Notify(1, name))
-                }
-                Some(Change::Removed(name)) if !self.slots.iter().any(|s| s.name == name) => {
-                    Some(Event::Notify(5, name))
+                Some(Change::Attached(name))
+                    if !initial || !self.slots.iter().any(|s| s.online) =>
+                {
+                    Some(Event::Notify(1, name, super::free_slot(&self.slots)))
                 }
                 _ => None,
             }
@@ -659,7 +749,7 @@ mod ios {
             .ok()
             .and_then(|mut cache| cache.replace(slots.clone()));
         if let Some(old) = previous {
-            let changed = |i: usize| old[i].name != slots[i].name || old[i].root != slots[i].root;
+            let changed = |i: usize| old[i].generation != slots[i].generation;
             if changed(0) {
                 ui.set_usb1_tracks(-1);
                 ui.set_usb1_playlists(-1);
@@ -670,6 +760,7 @@ mod ios {
             }
         }
         ui.set_active_slot(active.map_or(-1, |i| i as i32));
+        ui.set_free_slot(super::free_slot(&slots).map_or(-1, |i| i as i32));
         ui.set_usb1_name(slots[0].name.clone().into());
         ui.set_usb2_name(slots[1].name.clone().into());
         ui.set_usb1_online(slots[0].online);
@@ -681,14 +772,51 @@ mod ios {
         use slint::ComponentHandle;
         let (tx, work) = std::sync::mpsc::channel();
         let (done, rx) = std::sync::mpsc::channel();
-        let mut sources = STARTUP.take().unwrap_or_default();
         let ui = window.global::<crate::SourceUi>();
-        publish(&ui, sources.active, sources.slots.clone());
+        publish(&ui, None, Slots::default());
         std::thread::spawn(move || {
+            // Resolving bookmarks and checking folder access can require
+            // a file provider round trip. Keep it off the main thread.
+            let mut sources = objc2::rc::autoreleasepool(|_| {
+                if std::env::var_os("OPENDJ_MUSIC").is_some_and(|p| !p.is_empty()) {
+                    Sources::default()
+                } else {
+                    Sources::open()
+                }
+            });
+            let initial = sources.active.and_then(|i| {
+                let slot = &sources.slots[i];
+                Some(Event::Selected(
+                    super::Picked {
+                        path: slot.root.clone()?,
+                        automatic: true,
+                    },
+                    slot.saved,
+                ))
+            });
+            if done
+                .send((
+                    sources.active,
+                    sources.slots.clone(),
+                    initial,
+                    true,
+                    String::new(),
+                ))
+                .is_err()
+            {
+                return;
+            }
             while let Ok(request) = work.recv() {
+                let poll = matches!(request, Request::Poll);
                 let event = objc2::rc::autoreleasepool(|_| sources.apply(request));
                 if done
-                    .send((sources.active, sources.slots.clone(), event))
+                    .send((
+                        sources.active,
+                        sources.slots.clone(),
+                        event,
+                        poll,
+                        sources.devices.detected(),
+                    ))
                     .is_err()
                 {
                     break;
@@ -699,16 +827,22 @@ mod ios {
         window.on_pick_folder(move || {
             if let Some(w) = weak.upgrade() {
                 let ui = w.global::<crate::SourceUi>();
-                if !ui.get_shown() {
+                if !ui.get_shown() || ui.get_mode() != 0 {
+                    ui.set_shown(true);
                     ui.set_mode(0);
-                    ui.set_highlight(ui.get_active_slot());
+                    ui.set_highlight(if ui.get_active_slot() < 0 {
+                        ui.get_free_slot()
+                    } else {
+                        ui.get_active_slot()
+                    });
                     ui.set_name(match ui.get_active_slot() {
                         0 => ui.get_usb1_name(),
                         1 => ui.get_usb2_name(),
                         _ => "On this device".into(),
                     });
+                } else {
+                    ui.set_shown(false);
                 }
-                ui.set_shown(!ui.get_shown());
             }
         });
         ui.on_choose_slot(|i| {
@@ -721,22 +855,9 @@ mod ios {
             -1 => REQUEST.set(Some(Request::Local)),
             _ => (),
         });
-        let weak = window.as_weak();
-        ui.on_choose(move || {
-            if let Some(w) = weak.upgrade() {
-                let ui = w.global::<crate::SourceUi>();
-                let i = if ui.get_mode() == 1 && ui.get_usb1_online() && !ui.get_usb2_online() {
-                    1
-                } else {
-                    ui.get_active_slot().clamp(0, 1) as usize
-                };
-                pick(i);
-            }
-        });
-        ui.on_resume(|| REQUEST.set(Some(Request::Resume)));
 
         let weak = window.as_weak();
-        let busy = Cell::new(false);
+        let busy = Cell::new(true);
         let next = Cell::new(Instant::now());
         let timer = slint::Timer::default();
         timer.start(
@@ -748,21 +869,32 @@ mod ios {
                 }
                 let Some(w) = weak.upgrade() else { return };
                 let ui = w.global::<crate::SourceUi>();
-                if let Ok((active, slots, event)) = rx.try_recv() {
+                if let Ok((active, slots, event, poll, detected)) = rx.try_recv() {
                     busy.set(false);
                     publish(&ui, active, slots);
+                    ui.set_detected(detected.into());
+                    let manual = ui.get_shown() && ui.get_mode() == 0;
                     match event {
-                        Some(Event::Notify(mode, name)) => {
+                        Some(Event::Notify(_, _, _))
+                            if poll && (manual || REQUEST.with_borrow(Option::is_some)) =>
+                        {
+                            ()
+                        }
+                        Some(Event::Notify(mode, name, slot)) => {
                             ui.set_mode(mode);
+                            ui.set_highlight(slot.map_or(-1, |i| i as i32));
                             ui.set_name(name.into());
                             ui.set_shown(true);
                         }
-                        Some(Event::Selected(path, saved)) => {
-                            ui.set_mode(if saved { 0 } else { 6 });
-                            ui.set_name(super::source_name(&path).into());
-                            ui.set_shown(!saved);
+                        Some(Event::Selected(selection, saved)) => {
+                            if !selection.automatic || (!manual && ui.get_mode() == 2) {
+                                ui.set_mode(if saved { 0 } else { 6 });
+                                ui.set_highlight(ui.get_active_slot());
+                                ui.set_name(super::source_name(&selection.path).into());
+                                ui.set_shown(!saved);
+                            }
                             if let Ok(mut picked) = super::PICKED.lock() {
-                                *picked = Some(path);
+                                *picked = Some(selection);
                             }
                         }
                         Some(Event::Choose(i)) => pick(i),
@@ -844,12 +976,6 @@ pub fn monitor(_window: &crate::AppWindow) -> slint::Timer {
     slint::Timer::default()
 }
 
-/// No saved folder on the desktop.
-#[cfg(not(target_os = "ios"))]
-pub fn restore() -> Option<PathBuf> {
-    None
-}
-
 /// On the desktop reading a file brings it down.
 #[cfg(not(target_os = "ios"))]
 pub fn download(_path: &Path) {}
@@ -863,6 +989,7 @@ mod tests {
         let slots = ["A", "AB"].map(|root| Slot {
             root: Some(PathBuf::from("/usb").join(root)),
             name: "UNTITLED".into(),
+            online: true,
             ..Default::default()
         });
         assert_eq!(owner(&slots, Path::new("/usb/A")), Some(0));
@@ -881,6 +1008,33 @@ mod tests {
             Some(1)
         );
         assert_eq!(owner(&nested, Path::new("/usb/A/track.wav")), Some(0));
+    }
+
+    #[test]
+    fn a_reused_mount_point_does_not_redirect_to_an_offline_slot() {
+        let path = Path::new("/provider/volume");
+        let mut slots = Slots::default();
+        slots[1].saved = true;
+        slots[1].root = Some(path.into());
+        assert_eq!(free_slot(&slots), Some(0));
+        assert_eq!(destination(&slots, 0, path), 0);
+        slots[0].online = true;
+        slots[0].root = Some(path.into());
+        assert_eq!(free_slot(&slots), None);
+        assert_eq!(owner(&slots, &path.join("song.mp3")), Some(0));
+        assert_eq!(destination(&slots, 1, path), 0);
+        slots[1].root = Some(path.join("Contents"));
+        assert_eq!(owner(&slots, &path.join("Contents/song.mp3")), Some(0));
+    }
+
+    #[test]
+    fn a_saved_slot_is_reserved_even_before_its_root_can_be_resolved() {
+        let mut slots = Slots::default();
+        assert_eq!(free_slot(&slots), Some(0));
+        slots[0].saved = true;
+        assert_eq!(free_slot(&slots), Some(1));
+        slots[1].saved = true;
+        assert_eq!(free_slot(&slots), None);
     }
 
     #[test]

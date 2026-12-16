@@ -9,6 +9,8 @@ export global SourceUi {
     in-out property <string> name;
     in-out property <int> active-slot: -1;
     in-out property <int> highlight: -1;
+    in-out property <int> free-slot: -1;
+    in-out property <string> detected;
     in-out property <int> usb1-tracks: -1;
     in-out property <int> usb2-tracks: -1;
     in-out property <int> usb1-playlists: -1;
@@ -19,8 +21,6 @@ export global SourceUi {
     in-out property <bool> usb2-online;
     callback select-slot(int);
     callback choose-slot(int);
-    callback choose();
-    callback resume();
 }
 
 component SourceButton inherits Rectangle {
@@ -118,7 +118,12 @@ component SourceScreen inherits Rectangle {
     }
     Rectangle {
         x: 0; y: 0; height: root.phone ? 33px : 46px; background: black;
-        SourceLabel { x: 15px; width: parent.width - 147px; text: "SOURCE"; font-weight: 700; }
+        SourceLabel { x: 15px; width: 88px; text: "SOURCE"; font-weight: 700; }
+        SourceLabel {
+            x: 105px; width: max(0px, parent.width - self.x - 245px);
+            text: SourceUi.detected == "" ? "" : "Detected   " + SourceUi.detected;
+            color: #74dcff; font-size: root.phone ? 14px : 16px;
+        }
         SourceButton { x: parent.width - 237px; width: 119px; height: root.phone ? 33px : 44px;
             primary: true; label: "DJ USB"; activate => { SourceUi.shown = false; Prep.open(); } }
         SourceButton { x: parent.width - 110px; width: 100px; height: root.phone ? 33px : 44px; label: "Close"; activate => { SourceUi.shown = false; } }
@@ -154,31 +159,36 @@ component SourceScreen inherits Rectangle {
             }
             SourceLabel {
                 x: root.phone ? 65px : 86px; width: parent.width - self.x - (root.phone ? 123px : 156px);
-                text: parent.name != "" ? parent.name : "Choose a drive";
+                text: parent.name != "" ? parent.name : "Connect drive…";
                 font-size: root.phone ? 15px : 18px; color: parent.highlighted || parent.online ? white : #bababa;
             }
             SourceLabel {
                 x: parent.width - self.width - 56px; width: root.phone ? 65px : 92px; font-size: root.phone ? 13px : 14px;
                 horizontal-alignment: right;
-                text: parent.selected ? "Selected" : !parent.online && parent.name != "" ? "Offline" : "";
-                color: parent.highlighted ? white : parent.selected ? #65d7ff : #ffb952;
+                text: !parent.online && parent.name != "" ? "Offline" : parent.selected ? "Selected" : parent.online ? "Ready" : "";
+                color: parent.highlighted ? white : !parent.online ? #ffb952 : parent.selected ? #65d7ff : #78e1a8;
             }
             TouchArea {
+                width: parent.width - 50px;
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down { SourceUi.highlight = parent.id; }
                 }
+                clicked => { root.use(i == 2 ? -1 : i); }
             }
             Rectangle {
                 x: parent.width - 50px; width: 50px;
                 Rectangle { x: 0; width: 1px; background: #ffffff33; }
-                Path { width: 10px; height: 18px; viewbox-width: 10; viewbox-height: 18;
-                    commands: "M1 1 L9 9 L1 17"; stroke: white; stroke-width: 2px; }
-                TouchArea { clicked => { root.use(i == 2 ? -1 : i); } }
+                SourceLabel { text: "Info"; font-size: 14px; horizontal-alignment: center; }
+                TouchArea { clicked => { SourceUi.highlight = i == 2 ? -1 : i; } }
             }
         }
         HorizontalLayout {
             x: 10px; y: parent.height - (root.phone ? 46px : 53px); height: 44px; width: parent.width - 20px; spacing: 8px;
-            SourceButton { label: "Files"; activate => { SourceUi.shown = false; SourceUi.choose(); } }
+            if !root.local || SourceUi.free-slot >= 0: SourceButton {
+                property <int> target: root.local ? SourceUi.free-slot : root.slot;
+                label: (root.local || root.name == "" ? "Connect USB " : "Change USB ") + (target + 1);
+                activate => { SourceUi.shown = false; SourceUi.choose-slot(self.target); }
+            }
             SourceButton {
                 label: "Library Link"; border-color: #49bfff;
                 activate => {
@@ -209,12 +219,12 @@ component SourceScreen inherits Rectangle {
             x: 14px; width: parent.width - 28px;
             y: 4 * parent.field + 104px; height: 46px;
             font-size: 14px; color: #bbc6d1; wrap: word-wrap;
-            text: "In Files, choose the drive’s top folder to include its music and playlists.";
+            text: root.online ? "Tap a drive to browse. Tap Info to change its folder." : "Choose the drive’s top folder once in Files. FR-OS remembers it and reconnects automatically.";
         }
         VerticalLayout {
             x: 14px; width: parent.width - 28px; y: 4 * parent.field + 5px; height: 2 * root.action-h + 6px; spacing: 6px;
             SourceButton {
-                height: root.action-h; primary: true; label: root.local ? (root.phone ? "Use iPhone" : "Use iPad") : root.name == "" ? "Choose USB " + (root.slot + 1) + " in Files" : "Use USB " + (root.slot + 1);
+                height: root.action-h; primary: true; label: root.local ? (root.phone ? "Use iPhone" : "Use iPad") : (root.name == "" ? "Connect USB " : root.online ? "Browse USB " : "Retry USB ") + (root.slot + 1);
                 activate => { root.use(root.slot); }
             }
             if !root.local && root.name != "": SourceButton {
@@ -265,7 +275,7 @@ export component SourcePrompt inherits Rectangle {
                         height: 18px; overflow: elide;
                     }
                     Text {
-                        text: SourceUi.name != "" ? SourceUi.name : SourceUi.active-slot < 0 ? (root.phone ? "On My iPhone" : "On My iPad") : "USB " + (SourceUi.active-slot + 1);
+                        text: SourceUi.name != "" ? SourceUi.name : SourceUi.highlight < 0 ? (root.phone ? "On My iPhone" : "On My iPad") : "USB " + (SourceUi.highlight + 1);
                         font-size: 19px; font-weight: 600; color: #fff;
                         height: 26px; overflow: elide;
                     }
@@ -274,11 +284,12 @@ export component SourcePrompt inherits Rectangle {
             }
             Text {
                 text: SourceUi.mode == 2 ? "Reconnect the drive or switch sources. Loaded decks stay in place." :
-                    SourceUi.mode == 3 ? "The folder is available again. Refresh the library to check for changes." :
+                    SourceUi.mode == 3 ? "This drive is ready. Browse its tracks now or keep your current library." :
                     SourceUi.mode == 4 ? "Allow access in Files and choose the folder again. Your previous source is unchanged." :
                     SourceUi.mode == 5 ? "Reconnect the drive or switch to another source." :
                     SourceUi.mode == 6 ? "This folder works for now. Choose it again next time because Files could not save access." :
-                    "Choose each drive’s top folder in Files. Tap a USB name to switch libraries.";
+                    SourceUi.highlight < 0 ? "Both USB slots are assigned. Open Sources and tap Info to change a slot." :
+                    "Choose the drive’s top folder once in Files. FR-OS remembers it for next time.";
                 wrap: word-wrap; font-size: 14px; color: #c7d1de;
                 vertical-alignment: center; vertical-stretch: 1;
             }
@@ -286,13 +297,14 @@ export component SourcePrompt inherits Rectangle {
                 height: 44px; spacing: 7px;
                 SourceButton {
                     label: "Sources";
-                    activate => { SourceUi.highlight = SourceUi.active-slot; SourceUi.mode = 0; }
+                    activate => { SourceUi.mode = 0; }
                 }
-                SourceButton {
-                    label: "Files";
-                    activate => { SourceUi.shown = false; SourceUi.choose(); }
+                if SourceUi.highlight >= 0 && SourceUi.mode != 3: SourceButton {
+                    label: (SourceUi.mode == 1 ? "Connect " : "Choose ") + "USB " + (SourceUi.highlight + 1);
+                    primary: SourceUi.mode == 1;
+                    activate => { SourceUi.shown = false; SourceUi.choose-slot(SourceUi.highlight); }
                 }
-                SourceButton {
+                if SourceUi.mode != 2 && SourceUi.mode != 3: SourceButton {
                     label: "Library Link";
                     border-color: #49bfff;
                     activate => {
@@ -301,9 +313,9 @@ export component SourcePrompt inherits Rectangle {
                         OnlineUi.shown = true;
                     }
                 }
-                if SourceUi.mode == 3: SourceButton {
-                    primary: true; label: "Refresh";
-                    activate => { SourceUi.shown = false; SourceUi.resume(); }
+                if SourceUi.mode == 2 || SourceUi.mode == 3: SourceButton {
+                    primary: true; label: (SourceUi.mode == 2 ? "Retry USB " : "Use USB ") + (SourceUi.highlight + 1);
+                    activate => { SourceUi.shown = false; SourceUi.select-slot(SourceUi.highlight); }
                 }
             }
         }

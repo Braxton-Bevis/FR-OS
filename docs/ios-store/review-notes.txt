@@ -1,0 +1,15 @@
+FR-OS is a landscape DJ mixer for user-selected audio. No FR-OS account, music subscription, external hardware or local network permission is required for the two-deck test. It starts with an empty library. The review materials include two original instrumental WAVs, Amber Transit and Night Crossing.
+
+1. Launch FR-OS once. In Files, save both WAVs to On My iPhone or On My iPad → FR-OS. If supplied as a ZIP, tap it in Files to extract the tracks. Alternatively, keep the WAVs together in another local folder and choose that folder in SOURCE → Connect USB 1. This folder picker also accepts a local test folder.
+
+2. In SOURCE, choose the local device or the folder you just selected. Open BROWSE and rescan if needed. Select Amber Transit and tap LOAD 1. Open BROWSE again and load Night Crossing on deck 2. Tracks start paused. Keep device volume low, tap Play on deck 1, then start deck 2. Open MIXER to change channel levels and the crossfader.
+
+3. In the waveform view, seek by dragging a waveform. Use IN and OUT to loop a short passage. Open STATUS to set a hot cue. Try SYNC, pause the follower and resume it. Allow both tracks to finish analysis before checking alignment. Background audio allows an active mix to continue with the screen locked.
+
+4. Pause playback. Open SOURCE → DJ USB. In Overview, cycle the set to All Music. In Music Analysis tap Analyze set. In Playlists name the set. In Export & Sync select the Files ZIP destination, choose Audio files and enable M3U8. Tap Preview export, check that Files ZIP is still selected and tap Confirm write. Keep the app open until completion. Inspect the ZIP under Files → FR-OS → DJ USB Exports. This test needs no external disk. Format USB displays guidance only.
+
+5. Optional controls include stem separation under STATUS → STEMS. The first request downloads a model and separation runs on the device. Compatible MIDI controllers and multichannel audio interfaces are optional. Separate headphone monitoring uses a second output pair.
+
+6. SOURCE → Library Link → Computer can browse an existing music folder on a paired Windows PC. Start the companion supplied in the review materials on the same private network, select the folder with the two WAVs and enter the address and code displayed by the companion. Allow Local Network, select a song and tap Copy track. Only that file is copied. The computer receives no request to acquire music.
+
+7. With playback paused, the TIDAL and SoundCloud tabs open the providers' websites for discovery. These pages cannot load streams on the decks. My audio accepts direct HTTPS URLs to authorized audio files, buffers the file in memory and rejects links to the supported provider pages.

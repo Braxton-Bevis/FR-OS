@@ -11,7 +11,86 @@ component Label inherits Text {
     height: compact ? 14px : 19px;
 }
 
+component WaveOptions inherits Rectangle {
+    in property <int> style;
+    in property <int> palette;
+    callback pick(int, int);
+    in property <bool> compact;
+    property <[string]> names: ["Warm", "Spectrum", "Neon", "Classic", "RGB bands", "Glacier", "Lilac", "Blue", "Silver"];
+    property <[color]> bass: [#c8372d,#e8322a,#245aff,#00bfff,#e8322a,#1752ee,#645689,#00488c,#6f757c];
+    property <[color]> mid: [#f0a830,#3cd25a,#00dabc,#ffa400,#3cd25a,#00dee5,#b69cff,#0082ff,#c9d5e2];
+    property <[color]> top: [#b4e4ff,#3c82ff,#ff53d0,#fff,#3c82ff,#fff,#f4f0ff,#d9ecff,#f7f9fb];
+    VerticalLayout {
+        spacing: root.compact ? 5px : 12px;
+        for r in 3: HorizontalLayout {
+            spacing: 7px; vertical-stretch: 1;
+            Rectangle {
+                width: root.compact ? 91px : 118px;
+                Text { text: ["RGB", "3-BAND", "MONO"][r]; color: r == root.style ? #47c6ff : #c8cfd8; font-size: root.compact ? 14px : 18px; font-weight: 700; vertical-alignment: center; }
+            }
+            for c in 3: Rectangle {
+                property <int> i: 3 * r + c;
+                property <bool> chosen: r == root.style && c == root.palette;
+                horizontal-stretch: 1;
+                background: hit.pressed ? #253745 : self.chosen ? #0d314e : #090c10;
+                border-width: self.chosen ? 2px : 1px;
+                border-color: self.chosen ? #19abff : #374451;
+                border-radius: 5px;
+                Text { y: 0px; width: parent.width; height: parent.height * 0.48; text: root.names[3 * r + c]; color: #fff; font-size: root.compact ? 14px : 16px; font-weight: 600; vertical-alignment: center; horizontal-alignment: center; }
+                HorizontalLayout {
+                    x: 10px; width: parent.width - 20px; y: parent.height * 0.52; height: parent.height * 0.31; spacing: 2px;
+                    for k in 3: Rectangle {
+                        horizontal-stretch: 1;
+                        background: k == 0 ? root.bass[3 * r + c] : k == 1 ? root.mid[3 * r + c] : root.top[3 * r + c];
+                    }
+                }
+                hit := TouchArea { clicked => {root.pick(r,c);} }
+            }
+        }
+        Text {
+            height: root.compact ? 27px : 36px;
+            text: "Low   /   Mid   /   High     ·     Applies to decks, overviews and track previews";
+            font-size: root.compact ? 12px : 15px; color: #b2c6d6;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
+component PrivacyText inherits VerticalLayout {
+    callback open-privacy();
+    in property <bool> compact;
+    spacing: root.compact ? 6px : 10px;
+    Text { text: "FR-OS   /   Privacy"; font-size: 19px; font-weight: 700; color: #fff; }
+    for section in [
+        "Your library, cue points, settings, audio analysis and separated stems stay on your device or in folders you choose. Your storage provider may sync those folders.",
+        "Library Link sends pairing and file requests to the computer you choose on your local network. Disconnect when finished and remove downloaded copies or exports in Files.",
+        "Optional service pages, audio links and model downloads connect to their respective hosts. Those hosts receive normal connection information, including your IP address. The browser sends searches to the selected provider.",
+        "FR-OS has no ad tracking or analytics SDK. To delete app data, delete the app. Copies outside the app and any backups need to be deleted separately.",
+    ]: Text {
+        text: section; wrap: word-wrap; color: #cad6e1; font-size: root.compact ? 13px : 16px;
+    }
+    HorizontalLayout {
+        height: root.compact ? 34px : 44px; spacing: 12px;
+        Rectangle {
+            background: press.pressed ? #124567 : #173552; border-radius: 4px;
+            accessible-role: button; accessible-label: "Read privacy policy";
+            accessible-action-default => { root.open-privacy(); }
+            Text { text: "Read privacy policy  ↗"; font-size: root.compact ? 13px : 16px;
+                color: #88d3ff; horizontal-alignment: center; vertical-alignment: center; }
+            press := TouchArea { clicked => { root.open-privacy(); } }
+        }
+        Text { text: "37brax@gmail.com"; font-size: root.compact ? 13px : 16px; color: #cad6e1;
+            vertical-alignment: center; }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
 export component Settings inherits Rectangle {
+    callback open-privacy();
+    in-out property <int> page;
+    in property <int> wave-style;
+    in property <int> wave-palette;
+    callback wave-look(int, int);
     in property <string> device;
     in property <string> status;
     in property <bool> can-pick-speaker;
@@ -60,7 +139,14 @@ export component Settings inherits Rectangle {
         spacing: root.compact ? 3px : 12px;
         HorizontalLayout {
             height: root.compact ? 34px : 42px;
-            Text { text: "SETTINGS"; color: #fff; font-weight: 700; font-size: 19px; vertical-alignment: center; }
+            spacing: 9px;
+            if !root.compact: Text { text: "SETTINGS"; color: #fff; font-weight: 700; font-size: 19px; vertical-alignment: center; }
+            Segments {
+                height: root.compact ? 34px : 42px;
+                choices: ["Audio & decks", "Waveform", "Privacy"];
+                chosen: root.page;
+                picked(i) => { root.page = i; }
+            }
             Rectangle {
                 width: 88px;
                 background: done.pressed ? #174778 : #106bd0;
@@ -70,7 +156,14 @@ export component Settings inherits Rectangle {
             }
         }
         Rectangle { height: 1px; background: #3a4350; }
-        HorizontalLayout {
+        if root.page == 1: WaveOptions {
+            compact: root.compact;
+            vertical-stretch: 1;
+            style: root.wave-style; palette: root.wave-palette;
+            pick(style, palette) => { root.wave-look(style, palette); }
+        }
+        if root.page == 2: PrivacyText { compact: root.compact; vertical-stretch: 1; open-privacy => { root.open-privacy(); } }
+        if root.page == 0: HorizontalLayout {
             spacing: root.compact ? 9px : 18px;
             VerticalLayout {
                 spacing: root.gap;

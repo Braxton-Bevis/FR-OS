@@ -509,6 +509,12 @@ impl WaveformMaker {
     pub fn finish(self) -> Waveform {
         summarise_at(&self.slices, self.per_second)
     }
+
+    /// The finest level at a fixed peak reference, for appending independently
+    /// measured regions without making quiet parts as loud as the drops.
+    pub fn finish_relative(self, peak: f32) -> Vec<crate::track::WaveformBin> {
+        quantise(&self.slices, peak.max(1e-6))
+    }
 }
 
 /// Quantises the slices; the coarser levels are built from the result.
@@ -518,12 +524,16 @@ fn summarise(slices: &[Slice]) -> Waveform {
 
 fn summarise_at(slices: &[Slice], per_second: f64) -> Waveform {
     let top = slices.iter().map(|s| s.peak[3]).fold(1e-6f32, f32::max);
+    Waveform::from_finest(per_second, quantise(slices, top))
+}
+
+fn quantise(slices: &[Slice], top: f32) -> Vec<crate::track::WaveformBin> {
     // The bands carry less energy than the whole signal; lift them so the
     // colours read clearly (as Mixxx's analyzer does with its band gains).
     const BAND_GAIN: [f32; 4] = [1.0, 1.4, 2.0, 1.0];
     let q =
         |v: f32, k: usize| ((v * BAND_GAIN[k] / top).clamp(0.0, 1.0).sqrt() * 255.0).round() as u8;
-    let finest = slices
+    slices
         .iter()
         .map(|s| {
             let rms = s.rms();
@@ -535,8 +545,7 @@ fn summarise_at(slices: &[Slice], per_second: f64) -> Waveform {
                 }
             })
         })
-        .collect();
-    Waveform::from_finest(per_second, finest)
+        .collect()
 }
 
 /// Standard deviation of `v`; never zero, so it can divide.

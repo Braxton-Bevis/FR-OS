@@ -173,13 +173,15 @@ impl Monitor {
             self.watch(c, priority, move |_| {
                 let p = level.get_parameter();
                 let state = if on.get_bool() { "ON" } else { "OFF" };
-                dial(
-                    display_name(),
-                    &format!("{label}   {state}"),
-                    format!("{:.0}%", p * 100.),
-                    p,
-                    false,
-                )
+                let name = display_name();
+                let sweep = name == "Sweep";
+                let value = match p {
+                    _ if !sweep => format!("{:.0}%", p * 100.),
+                    _ if p < 0.495 => format!("Gate {:.0}%", (0.5 - p) * 200.),
+                    _ if p > 0.505 => format!("Band {:.0}%", (p - 0.5) * 200.),
+                    _ => "Dry".into(),
+                };
+                dial(name, &format!("{label}   {state}"), value, p, sweep)
             });
         }
     }

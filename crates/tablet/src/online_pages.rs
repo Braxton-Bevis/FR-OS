@@ -18,6 +18,14 @@ pub fn open(provider: i32, input: &str) -> Result<(), String> {
     }
 }
 
+/// This fixed policy URL is independent of provider search and playback.
+pub fn privacy() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    return safari::present("https://barometer.bar/privacy/fr-os");
+    #[cfg(not(target_os = "ios"))]
+    Err("Privacy policy at https://barometer.bar/privacy/fr-os".into())
+}
+
 fn destination(provider: i32, input: &str) -> Result<String, &'static str> {
     let home = match provider {
         0 => "https://tidal.com/",

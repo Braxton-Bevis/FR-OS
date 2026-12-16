@@ -265,11 +265,11 @@ fn slicer_and_saved_loops_reach_the_audio_engine() {
     run();
     assert_eq!(ch("slicer_enabled"), 0.);
     map.take_output();
-    press(&mut map, 0x94, 0x17);
+    press(&mut map, 0x94, 0x1a);
     run();
     assert_eq!(ch("loop_enabled"), 1.);
     map.poll(Instant::now());
-    assert!(map.take_output().contains(&vec![0x94, 0x17, 12]));
+    assert!(map.take_output().contains(&vec![0x94, 0x1a, 12]));
     let length = ch("loop_end_position") - ch("loop_start_position");
     assert!(
         (length - 2.).abs() < 1e-6,
@@ -285,6 +285,74 @@ fn slicer_and_saved_loops_reach_the_audio_engine() {
     press(&mut map, 0x94, 0x1c);
     run();
     assert_eq!(ch("hotcue_9_enabled"), 0.);
+    for (note, beats) in [(0x1b, 8.), (0x22, 16.), (0x23, 32.), (0x1a, 4.)] {
+        map.take_output();
+        press(&mut map, 0x94, note);
+        run();
+        assert_eq!(ch("loop_enabled"), 1.);
+        assert_eq!(ch("beatloop_size"), beats);
+        map.poll(Instant::now());
+        assert!(map.take_output().contains(&vec![0x94, note, 12]));
+    }
+    map.shutdown();
+    assert!(map.errors().is_empty(), "{:?}", map.errors());
+}
+
+#[test]
+fn strip_seeks_when_paused_and_glides_during_synced_playback() {
+    let reg = ControlRegistry::new();
+    let (mut engine, mut input) = Engine::new(&reg, 48_000.);
+    reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+    let mut map = controller(&reg);
+    let mut track = (*synth::sample_library()[0]).clone();
+    track.duration = 12.;
+    track.bpm = 120.;
+    track.first_beat = 0.;
+    track.audio = Some(Arc::new(synth::render_with(120., 0., 12., 42)));
+    assert!(input
+        .send(Command::Load {
+            deck: 0,
+            track: Arc::new(track)
+        })
+        .is_ok());
+    let mut run = || {
+        let mut buffer = [0f32; 1024];
+        engine.process(&mut buffer, 2);
+        assert!(buffer.iter().all(|v| v.is_finite()));
+    };
+    let ch = |key| reg.get("[Channel1]", key).unwrap().get();
+    run();
+    map.receive(&[0xb0, 0x2b, 32]);
+    map.receive(&[0xb0, 0x4b, 0]);
+    run();
+    assert_eq!(ch("play"), 0.);
+    assert_eq!(ch("scrub_enable"), 0.);
+    assert!((ch("playposition") - 0.25).abs() < 0.001);
+    press(&mut map, 0x90, 0x00);
+    press(&mut map, 0x90, 0x02);
+    run();
+    map.receive(&[0xb0, 0x2b, 64]);
+    map.receive(&[0xb0, 0x4b, 0]);
+    run();
+    assert_eq!(ch("scrub_enable"), 1.);
+    assert_eq!(ch("scrub_position"), 0.5);
+    assert_eq!(ch("sync_enabled"), 1.);
+    map.poll(Instant::now() + Duration::from_millis(200));
+    assert_eq!(ch("scrub_enable"), 0.);
+    assert_eq!(ch("playposition"), 0.5);
+    for _ in 0..20 {
+        run();
+    }
+    assert!(
+        (0.5..0.53).contains(&ch("playposition")),
+        "position {}, playing {}, sync {}, speed {}",
+        ch("playposition"),
+        ch("play"),
+        ch("sync_enabled"),
+        ch("speed")
+    );
+    assert_eq!(ch("sync_enabled"), 1.);
+    assert_eq!(ch("play"), 1.);
     map.shutdown();
     assert!(map.errors().is_empty(), "{:?}", map.errors());
 }

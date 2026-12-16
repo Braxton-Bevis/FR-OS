@@ -14,7 +14,7 @@ import { Theme } from "../../app/ui/theme.slint";
 // by name through `Controls`, which main.rs binds to the engine.
 import { Controls, ControlFader, SyncButton, Crossfader, CueHeadphones, StereoMeter } from "../../app/ui/controls.slint";
 import { BeatCount, DeckInfo, EffectList, HotcueCell, KeyLockIcon, PadCell, PadEffect, PadFxButton, PadTab, PhraseCounter, StemPad, StemPadSpec, StepperPart } from "../../app/ui/deck.slint";
-import { BeatFxCard, FxChoice, FxPanel, Segments } from "panels.slint";
+import { EffectPicker, FxChoice, FxPanel, Segments } from "panels.slint";
 import { SideKnob, Knob, ModeMenu } from "../../app/ui/mixer.slint";
 import { TabletLibrary } from "library.slint";
 import { ColumnUi, FilesUi, Folder, HealthUi, LibraryEdit, RailOrder, SideRow, SideTabs, TrackRow } from "../../app/ui/library_state.slint";
@@ -991,73 +991,6 @@ component ControllerMenu inherits Rectangle {
 
 // The waveforms' look, as the desktop's Wave panel: STYLE, and for RGB
 // its COLOR.
-component WaveMenu inherits Rectangle {
-    in property <int> wave-style;
-    in property <int> wave-palette;
-    callback pick(int, int);
-    width: 84px;
-    height: 32px;
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: Theme.border;
-    background: open-touch.pressed ? Theme.control-pressed : Theme.control;
-    Text {
-        text: "COLOR";
-        color: Theme.text;
-        font-size: 13px;
-        font-weight: 600;
-    }
-    open-touch := TouchArea {
-        clicked => {
-            menu.show();
-        }
-    }
-    menu := PopupWindow {
-        x: root.width - self.width;
-        y: root.height + 6px;
-        width: 360px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.pill-list;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 14px;
-            drop-shadow-color: #000000a0;
-        }
-        VerticalLayout {
-            padding: 12px;
-            spacing: 8px;
-            Text {
-                text: "STYLE";
-                color: Theme.label;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            Segments {
-                choices: ["RGB", "3-Band", "Mono"];
-                chosen: root.wave-style;
-                picked(i) => {
-                    root.pick(i, root.wave-palette);
-                }
-            }
-            if root.wave-style == 0: Text {
-                text: "COLOR";
-                color: Theme.label;
-                font-size: 11px;
-                font-weight: 600;
-            }
-            if root.wave-style == 0: Segments {
-                choices: ["Red-Amber", "Red-Green-Blue"];
-                chosen: root.wave-palette;
-                picked(i) => {
-                    root.pick(0, i);
-                }
-            }
-        }
-    }
-}
-
 // The outer knobs follow each selected layer. All four channel faders,
 // meters and headphone cues stay mounted in hardware order.
 component ChannelKnobs inherits VerticalLayout {
@@ -1841,7 +1774,10 @@ export component AppWindow inherits Window {
         root.selected-side = mod(d,2);
         root.select-layer(d);
     }
-    public function open-settings() { settings-popup.show(); }
+    property <int> settings-page;
+    callback open-privacy();
+    public function open-wave-settings() { root.info = false; root.settings-page = 1; settings-popup.show(); }
+    public function open-settings() { root.settings-page = 0; settings-popup.show(); }
     // Keep all touch surfaces and sheets within the landscape safe area.
     workspace := Rectangle {
         x: root.left-pad; y: root.top-pad; width: root.usable-w; height: root.usable-h;
@@ -2175,7 +2111,6 @@ export component AppWindow inherits Window {
         width: parent.width;
         x: 0; y: root.usable-h - self.height; height: root.phone ? root.usable-h - nav.height - info-bar.height - 2px : root.dock-h;
         active: root.phone ? root.active-deck : -1;
-        choices: root.effects;
     }
     if root.info && root.panel != 0 && (!root.phone || root.panel == 3): Rectangle {
         x: root.usable-w - self.width; y: stack.y; width: 454px; height: 176px;
@@ -2194,7 +2129,7 @@ export component AppWindow inherits Window {
                 height: 32px; spacing: 7px;
                 ControllerMenu { controllers: root.controllers; rows: root.controller-rows; reload => { root.reload-controllers(); } }
                 RxKey { label: "RESCAN"; hit => { root.rescan(); root.info = false; } }
-                WaveMenu { wave-style: root.wave-style; wave-palette: root.wave-palette; pick(style,palette) => { root.wave-look(style,palette); } }
+                RxKey { label: "COLOR"; hit => { root.open-wave-settings(); } }
             }
         }
     }
@@ -2238,15 +2173,18 @@ export component AppWindow inherits Window {
         }
     }
 
+    if root.panel == 1: EffectPicker { width: 100%; height: 100%; choices: root.effects; }
     if OnlineUi.shown: OnlinePanel { width: 100%; height: 100%; }
     if Prep.shown: PrepPanel { width: 100%; height: 100%; }
     }
 
-    public function restore-source-view(query: string, category: int, folders: bool) {
-        root.source-banner = true;
-        root.panel = 0;
-        root.show-queue = false;
-        library.restore-source-view(query, category, folders);
+    public function restore-source-view(query: string, category: int, folders: bool, browse: bool) {
+        if browse {
+            root.source-banner = true;
+            root.panel = 0;
+            root.show-queue = false;
+        }
+        library.restore-source-view(query, category, folders, browse);
     }
 
     public function source-open() {
@@ -2268,6 +2206,11 @@ export component AppWindow inherits Window {
         height: min(558px,root.usable-h - 12px);
         close-policy: close-on-click-outside;
         Settings {
+            page <=> root.settings-page;
+            open-privacy => { root.open-privacy(); }
+            wave-style: root.wave-style;
+            wave-palette: root.wave-palette;
+            wave-look(style, palette) => { root.wave-look(style, palette); }
             can-pick-speaker: root.can-pick-speaker;
             speaker-override: root.speaker-override;
             speaker-notice: root.speaker-error != "" ? root.speaker-error : root.speaker-notice;

@@ -450,11 +450,46 @@ impl Stems {
         }
     }
 
+    /// Monotone revision of the stem chunks touching a display region.
+    /// Filling an out-of-order chunk or upgrading it to HQ invalidates just
+    /// the affected regions, without walking the audio on the UI thread.
+    pub fn preview_revision(&self, frames: std::ops::Range<usize>) -> usize {
+        if frames.is_empty() {
+            return 0;
+        }
+        let up = self.ready_upgrade();
+        (frames.start / CHUNK..=(frames.end - 1) / CHUNK)
+            .map(|k| {
+                if up.is_some_and(|s| s.has(k * CHUNK)) {
+                    2
+                } else {
+                    usize::from(self.has(k * CHUNK))
+                }
+            })
+            .sum()
+    }
+
+    /// Steady-state tablet mix for a visual preview. Use the same isolated
+    /// estimates and dry fallback as playback, without the short transition
+    /// ramps or a second copy of the separated PCM.
+    #[inline]
+    pub fn preview_mix(
+        &self,
+        i: usize,
+        gains: &[f32; MAX_STEMS],
+        original: impl FnOnce() -> [f32; 2],
+    ) -> [f32; 2] {
+        if self.separated {
+            self.tablet_mix(self.ready_upgrade(), 1., i, gains, original)
+        } else {
+            self.mix(i, gains, original)
+        }
+    }
+
     /// The tablet's part switches must isolate the selected voices even
     /// when the estimated stems don't sum to the original. Use only the
     /// selected estimates after a mute. Fade their shared gain into the
     /// original so restoring ALL gives back the untouched track.
-    #[cfg(any(target_os = "ios", test))]
     #[inline]
     pub(crate) fn tablet_mix(
         &self,
@@ -1502,6 +1537,37 @@ mod tests {
         }
         assert_eq!(mix([1., 0., 0., 0., 1.]), [2560. / 32768.; 2]);
         assert_eq!(mix([0.5; 5]), [0.4; 2]);
+    }
+
+    #[test]
+    fn tablet_wave_follows_seek_fallback_isolated_signal_and_hq_replacement() {
+        let stems = Stems::separated(default_info(), 44100, CHUNK * 2, Quality::Fast);
+        let gains = [0., 0., 0., 1., 0.];
+        let voice = |i| stems.preview_mix(i, &gains, || [0.75; 2]);
+        assert_eq!(voice(0), [0.75; 2]);
+        assert_eq!(stems.preview_revision(0..2 * CHUNK), 0);
+        let mut block = [[0; 2]; MAX_STEMS];
+        block[3] = [4096; 2];
+        stems.fill(1, vec![block; CHUNK].into_boxed_slice());
+        assert_eq!(voice(0), [0.75; 2]);
+        assert_eq!(voice(CHUNK), [0.125; 2]);
+        assert_eq!(stems.preview_revision(0..CHUNK), 0);
+        assert_eq!(stems.preview_revision(CHUNK..2 * CHUNK), 1);
+        let better = Arc::new(Stems::separated(
+            default_info(),
+            44100,
+            2 * CHUNK,
+            Quality::High,
+        ));
+        assert!(stems.set_upgrade(better.clone()));
+        block[3] = [8192; 2];
+        better.fill(1, vec![block; CHUNK].into_boxed_slice());
+        assert_eq!(voice(CHUNK), [0.25; 2]);
+        assert_eq!(stems.preview_revision(CHUNK..2 * CHUNK), 2);
+        assert_eq!(
+            stems.preview_mix(0, &[0.; MAX_STEMS], || [0.75; 2]),
+            [0.; 2]
+        );
     }
 
     #[test]

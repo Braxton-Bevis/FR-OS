@@ -48,6 +48,7 @@ mod session;
 mod settings;
 mod shared;
 mod stem_bank;
+mod stem_wave;
 mod thumbnails;
 mod usb_wave;
 mod wave;
@@ -103,15 +104,11 @@ fn wave_span(index: i32, bpm: f64) -> f64 {
 /// How long an alert stays in the status line.
 const ALERT_TIME: Duration = Duration::from_secs(6);
 
-/// Where the tracks are: `OPENDJ_MUSIC` if set; on iPadOS the folder
-/// picked with Folder, else the app's own Documents folder, which the Files
-/// app shows as On My iPad › FR-OS; elsewhere the user's Music folder.
+/// Start locally. The source worker restores any saved Files grant
+/// without blocking launch on an absent drive or an offline provider.
 fn music_folder() -> PathBuf {
     if let Some(dir) = std::env::var_os("OPENDJ_MUSIC").filter(|d| !d.is_empty()) {
         return PathBuf::from(dir);
-    }
-    if let Some(dir) = folder::restore() {
-        return dir;
     }
     local_music_folder()
 }
@@ -534,6 +531,10 @@ fn show_effects(window: &AppWindow) {
     let names: Vec<SharedString> = AVAILABLE_EFFECTS.iter().map(|&n| n.into()).collect();
     list.set_names(ModelRc::new(VecModel::from(names)));
     list.set_builtin_count(AVAILABLE_EFFECTS.len() as i32);
+    let mut values: Vec<i32> = list.get_slider_params().iter().collect();
+    values.resize(AVAILABLE_EFFECTS.len(), -1);
+    values[38] = 1; // Sweep uses meta for colour, its separate knob for effect level.
+    list.set_slider_params(ModelRc::new(VecModel::from(values)));
     let params = list.get_slider_params();
     let labels: Vec<SharedString> = (0..AVAILABLE_EFFECTS.len())
         .map(|i| {
@@ -564,6 +565,7 @@ fn show_effects(window: &AppWindow) {
 #[derive(Default)]
 struct SavedBrowser {
     root: PathBuf,
+    generation: u64,
     listing: library::Listing,
     tracks: Vec<Arc<Track>>,
     analysis: HashMap<PathBuf, PathBuf>,
@@ -590,6 +592,7 @@ fn source_label(path: &std::path::Path) -> SharedString {
 /// What the screen shows that isn't in a control.
 struct State {
     active_source: usize,
+    source_generation: u64,
     saved: [Option<SavedBrowser>; 3],
     tracks: Vec<Arc<Track>>,
     /// The tree's open folder and the tracks listed from it.
@@ -597,9 +600,8 @@ struct State {
     /// The tracks on the decks when the list was last shown, by path, to
     /// mark their rows.
     on_decks: Vec<Option<PathBuf>>,
-    /// Each deck's overview, and what it was drawn from: the track (by
-    /// address) and how much of its waveform there was.
-    overviews: [(usize, usize, Image); DECKS],
+    /// Both a change of selected stems and a resize invalidate this thumbnail.
+    overviews: [(std::sync::Weak<opendj_engine::Waveform>, (u32, u32), Image); DECKS],
     /// Each deck's cover, and the track (by address) it is for.
     covers: [(usize, Option<Image>); DECKS],
     status: Option<(String, Instant)>,
@@ -778,6 +780,7 @@ impl State {
         let old = replace(&mut self.active_source, slot);
         self.saved[old] = Some(SavedBrowser {
             root: replace(&mut self.folder, root),
+            generation: replace(&mut self.source_generation, folder::generation(slot)),
             listing: take(&mut self.listing),
             tracks: take(&mut self.tracks),
             analysis: take(&mut self.analysis),
@@ -789,7 +792,9 @@ impl State {
             folders,
         });
         self.status = None;
-        let cached = self.saved[slot].take().filter(|s| s.root == self.folder)?;
+        let cached = self.saved[slot]
+            .take()
+            .filter(|s| s.root == self.folder && s.generation == self.source_generation)?;
         self.listing = cached.listing;
         self.tracks = cached.tracks;
         self.analysis = cached.analysis;
@@ -873,11 +878,22 @@ fn scan(
     state: Rc<RefCell<State>>,
     startup: Option<(Rc<AudioEngine>, Rc<RefCell<cues::CueStore>>)>,
 ) {
-    let (folder, scan_id, source_index) = {
+    let (folder, scan_id, source_index, generation) = {
         let mut s = state.borrow_mut();
         s.scan_id = s.scan_id.wrapping_add(1);
-        (s.folder.clone(), s.scan_id, s.active_source)
+        (
+            s.folder.clone(),
+            s.scan_id,
+            s.active_source,
+            s.source_generation,
+        )
     };
+    if source_index < LOCAL_SOURCE && folder::granted(source_index).as_ref() != Some(&folder) {
+        if let Some(w) = window.upgrade() {
+            w.set_status("Drive offline. Reconnect it or choose another source.".into());
+        }
+        return;
+    }
     if let Some(w) = window.upgrade() {
         w.set_status("Reading your tracks…".into());
         if state.borrow().tracks.is_empty() {
@@ -1036,6 +1052,16 @@ fn scan(
                 keep.stop();
                 return;
             }
+            if source_index < LOCAL_SOURCE
+                && (folder::generation(source_index) != generation
+                    || folder::granted(source_index).as_ref() != Some(&requested))
+            {
+                keep.stop();
+                if let Some(w) = window.upgrade() {
+                    w.set_status("Drive changed. Waiting for a connected source.".into());
+                }
+                return;
+            }
             let (tracks, cloud, lists, from_mac, note, demo, analysis) = match rx.try_recv() {
                 Ok(result) => result,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
@@ -1185,7 +1211,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         opendj_engine::separation::set_on_load(false);
     }
-    // Loading a track on iPad never starts a model download. SLIP requests stems.
+    // Loading a track never starts stem separation by default. SLIP requests stems.
     if cfg!(target_os = "ios") {
         opendj_engine::separation::set_on_load(false);
     }
@@ -1216,6 +1242,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     preferences::restore(&registry);
     let mut master_tempo = preferences::MasterTempo::new(&registry);
+    let mut deck_effects = preferences::DeckEffects::new(&registry);
     // The browser's controls, before any controller mapping looks for them.
     let decks: [DeckControls; DECKS] = std::array::from_fn(|d| DeckControls::new(&registry, d));
     let decks = Rc::new(decks);
@@ -1359,9 +1386,19 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    {
+        let engine = engine.clone();
+        window.on_open_privacy(move || {
+            if let Err(reason) = online_pages::privacy() {
+                engine.alert(reason);
+            }
+        });
+    }
     let folder = music_folder();
+    let active_source = folder::slot_for(&folder).unwrap_or(LOCAL_SOURCE);
     let state = Rc::new(RefCell::new(State {
-        active_source: folder::slot_for(&folder).unwrap_or(LOCAL_SOURCE),
+        active_source,
+        source_generation: folder::generation(active_source),
         saved: Default::default(),
         tracks: Vec::new(),
         listing: library::Listing::default(),
@@ -1735,6 +1772,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     automix.borrow_mut().tick(&mut host, &tracks, dt.min(0.1));
                 }
                 master_tempo.keep();
+                if frames.is_multiple_of(12) {
+                    deck_effects.keep();
+                }
                 // Follow changes and interruptions even in the background.
                 if frames.is_multiple_of(30) {
                     update_audio(&engine, &output, session::take_resumed());
@@ -1790,13 +1830,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     controls.set_tick(controls.get_tick().wrapping_add(1));
                 }
 
-                // A folder just picked: list its tracks.
+                // Refresh a reconnected drive in place while performing.
                 if let Some(picked) = folder::take_picked() {
                     artwork.pause();
+                    let browse = !picked.automatic || w.get_panel() == 0;
                     let restored = {
                         let mut s = state.borrow_mut();
                         let restored =
-                            s.switch_source(picked, w.get_selected(), w.get_folders_focused());
+                            s.switch_source(picked.path, w.get_selected(), w.get_folders_focused());
                         w.set_selected(restored.map_or(0, |(row, _)| row));
                         w.set_source_name(source_label(&s.folder));
                         w.global::<FilesUi>()
@@ -1807,12 +1848,17 @@ fn main() -> Result<(), slint::PlatformError> {
                         })
                     };
                     if let Some((query, section, folders)) = restored {
-                        w.invoke_restore_source_view(query.into(), section, folders);
-                        if w.get_selected() >= 0 {
+                        w.invoke_restore_source_view(query.into(), section, folders, browse);
+                        if browse && w.get_selected() >= 0 {
                             w.invoke_show_row(w.get_selected());
                         }
-                    } else {
+                    } else if browse {
                         w.invoke_source_open();
+                    } else {
+                        // The hidden browser still owns its old input text,
+                        // category and scroll position. Match the new listing
+                        // without taking focus from the live performance.
+                        w.invoke_restore_source_view("".into(), 0, false, false);
                     }
                     scan(window_weak.clone(), state.clone(), None);
                 }
@@ -2008,16 +2054,18 @@ fn main() -> Result<(), slint::PlatformError> {
                     let s = &mut *guard;
                     let id = Arc::as_ptr(track) as usize;
                     let finest = track.waveform.levels.first().map_or(0, Vec::len);
-                    let (drawn_id, drawn_len, image) = &mut s.overviews[d];
-                    if *drawn_id != id || *drawn_len != finest {
-                        let half = (width / 2).max(1);
+                    let signal = stem_bank.waves.waveform(d, track);
+                    let (drawn, size, image) = &mut s.overviews[d];
+                    let half = (width / 2).max(1);
+                    if drawn.as_ptr() != Arc::as_ptr(signal) || *size != (half, overview_height) {
                         *image = Image::from_rgba8(wave::overview(
-                            track,
+                            signal,
                             look.get(),
                             half,
                             overview_height,
                         ));
-                        (*drawn_id, *drawn_len) = (id, finest);
+                        *drawn = Arc::downgrade(signal);
+                        *size = (half, overview_height);
                     }
                     let overview = image.clone();
                     let (cover_id, cover) = &mut s.covers[d];
@@ -2051,7 +2099,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     let detail_image = if w.get_panel() == 0 || selecting {
                         Image::default()
                     } else {
-                        details[d].draw(track, look.get(), center, span, width, wave_height)
+                        details[d].draw(
+                            track,
+                            signal,
+                            look.get(),
+                            center,
+                            span,
+                            (width, wave_height),
+                        )
                     };
                     // A deck keeps the label of the drive that loaded it.
                     // No volume metadata lookups on the scrolling hot path.

@@ -59,6 +59,8 @@ targets:
                 UISceneDelegateClassName: SlintWindowSceneDelegate
     sources:
       - path: Assets.xcassets
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
     postCompileScripts:
       - script: ./build_for_ios_with_cargo.bash opendj-tablet
         name: Build Rust

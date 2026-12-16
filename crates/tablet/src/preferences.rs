@@ -66,6 +66,69 @@ fn restore_from(reg: &ControlRegistry, v: &Value) {
     }
 }
 
+/// The hardware and the on-screen picker both set loaded_effect. Persist
+/// the selection by name, never the live enable state or knob positions.
+pub struct DeckEffects {
+    slots: Vec<ControlHandle>,
+    last: Vec<usize>,
+}
+
+impl DeckEffects {
+    pub fn new(reg: &ControlRegistry) -> Self {
+        Self::restore(reg, &settings::load())
+    }
+
+    fn restore(reg: &ControlRegistry, config: &Value) -> Self {
+        use opendj_engine::{effect_group, AVAILABLE_EFFECTS, EFFECTS_PER_UNIT};
+        let mut slots = Vec::new();
+        for deck in 0..DECKS {
+            for slot in 0..EFFECTS_PER_UNIT {
+                let group = effect_group(deck, slot);
+                let handle = reg.get(&group, "loaded_effect").expect("FX slot");
+                let name = config["deck_effects"][slots.len()].as_str();
+                let choice = match name {
+                    Some("") => Some(0),
+                    _ => name
+                        .and_then(|n| AVAILABLE_EFFECTS.iter().position(|s| *s == n))
+                        .map(|i| i + 1),
+                };
+                if let Some(id) = choice.or_else(|| (slot == 0).then_some(39)) {
+                    handle.set(id as f64);
+                    if opendj_engine::effect_name(id as f64) == "Sweep" {
+                        write(reg, &group, "meta", 0.5);
+                    }
+                }
+                slots.push(handle);
+            }
+        }
+        let last = slots.iter().map(|s| s.get() as usize).collect();
+        Self { slots, last }
+    }
+
+    fn changed(&mut self) -> Option<Vec<&'static str>> {
+        let mut changed = false;
+        for (slot, last) in self.slots.iter().zip(&mut self.last) {
+            let id = slot.get() as usize;
+            if id != *last {
+                *last = id;
+                changed = true;
+            }
+        }
+        changed.then(|| {
+            self.last
+                .iter()
+                .map(|&id| opendj_engine::effect_name(id as f64))
+                .collect()
+        })
+    }
+
+    pub fn keep(&mut self) {
+        if let Some(choices) = self.changed() {
+            settings::save(|v| v["deck_effects"] = json!(choices));
+        }
+    }
+}
+
 /// Track the actual four controls, including manual changes from controller
 /// mappings. Restoring the defaults every load would undo the DJ's choices.
 pub struct MasterTempo {
@@ -132,6 +195,31 @@ pub fn set_tempo_range(reg: &ControlRegistry, index: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweep_starts_centered_and_slot_changes_survive_a_restart() {
+        let reg = ControlRegistry::new();
+        let _engine = opendj_engine::engine::Engine::new(&reg, 48_000.);
+        let mut choices = DeckEffects::restore(&reg, &json!({}));
+        for d in 0..DECKS {
+            let slot = opendj_engine::effect_group(d, 0);
+            assert_eq!(
+                opendj_engine::effect_name(reg.get(&slot, "loaded_effect").unwrap().get()),
+                "Sweep"
+            );
+            assert_eq!(reg.get(&slot, "meta").unwrap().get(), 0.5);
+            assert!(!reg.get(&slot, "enabled").unwrap().get_bool());
+        }
+        assert!(choices.changed().is_none());
+        choices.slots[0].set(1.);
+        choices.slots[1].set(0.);
+        let saved = choices.changed().unwrap();
+        choices.slots[0].set(2.);
+        choices.slots[1].set(2.);
+        let after = DeckEffects::restore(&reg, &json!({"deck_effects":saved}));
+        assert_eq!(after.last[0..3], [1, 0, 7]);
+        assert_eq!(after.last[3], 39);
+    }
 
     #[test]
     fn faded_load_defaults_on_and_remembers_off() {

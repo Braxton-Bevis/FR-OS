@@ -5,7 +5,7 @@
 //! interop. That interop isn't known to work with the Skia renderer Slint
 //! uses on iPadOS, so the tablet
 //! draws them itself, as the desktop's shader does
-//! (`crates/waveform/src/waveform.wgsl`): its looks (RGB in either palette,
+//! (`crates/waveform/src/waveform.wgsl`): its looks (RGB in three palettes,
 //! 3-Band and Mono), the headroom on the large waveforms, RGB's grey fade
 //! and white attacks, the shading towards the edges, the overview's peak
 //! outline, and the beat grid behind the waveform. The constants carry the
@@ -27,15 +27,20 @@ const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// RGB's palettes, as low, mid and high (`RGB_PALETTES`): deep red, amber
 /// and ice blue; and red, green and blue.
-const RGB_PALETTES: [[[f32; 3]; 3]; 2] = [
+const RGB_PALETTES: [[[f32; 3]; 3]; 3] = [
     [rgb(0xC8372D), rgb(0xF0A830), rgb(0xB4E4FF)],
     [rgb(0xE8322A), rgb(0x3CD25A), rgb(0x3C82FF)],
+    [rgb(0x245AFF), rgb(0x00DABC), rgb(0xFF53D0)],
 ];
 /// 3-Band's colours, as low, mid and high (`BAND_PALETTES`): blue, orange
 /// and white.
 const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x00BFFF), rgb(0xFFA400), WHITE];
-/// Mono's tint: the accent, lilac.
-const MONO_TINT: [f32; 3] = rgb(0xB69CFF);
+const BAND_PALETTES: [[[f32; 3]; 3]; 3] = [
+    BAND_PALETTE,
+    [rgb(0xE8322A), rgb(0x3CD25A), rgb(0x3C82FF)],
+    [rgb(0x1752ee), rgb(0x00dee5), WHITE],
+];
+const MONO_TINTS: [[f32; 3]; 3] = [rgb(0xB69CFF), rgb(0x0082ff), rgb(0xc9d5e2)];
 
 /// The analyser's lift of the low, mid and high levels.
 const BAND_LIFT: [f32; 3] = [1.0, 1.4, 2.0];
@@ -90,20 +95,32 @@ pub enum Style {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     pub style: Style,
-    /// RGB's palette: 0 red-amber, 1 red-green-blue.
+    /// Colour choice within the selected style. Zero preserves the legacy default.
     pub palette: usize,
 }
 
 impl Look {
     fn colours(&self) -> [[f32; 3]; 3] {
         match self.style {
-            Style::Bands => BAND_PALETTE,
+            Style::Bands => BAND_PALETTES[self.palette.min(2)],
+            Style::Mono => {
+                let tint = MONO_TINTS[self.palette.min(2)];
+                [scale(tint, 0.55), tint, mix(tint, WHITE, 0.85)]
+            }
             _ => RGB_PALETTES[self.palette.min(RGB_PALETTES.len() - 1)],
         }
     }
 }
 
 impl Look {
+    /// Three ink levels for the compact browser preview.
+    pub fn preview(self) -> [[u8; 4]; 3] {
+        self.colours().map(|c| {
+            let p = pixel(c);
+            [p.r, p.g, p.b, 255]
+        })
+    }
+
     /// The look picked last time, from the config folder, defaulting to three bands.
     pub fn saved() -> Self {
         let text = look_file()
@@ -129,8 +146,8 @@ impl Look {
     fn to_text(self) -> String {
         match self.style {
             Style::Rgb => format!("rgb {}", self.palette),
-            Style::Bands => "bands".into(),
-            Style::Mono => "mono".into(),
+            Style::Bands => format!("bands {}", self.palette),
+            Style::Mono => format!("mono {}", self.palette),
         }
     }
 
@@ -337,9 +354,9 @@ fn rgb_live_colour(s: &Slice, before: &Slice, pal: &[[f32; 3]; 3]) -> [f32; 3] {
 }
 
 /// Mono: the tint, dim where the lows lead, near white where the highs do.
-fn mono_colour(s: &Slice) -> [f32; 3] {
+fn mono_colour(s: &Slice, palette: &[[f32; 3]; 3]) -> [f32; 3] {
     let tone = ((s.rms[1] * 0.6 + s.rms[2] * 1.6) / s.rms[3].max(0.05)).clamp(0.0, 1.0);
-    mix(scale(MONO_TINT, 0.55), mix(MONO_TINT, WHITE, 0.85), tone)
+    mix(palette[0], palette[2], tone)
 }
 
 /// RGB's glare: the bass's share of the slice.
@@ -396,7 +413,7 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
         },
         Style::Mono => Ink::Shape {
             reach,
-            colour: mono_colour(s),
+            colour: mono_colour(s, &pal),
             glare: 0.0,
         },
         Style::Bands if overview => {
@@ -489,13 +506,12 @@ fn column(pixels: &mut [Rgba8Pixel], width: u32, height: u32, x: u32, span: f32,
 
 /// The whole track in `width` × `height` pixels; blank until it is analysed.
 pub fn overview(
-    track: &Track,
+    w: &Waveform,
     look: Look,
     width: u32,
     height: u32,
 ) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = blank(width, height);
-    let w = &track.waveform;
     let Some(finest) = w.levels.first().filter(|l| !l.is_empty()) else {
         return buffer;
     };
@@ -531,6 +547,7 @@ pub fn overview(
 #[derive(Default)]
 pub struct ScrollCache {
     track: Weak<Track>,
+    wave: Weak<Waveform>,
     look: Look,
     span: f64,
     previous: Option<Raster>,
@@ -543,8 +560,8 @@ struct Raster {
     grid_complete: bool,
 }
 
-fn first_column(track: &Track, at: f64, span: f64, width: u32) -> f64 {
-    let rate = track.waveform.bins_per_second;
+fn first_column(wave: &Waveform, at: f64, span: f64, width: u32) -> f64 {
+    let rate = wave.bins_per_second;
     let per_pixel = span * rate / width as f64;
     if !per_pixel.is_finite() || per_pixel <= 0.0 {
         return f64::NAN;
@@ -556,15 +573,16 @@ impl ScrollCache {
     pub fn draw(
         &mut self,
         track: &Arc<Track>,
+        wave: &Arc<Waveform>,
         look: Look,
         at: f64,
         span: f64,
-        width: u32,
-        height: u32,
+        (width, height): (u32, u32),
     ) -> slint::Image {
-        let first = first_column(track, at, span, width);
+        let first = first_column(wave, at, span, width);
         let previous = self.previous.as_ref().filter(|r| {
             self.track.as_ptr() == Arc::as_ptr(track)
+                && self.wave.as_ptr() == Arc::as_ptr(wave)
                 && self.look == look
                 && self.span == span
                 && height != 0
@@ -574,10 +592,11 @@ impl ScrollCache {
         if previous.is_some_and(|r| r.first == first) {
             return self.image.clone();
         }
-        let frame = raster(track, look, first, span, width, height, previous);
+        let frame = raster((track, wave), look, first, span, width, height, previous);
         self.image = slint::Image::from_rgba8(frame.pixels.clone());
         self.previous = Some(frame);
         self.track = Arc::downgrade(track);
+        self.wave = Arc::downgrade(wave);
         self.look = look;
         self.span = span;
         self.image.clone()
@@ -598,9 +617,9 @@ pub fn detail(
     height: u32,
 ) -> SharedPixelBuffer<Rgba8Pixel> {
     raster(
-        track,
+        (track, &track.waveform),
         look,
-        first_column(track, at, span, width),
+        first_column(&track.waveform, at, span, width),
         span,
         width,
         height,
@@ -610,7 +629,7 @@ pub fn detail(
 }
 
 fn raster(
-    track: &Track,
+    (track, w): (&Track, &Waveform),
     look: Look,
     first: f64,
     span: f64,
@@ -623,7 +642,6 @@ fn raster(
         pixels: blank(width, height),
         grid_complete: true,
     };
-    let w = &track.waveform;
     let rate = w.bins_per_second;
     if !first.is_finite() || rate <= 0.0 || span <= 0.0 || width == 0 || height == 0 {
         return frame;
@@ -802,7 +820,7 @@ mod tests {
                 for at in [
                     0., 0.012, 1.99, 2., 2.01, 2.038, 2.01, 2., 1.99, 9.98, 10., 9.97,
                 ] {
-                    let _ = cache.draw(&t, look, at, span, w, h);
+                    let _ = cache.draw(&t, &t.waveform, look, at, span, (w, h));
                     let actual = cache.previous.as_ref().unwrap().pixels.as_slice();
                     let full = detail(&t, look, at, span, w, h);
                     assert!(actual == full.as_slice(), "{style:?} at {at}, span {span}");
@@ -813,10 +831,29 @@ mod tests {
         changed.first_beat = 0.1;
         let changed = Arc::new(changed);
         let look = Look::default();
-        let _ = cache.draw(&t, look, 4., 2., 400, 92);
-        let _ = cache.draw(&changed, look, 4., 2., 400, 92);
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
+        let _ = cache.draw(&changed, &changed.waveform, look, 4., 2., (400, 92));
         let expected = detail(&changed, look, 4., 2., 400, 92);
         assert!(cache.previous.as_ref().unwrap().pixels.as_slice() == expected.as_slice());
+    }
+
+    #[test]
+    fn paused_deck_invalidates_the_raster_on_stem_changes() {
+        let t = Arc::new(track());
+        let mut cache = ScrollCache::default();
+        let look = Look::default();
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
+        let original = cache.previous.as_ref().unwrap().pixels.clone();
+        let silent = Arc::new(Waveform {
+            bins_per_second: 512.,
+            ..Default::default()
+        });
+        let _ = cache.draw(&t, &silent, look, 4., 2., (400, 92));
+        let off = cache.previous.as_ref().unwrap().pixels.as_slice();
+        assert!(off != original.as_slice());
+        assert!(off.iter().any(|p| p.a > 0), "beat grid remains visible");
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
+        assert!(original.as_slice() == cache.previous.as_ref().unwrap().pixels.as_slice());
     }
 
     #[test]
@@ -899,6 +936,22 @@ mod tests {
     }
 
     #[test]
+    fn palettes_are_distinct_and_survive_restart() {
+        for style in 0..3 {
+            let colours = [0, 1, 2].map(|p| {
+                let look = Look::from_picks(style, p);
+                assert_eq!(Look::parse(&look.to_text()), look);
+                look.preview()
+            });
+            assert_ne!(colours[0], colours[1]);
+            assert_ne!(colours[1], colours[2]);
+            assert_ne!(colours[0], colours[2]);
+        }
+        assert_eq!(Look::parse("mono").picks(), (2, 0));
+        assert_eq!(Look::parse("bands").picks(), (1, 0));
+    }
+
+    #[test]
     fn looks_read_back() {
         for look in [
             Look::default(),
@@ -919,7 +972,7 @@ mod tests {
     fn overview_is_blank_until_analysed() {
         let mut t = track();
         t.waveform = Arc::new(Waveform::default());
-        let img = overview(&t, Look::default(), 100, 20);
+        let img = overview(&t.waveform, Look::default(), 100, 20);
         assert!(img.as_slice().iter().all(|p| *p == CLEAR));
     }
 }

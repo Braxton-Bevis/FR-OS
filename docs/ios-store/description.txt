@@ -1,0 +1,14 @@
+Mix the music you own on iPhone and iPad. Open a folder in Files, load two tracks and watch their waveforms scroll past a shared playhead. Mark the spot where you want the next song to come in, loop the outgoing beat and bring the new track up on the mixer.
+
+Play your set
+• Start with two decks or switch to four. Drag a waveform to scrub while a track plays.
+• Match tempos with Sync, adjust the beat grid and change speed while keeping the original pitch.
+• Set hot cues, jump by beats and shape transitions with EQ, filters and effects.
+• Isolate vocals, instruments, bass or drums with on-device stem separation. The first use requires an internet connection to download the model.
+
+Prepare your music
+• Browse by artist, album, folder or key. Switch between two music sources without replacing the tracks already on deck.
+• Check BPM, key and waveform details. Build a set in Tag List and give it a name.
+• Preview an export, then save a folder or ZIP in Files. You can also write a set to a compatible drive you select.
+
+Bring your own audio files. FR-OS opens in landscape and works with touch controls. Separate headphone monitoring requires a compatible multichannel audio output.

@@ -1,9 +1,35 @@
 //! Compare only public volume metadata and the authorized folder's read
 //! access. The file provider can hide a volume or transiently fail a probe.
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
-pub type Volumes = BTreeMap<PathBuf, String>;
+/// Public device identifiers are for connection notices only. They cannot
+/// authorize a path or reliably be matched to a Files provider's folder.
+pub type Volumes = BTreeMap<String, String>;
+
+/// Keep the UUID with its scoped bookmark in the same atomic write. Previous
+/// versions stored just the bookmark, which we upgrade on successful restore.
+const HEADER: &[u8] = b"FR-OS volume 1\0";
+
+pub fn bookmark(bytes: &[u8], volume: Option<&str>) -> Vec<u8> {
+    match volume {
+        Some(id) => [HEADER, id.as_bytes(), &[0], bytes].concat(),
+        None => bytes.to_vec(),
+    }
+}
+
+pub fn unpack(bytes: &[u8]) -> Option<(Option<&str>, &[u8])> {
+    let Some(data) = bytes.strip_prefix(HEADER) else {
+        return Some((None, bytes));
+    };
+    let end = data.iter().position(|&b| b == 0)?;
+    let volume = std::str::from_utf8(&data[..end]).ok()?;
+    let payload = &data[end + 1..];
+    (!volume.is_empty() && !payload.is_empty()).then_some((Some(volume), payload))
+}
+
+pub fn matches_volume(expected: Option<&str>, observed: Option<&str>) -> bool {
+    expected.is_none() || expected == observed
+}
 
 /// Prefer the actual volume label for removable media. iCloud and local
 /// folders should retain their own names instead of the system data volume.
@@ -26,7 +52,6 @@ pub struct Watch {
     volumes: Volumes,
     misses: u8,
     offline: bool,
-    awaiting_restore: bool,
 }
 
 impl Watch {
@@ -34,13 +59,20 @@ impl Watch {
     /// a rescan is still needed even without two consecutive failures.
     pub fn awaiting_restore() -> Self {
         Self {
-            awaiting_restore: true,
+            offline: true,
             ..Self::default()
         }
     }
 
+    pub fn detected(&self) -> String {
+        self.volumes
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("  ·  ")
+    }
+
     pub fn reset(&mut self) {
-        self.awaiting_restore = false;
         self.misses = 0;
         self.offline = false;
     }
@@ -77,7 +109,7 @@ impl Watch {
             }
             Some(true) => {
                 self.misses = 0;
-                if self.offline || self.awaiting_restore {
+                if self.offline {
                     self.reset();
                     return Some(Change::Recovered);
                 }
@@ -93,7 +125,48 @@ mod tests {
     use super::*;
 
     fn connected() -> Option<Volumes> {
-        Some([(PathBuf::from("/test"), "MUSIC".into())].into())
+        Some([("A".into(), "MUSIC".into())].into())
+    }
+
+    #[test]
+    fn bookmark_migration_keeps_binary_data_and_rejects_changed_volume() {
+        let bytes = b"book\0opaque\xff";
+        assert_eq!(unpack(bytes), Some((None, bytes.as_slice())));
+        let saved = bookmark(bytes, Some("ABC"));
+        let (original, data) = unpack(&saved).unwrap();
+        assert_eq!(data, bytes);
+        assert!(matches_volume(original, Some("ABC")));
+        assert!(!matches_volume(original, Some("XYZ")));
+        assert!(!matches_volume(original, None));
+        assert!(matches_volume(None, Some("ABC")));
+        assert_eq!(unpack(HEADER), None);
+    }
+
+    #[test]
+    fn identical_labels_do_not_merge_device_notices() {
+        let mut w = Watch::default();
+        let mut drives = connected().unwrap();
+        w.update(Some(drives.clone()), None);
+        drives.insert("B".into(), "MUSIC".into());
+        assert_eq!(
+            w.update(Some(drives), None),
+            Some(Change::Attached("MUSIC".into()))
+        );
+        assert_eq!(w.detected(), "MUSIC  ·  MUSIC");
+        assert_eq!(
+            w.update(connected(), None),
+            Some(Change::Removed("MUSIC".into()))
+        );
+        assert_eq!(w.detected(), "MUSIC");
+    }
+
+    #[test]
+    fn a_saved_offline_slot_never_prompts_for_files_at_launch() {
+        let mut w = Watch::awaiting_restore();
+        for _ in 0..5 {
+            assert_eq!(w.update(None, Some(false)), None);
+        }
+        assert_eq!(w.update(None, Some(true)), Some(Change::Recovered));
     }
 
     #[test]

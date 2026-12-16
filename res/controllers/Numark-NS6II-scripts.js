@@ -421,16 +421,38 @@ NS6II.Deck = function(channelOffset) {
         softTakeover: false, // A touch strip has no physical fader to pick up.
         group: theDeck.group,
         inKey: "playposition",
-        shift: function() {
-            this.inSetParameter = components.Pot.prototype.inSetParameter;
+        // The strip sends position CC pairs without a touch-up note. A
+        // short idle gap ends the gesture. While moving, use the engine's
+        // waveform glide and let sync_relock resume phase correction on lift.
+        inSetParameter: function(value) {
+            if (!engine.getValue(this.group, "play")) {
+                this.finish(false);
+                engine.setParameter(this.group, this.inKey, value);
+                return;
+            }
+            if (this.timer) {
+                engine.stopTimer(this.timer);
+            }
+            this.target = value;
+            engine.setValue(this.group, "scrub_position", value);
+            engine.setValue(this.group, "scrub_enable", 1);
+            this.timer = engine.beginTimer(100, () => this.finish(true), true);
         },
-        unshift: function() {
-            this.inSetParameter = function(value) {
-                // only allow searching when deck is not playing.
-                if (!engine.getParameter(this.group, "play")) {
-                    engine.setParameter(this.group, this.inKey, value);
+        finish: function(commit) {
+            if (!this.timer) {
+                return;
+            }
+            engine.stopTimer(this.timer);
+            this.timer = undefined;
+            // A new load clears scrub_enable. Another source may also
+            // have replaced our target while the timer was pending.
+            if (engine.getValue(this.group, "scrub_enable") &&
+                    Math.abs(engine.getValue(this.group, "scrub_position") - this.target) < 1e-6) {
+                if (commit && engine.getValue(this.group, "play")) {
+                    engine.setParameter(this.group, this.inKey, this.target);
                 }
-            };
+                engine.setValue(this.group, "scrub_enable", 0);
+            }
         },
     });
     this.scratch = new components.Button({
@@ -792,48 +814,69 @@ NS6II.PadModeContainers.Hotcues = function(channelOffset, group, bank, autoLoop)
 };
 NS6II.PadModeContainers.Hotcues.prototype = new NS6II.PadMode();
 
-NS6II.PadModeContainers.LoopAuto = function(channelOffset) {
-
-    NS6II.PadMode.call(this, channelOffset);
-
-    const theContainer = this;
-    this.currentBaseLoopSize = Number(engine.getSetting("defaultLoopRootSize")) || 0;
-
-    const changeLoopSize = loopSize => {
-        theContainer.currentBaseLoopSize = _.clamp(loopSize, -4, -1);
-        theContainer.pads.forEach((c, i) => {
-            if (c instanceof components.Component) {
-                c.disconnect();
-                const loopSize = Math.pow(2, theContainer.currentBaseLoopSize + i);
-                c.inKey = `beatloop_${loopSize}_toggle`;
-                c.outKey = `beatloop_${loopSize}_enabled`;
-                c.connect();
-                c.trigger();
+// Release the exact key that was pressed, even if Shift or the active
+// pad bank changes before the Note Off arrives.
+NS6II.loopInput = (mode, keyFor) => function(channel, control, value, status) {
+    if (this.isPress(channel, control, value, status)) {
+        if (!this.held) {
+            this.held = keyFor.call(this, mode.isShifted || control >= 0x1C);
+            if (this.held) {
+                engine.setValue(this.group, this.held, 1);
             }
-        });
-    };
+        }
+    } else if (this.held) {
+        engine.setValue(this.group, this.held, 0);
+        this.held = undefined;
+    }
+};
 
-    this.constructPads(i =>
-        new NS6II.Pad({
-            midi: [0x90 + channelOffset, 0x14 + i],
-            // Beatloop indicators follow the engine even for touch-screen
-            // loops, resizing and reloop. Contrast the active length by hue.
-            on: NS6II.PAD_COLORS.GREEN.FULL,
-            off: NS6II.PAD_COLORS.RED.DIMMER,
-            // key is set by changeLoopSize()
-        })
-    );
+NS6II.beatLoopPad = (mode, midi, size, shiftedSize, off) => new NS6II.Pad({
+    midi: midi,
+    size: size,
+    shiftedSize: shiftedSize,
+    off: off,
+    input: NS6II.loopInput(mode, function(shifted) {
+        return "beatloop_" + (shifted && this.shiftedSize || this.size) + "_toggle";
+    }),
+    connect: function() {
+        const sizes = this.shiftedSize ? [this.size, this.shiftedSize] : [this.size];
+        this.connections = sizes.map(beats =>
+            engine.makeConnection(this.group, "beatloop_" + beats + "_enabled", () => this.trigger()));
+    },
+    // Keep the active length lit on both hardware pages after releasing
+    // Shift, including loops resized or started from the screen.
+    trigger: function() {
+        const active = beats => engine.getValue(this.group, "beatloop_" + beats + "_enabled");
+        this.send(active(this.size) || (this.shiftedSize && active(this.shiftedSize)) ?
+            NS6II.PAD_COLORS.GREEN.FULL : this.off);
+    },
+});
 
+NS6II.PadModeContainers.LoopAuto = function(channelOffset) {
+    NS6II.PadMode.call(this, channelOffset);
+    // AUTO starts at 1/16; keep the ROLL and JUMP preferences independent.
+    this.currentBaseLoopSize = _.clamp(Number(engine.getSetting("defaultAutoLoopRootSize")) || -4, -4, -1);
+    const size = i => Math.pow(2, this.currentBaseLoopSize + i);
+    const shiftedSize = i => i >= 6 && this.currentBaseLoopSize === -4 ? size(i + 2) : undefined;
+    this.constructPads(i => NS6II.beatLoopPad(this, [0x90 + channelOffset, 0x14 + i],
+        size(i), shiftedSize(i), NS6II.PAD_COLORS.RED.DIMMER));
+    this.leave = () => this.pads.forEach(pad => pad.input(0, 0, 0, 0x80));
     const adjust = direction => {
         if (this.isShifted) {
             engine.setValue(this.pads[0].group, "loop_move_loops", direction);
         } else {
-            changeLoopSize(theContainer.currentBaseLoopSize + direction);
+            this.currentBaseLoopSize = _.clamp(this.currentBaseLoopSize + direction, -4, -1);
+            this.pads.forEach((pad, i) => {
+                pad.disconnect();
+                pad.size = size(i);
+                pad.shiftedSize = shiftedSize(i);
+                pad.connect();
+                pad.trigger();
+            });
         }
     };
     this.assignParameterPressHandlerLeft(() => adjust(-1));
     this.assignParameterPressHandlerRight(() => adjust(1));
-    changeLoopSize(Number(engine.getSetting("defaultLoopRootSize")) || 0);
 };
 
 NS6II.PadModeContainers.LoopAuto.prototype = new NS6II.PadMode();
@@ -970,25 +1013,32 @@ NS6II.PadModeContainers.SavedLoops = function(channelOffset, group, bank) {
     NS6II.PadMode.call(this, channelOffset);
     this.constructPads(i => {
         const midi = [0x90 + channelOffset, 0x14 + i];
+        if (i >= 6) {
+            return NS6II.beatLoopPad(this, midi, i === 6 ? 4 : 8, i === 6 ? 16 : 32,
+                NS6II.PAD_COLORS.OFF);
+        }
         if (i >= 4) {
             return new NS6II.Pad({
                 midi: midi,
-                inKey: ["loop_in", "loop_out", "reloop_toggle", "saved_loop_activate"][i - 4],
                 outKey: i === 4 ? "loop_in_pending" : "loop_enabled",
                 on: NS6II.PAD_COLORS.GREEN.FULL,
                 off: NS6II.PAD_COLORS.OFF,
-                input: function(channel, control, value, status) {
-                    if (i === 7 && this.isPress(channel, control, value, status)) {
-                        const start = engine.getValue(group, "loop_start_position");
-                        const end = engine.getValue(group, "loop_end_position");
-                        if (start < 0 || end <= start) {
-                            return;
-                        }
-                        engine.setValue(group, "saved_loop_start", start);
-                        engine.setValue(group, "saved_loop_end", end);
+                input: NS6II.loopInput(this, shifted => {
+                    if (!shifted) {
+                        return i === 4 ? "loop_in" : "loop_out";
                     }
-                    components.Button.prototype.input.call(this, channel, control, value, status);
-                },
+                    if (i === 4) {
+                        return "reloop_toggle";
+                    }
+                    const start = engine.getValue(group, "loop_start_position");
+                    const end = engine.getValue(group, "loop_end_position");
+                    if (start < 0 || end <= start) {
+                        return;
+                    }
+                    engine.setValue(group, "saved_loop_start", start);
+                    engine.setValue(group, "saved_loop_end", end);
+                    return "saved_loop_activate";
+                }),
             });
         }
         const prefix = "hotcue_" + (9 + bank * 4 + i);
@@ -1865,6 +1915,7 @@ NS6II.init = function() {
 NS6II.shutdown = function() {
     NS6II.mixer.channels.forEach(ch => ch.stopFilterRoll());
     for (let i = 0; i < 4; i++) {
+        NS6II.decks[i].stripSearch.finish(false);
         const mode = NS6II.decks[i].padUnit.padsContainer;
         if (mode.leave) {
             mode.leave();

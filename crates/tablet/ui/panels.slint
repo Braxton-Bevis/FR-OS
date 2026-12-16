@@ -95,10 +95,8 @@ component BeatSteps inherits Rectangle {
 // The effect in a slot, ‹ name ›: the arrows step through the list as a
 // controller's do, a tap on the name lists every effect to pick from.
 component EffectName inherits Rectangle {
-    in property <length> picker-center;
     in property <string> fx;
     in property <string> title;
-    in property <[FxChoice]> choices;
     property <int> loaded-index: Controls.resolve(fx, "loaded_effect");
     property <int> loaded: Controls.value(loaded-index, Controls.tick);
     property <string> name: loaded >= 1 && loaded <= EffectList.names.length ? EffectList.names[loaded - 1] : "None";
@@ -117,8 +115,8 @@ component EffectName inherits Rectangle {
                 alignment: center;
                 spacing: 1px;
                 Text {
-                    text: root.title;
-                    color: Theme.label;
+                    text: root.title + "  ▾";
+                    color: #62caff;
                     font-size: 10px;
                     font-weight: 600;
                     letter-spacing: 0.5px;
@@ -135,54 +133,69 @@ component EffectName inherits Rectangle {
             }
             name-touch := TouchArea {
                 clicked => {
-                    picker.show();
+                    Selection.show(root.fx, root.title, false);
                 }
             }
         }
         StepperPart { width: 26px; index: Controls.resolve(root.fx, "next_effect"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
     }
-    // A phone has room for all 38 effects in a 4 x 10 sheet across the
-    // safe area. Center it independently of the slot that opened it.
-    property <bool> compact: picker-center > 0px;
-    property <int> columns: compact ? 4 : 3;
-    picker := PopupWindow {
-        x: root.compact ? root.picker-center - root.absolute-position.x - self.width / 2 : 0px;
-        y: root.compact ? 36px - root.absolute-position.y : root.height + 4px;
-        width: root.compact ? 508px : 420px;
-        close-policy: close-on-click-outside;
-        Rectangle {
-            background: Theme.pill-list;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 14px;
-            drop-shadow-color: #000000a0;
-        }
+}
+
+// Share a single full-size picker across all the cards. A bottom-row
+// popup anchored to the tapped knob would extend below the iPad display.
+global Selection {
+    in-out property <string> group;
+    in-out property <string> title;
+    in-out property <bool> colour;
+    public function show(target: string, caption: string, color-effect: bool) {
+        group = target;
+        title = caption;
+        colour = color-effect;
+    }
+}
+
+export component EffectPicker inherits Rectangle {
+    in property <[FxChoice]> choices;
+    visible: Selection.group != "";
+    background: #000b;
+    property <int> handle: Selection.group == "" ? -1 : Controls.resolve(Selection.group, Selection.colour ? "loaded_chain_preset" : "loaded_effect");
+    property <int> loaded: root.handle < 0 ? 0 : round(Controls.value(root.handle, Controls.tick));
+    property <bool> small: root.height < 520px;
+    property <int> columns: Selection.colour ? 4 : 5;
+    property <int> rows: Selection.colour ? 2 : ceil((root.choices.length + 1) / root.columns);
+    TouchArea { clicked => { Selection.group = ""; } }
+    Rectangle {
+        width: min(parent.width - 8px, 824px);
+        height: min(parent.height - 8px, Selection.colour ? 198px : 546px);
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        background: #101419; border-color: #4a5967; border-width: 1px;
+        TouchArea {}
         VerticalLayout {
-            padding: 8px;
-            spacing: 4px;
-            for r in ceil(root.choices.length / root.columns): HorizontalLayout {
-                spacing: 4px;
-                for c in root.columns: Rectangle {
-                    horizontal-stretch: 1;
-                    height: root.compact ? 25px : 40px;
-                    property <int> at: r * root.columns + c;
-                    property <bool> exists: at < root.choices.length;
-                    property <bool> current: exists && root.choices[at].number == root.loaded;
-                    border-radius: Theme.radius;
-                    background: !exists ? transparent : current ? Theme.accent : pick-touch.pressed ? Theme.control-pressed : Theme.control;
-                    Text {
-                        text: parent.exists ? root.choices[parent.at].name : "";
-                        color: parent.current ? Theme.on-selection : Theme.text;
-                        font-size: root.compact ? 12px : 14px;
-                        overflow: elide;
-                        font-weight: parent.current ? 600 : 500;
-                    }
-                    pick-touch := TouchArea {
-                        enabled: parent.exists;
+            padding: root.small ? 5px : 10px; spacing: 3px;
+            HorizontalLayout {
+                height: root.small ? 34px : 48px;
+                Text { text: "  " + Selection.title + "   /   CHOOSE EFFECT"; color: #adcce2; font-size: root.small ? 13px : 16px; vertical-alignment: center; font-weight: 700; }
+                Rectangle {
+                    width: 84px; background: dismiss.pressed ? #414850 : #252e36;
+                    Text { text: "Cancel"; color: #eee; horizontal-alignment: center; vertical-alignment: center; }
+                    dismiss := TouchArea { clicked => { Selection.group = ""; } }
+                }
+            }
+            for row in root.rows: HorizontalLayout {
+                spacing: 3px; vertical-stretch: 1;
+                for col in root.columns: Rectangle {
+                    property <int> i: row * root.columns + col;
+                    property <int> id: Selection.colour ? i + 1 : i < root.choices.length ? root.choices[i].number : 0;
+                    property <string> name: Selection.colour ? EffectList.color-fx[i] : i < root.choices.length ? root.choices[i].name : "Clear slot";
+                    property <bool> current: self.id == root.loaded;
+                    horizontal-stretch: 1; min-width: 0px;
+                    background: hit.pressed ? #404851 : self.current ? #007bd4 : #232a31;
+                    border-width: 1px; border-color: self.current ? #6bcaff : #35414a;
+                    Text { text: parent.name; color: parent.id == 0 ? #ffac58 : white; font-size: root.small ? 13px : 17px; font-weight: 600; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+                    hit := TouchArea {
                         clicked => {
-                            Controls.set-value(root.loaded-index, root.choices[parent.at].number);
-                            picker.close();
+                            if root.handle >= 0 { Controls.set-value(root.handle, parent.id); }
+                            Selection.group = "";
                         }
                     }
                 }
@@ -190,7 +203,6 @@ component EffectName inherits Rectangle {
         }
     }
 }
-
 
 // ON for an effect: a wide key, filled with the deck's colour while on.
 component OnKey inherits Rectangle {
@@ -222,10 +234,8 @@ component OnKey inherits Rectangle {
 // effect (‹ name ›, a tap lists them all), its knobs (its own parameter,
 // or its length for beat-synced effects, and D/W), and ON along the bottom.
 component FxSlot inherits Rectangle {
-    in property <length> picker-center;
     in property <string> fx;
     in property <string> title;
-    in property <[FxChoice]> choices;
     in property <color> tint;
     in property <string> level-label: "D/W";
     property <int> on-index: Controls.resolve(fx, "enabled");
@@ -242,7 +252,7 @@ component FxSlot inherits Rectangle {
     VerticalLayout {
         padding: 6px;
         spacing: 5px;
-        EffectName { picker-center: root.picker-center; height: 42px; fx: root.fx; title: root.title; choices: root.choices; }
+        EffectName { height: 42px; fx: root.fx; title: root.title; }
         HorizontalLayout {
             alignment: space-around;
             vertical-stretch: 1;
@@ -262,7 +272,7 @@ component FxSlot inherits Rectangle {
                 ControlKnob {
                     group: root.fx;
                     key: "meta";
-                    label: root.level-label;
+                    label: root.loaded == 39 ? "Sweep" : root.level-label;
                     size: 32px;
                     look: 4;
                     arc-color: Theme.accent;
@@ -276,20 +286,17 @@ component FxSlot inherits Rectangle {
 
 // One deck's three effects, side by side under the deck.
 component DeckFx inherits Rectangle {
-    in property <length> picker-center;
     in property <int> deck;
-    in property <[FxChoice]> choices;
     background: Theme.panel;
     HorizontalLayout {
         padding: 10px;
         spacing: 8px;
         for slot in 3: FxSlot {
-            picker-center: root.picker-center;
             horizontal-stretch: 1;
             fx: "[EffectRack1_EffectUnit" + (root.deck + 1) + "_Effect" + (slot + 1) + "]";
-            title: (root.deck + 1) + " · FX " + (slot + 1);
+            title: "D" + (root.deck + 1) + " · FX " + (slot + 1);
             tint: Theme.deck-color(root.deck);
-            choices: root.choices;
+
         }
     }
 }
@@ -332,7 +339,8 @@ component ColorFxRow inherits Rectangle {
         }
         Text {
             horizontal-stretch: 1;
-            text: root.cfx >= 1 && root.cfx <= EffectList.color-fx.length ? EffectList.color-fx[root.cfx - 1] : "–";
+            text: (root.cfx >= 1 && root.cfx <= EffectList.color-fx.length ? EffectList.color-fx[root.cfx - 1] : "–") + "  ▾";
+            TouchArea { clicked => { Selection.show(root.unit, "CH " + (root.deck + 1) + " · COLOR FX", true); } }
             color: Theme.text;
             font-size: 13px;
             font-weight: 600;
@@ -357,8 +365,6 @@ component ColorFxRow inherits Rectangle {
 // The Beat FX as a card, its length beside its LEVEL to fit under the
 // mixer with the Color FX.
 export component BeatFxCard inherits Rectangle {
-    in property <length> picker-center;
-    in property <[FxChoice]> choices;
     property <string> fx: "[EffectRack1_EffectUnit5_Effect1]";
     property <int> on-index: Controls.resolve(fx, "enabled");
     property <bool> on: Controls.value(on-index, Controls.tick) > 0;
@@ -370,7 +376,7 @@ export component BeatFxCard inherits Rectangle {
     VerticalLayout {
         padding: 8px;
         spacing: 8px;
-        EffectName { picker-center: root.picker-center; height: 46px; fx: root.fx; title: "BEAT FX"; choices: root.choices; }
+        EffectName { height: 46px; fx: root.fx; title: "BEAT FX"; }
         HorizontalLayout {
             spacing: 10px;
             VerticalLayout {
@@ -392,15 +398,13 @@ export component BeatFxCard inherits Rectangle {
 
 // The middle, under the mixer: the Beat FX card, then each deck's Color FX.
 component MiddleFx inherits Rectangle {
-    in property <length> picker-center;
     in property <int> left-deck;
     in property <int> right-deck;
-    in property <[FxChoice]> choices;
     background: Theme.panel;
     VerticalLayout {
         padding: 10px;
         spacing: 8px;
-        BeatFxCard { picker-center: root.picker-center; vertical-stretch: 1; choices: root.choices; }
+        BeatFxCard { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 6px;
             ColorFxRow { deck: root.left-deck; tint: Theme.deck-color(root.left-deck); }
@@ -414,15 +418,13 @@ component MiddleFx inherits Rectangle {
 export component FxPanel inherits Rectangle {
     in property <int> left-deck;
     in property <int> right-deck;
-    in property <[FxChoice]> choices;
     in property <int> active: -1;
-    property <length> picker-center: active < 0 ? 0px : root.absolute-position.x + root.width / 2;
     in property <length> middle: 280px;
     background: Theme.edge;
     HorizontalLayout {
         spacing: 1px;
-        DeckFx { picker-center: root.picker-center; horizontal-stretch: 1; deck: root.active >= 0 ? root.active : root.left-deck; choices: root.choices; }
-        MiddleFx { picker-center: root.picker-center; width: root.middle; choices: root.choices; left-deck: root.left-deck; right-deck: root.right-deck; }
-        if root.active < 0: DeckFx { horizontal-stretch: 1; deck: root.right-deck; choices: root.choices; }
+        DeckFx { horizontal-stretch: 1; deck: root.active >= 0 ? root.active : root.left-deck; }
+        MiddleFx { width: root.middle; left-deck: root.left-deck; right-deck: root.right-deck; }
+        if root.active < 0: DeckFx { horizontal-stretch: 1; deck: root.right-deck; }
     }
 }

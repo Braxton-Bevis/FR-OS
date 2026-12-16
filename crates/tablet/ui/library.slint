@@ -131,9 +131,9 @@ export component TabletLibrary inherits Rectangle {
 
     // A cached listing already contains its query, highlighted row, order
     // and category. Restore their display without starting another search.
-    public function restore-source-view(query: string, category: int, folders: bool) {
+    public function restore-source-view(query: string, category: int, folders: bool, focus: bool) {
         sort-menu.close();
-        keyboard.focus();
+        if focus { keyboard.focus(); }
         root.section = clamp(category, 0, 5);
         search-box.text = query;
         root.search-open = query != "";

@@ -11,6 +11,12 @@ const mapping = JSON.parse(read("Numark NS6II.opendj-mapping"));
 const device = JSON.parse(read("devices/Numark NS6II.opendj-device"));
 const prelude = fs.readFileSync(path.join(__dirname, "../src/prelude.js"), "utf8");
 
+// Read each loop page's initial value from the same settings shipped to the app.
+function defaultSize(variable) {
+    const xml = mapping.settings.mixxx_xml.split('variable="' + variable + '"')[1].split('</option>')[0];
+    return xml.match(/default="true">(-?\d+)<\/value>/)[1];
+}
+
 function rig({tablet = false} = {}) {
     const values = new Map();
     if (tablet) values.set("[Master]tablet_stems", 1);
@@ -40,7 +46,9 @@ function rig({tablet = false} = {}) {
     };
     const context = vm.createContext({});
     const hooks = vm.runInContext(prelude, context)(native, {
-        useButtonBacklight: true, navEncoderAcceleration: 5, defaultLoopRootSize: "-1",
+        useButtonBacklight: true, navEncoderAcceleration: 5,
+        defaultLoopRootSize: defaultSize("defaultLoopRootSize"),
+        defaultAutoLoopRootSize: defaultSize("defaultAutoLoopRootSize"),
     }, false);
     for (const script of mapping.scripts) {
         vm.runInContext(read(script.file), context, {filename: script.file});
@@ -160,17 +168,85 @@ test("NS6II Shift sorts use controller_column IDs and stay shifted until both ke
     }
 });
 
-test("NS6II shift, stutter, grid movement and protected strip search", () => {
+test("NS6II strip scrubs while playing and commits only the last 14-bit position on lift", () => {
+    const {send, get, set, writes, finishTimers} = rig({tablet: true});
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const strip = "B" + i + " ";
+        const read = key => get(deck, key);
+        set(deck, "play", 1);
+        set(deck, "sync_enabled", 1);
+        writes.length = 0;
+        send(strip + "2B", 64);
+        send(strip + "4B", 0);
+        assert.equal(read("scrub_enable"), 1);
+        assert.equal(read("scrub_position"), 0.5);
+        send(strip + "2B", 32);
+        send(strip + "4B", 64);
+        assert.equal(read("scrub_position"), 0.25 + 64 / 16384);
+        finishTimers();
+        assert.equal(read("scrub_enable"), 0);
+        assert.equal(read("playposition"), read("scrub_position"));
+        assert.equal(read("play"), 1);
+        assert.equal(read("sync_enabled"), 1);
+        assert.equal(writes.filter(([,k]) => k === "playposition").length, 1);
+        assert.ok(writes.every(([g,k]) => g === deck && ["playposition","scrub_enable","scrub_position"].includes(k)));
+    }
+});
+
+test("NS6II strip handles paused cue and play, cancellation, handoff and shutdown", () => {
+    const {send, tap, get, set, finishTimers, context} = rig();
+    const deck = "[Channel1]";
+    const read = key => get(deck, key);
+    send("B0 2B", 64);
+    send("B0 4B", 0);
+    assert.equal(read("playposition"), 0.5);
+    assert.equal(read("scrub_enable"), 0);
+    assert.equal(read("play"), 0);
+    send("90 01");
+    assert.equal(read("cue_default"), 1);
+    send("80 01", 64);
+    assert.equal(read("cue_default"), 0);
+    tap("90 00");
+    assert.equal(read("play"), 1);
+    send("90 20");
+    send("B0 2B", 32);
+    send("B0 4B", 0);
+    send("80 20", 64);
+    finishTimers();
+    assert.equal(read("playposition"), 0.25);
+    send("B0 4B", 30);
+    set(deck, "scrub_enable", 0); // New track loaded.
+    set(deck, "playposition", 0);
+    finishTimers();
+    assert.equal(read("playposition"), 0);
+    send("B0 4B", 40);
+    set(deck, "scrub_position", 0.8); // Another gesture now owns the deck.
+    finishTimers();
+    assert.equal(read("playposition"), 0);
+    assert.equal(read("scrub_enable"), 1);
+    set(deck, "scrub_enable", 0);
+    send("B0 4B", 50);
+    tap("90 00");
+    send("B0 4B", 0);
+    finishTimers();
+    assert.equal(read("play"), 0);
+    assert.equal(read("scrub_enable"), 0);
+    assert.equal(read("playposition"), 0.25);
+    tap("90 00");
+    send("B0 4B", 60);
+    context.NS6II.shutdown();
+    finishTimers();
+    assert.equal(read("scrub_enable"), 0);
+    assert.equal(read("playposition"), 0.25);
+});
+
+test("NS6II shift, stutter and grid movement", () => {
     const {send, tap, get, set} = rig();
     const read = key => get("[Channel1]", key);
     tap("90 00");
     assert.equal(read("play"),1);
-    send("B0 2B", 64);
-    send("B0 4B", 0);
-    assert.equal(read("playposition"), 0);
     send("90 20");
-    send("B0 4B", 0);
-    assert.equal(read("playposition"), 0.5);
     send("90 04");
     assert.equal(read("cue_gotoandplay"), 1);
     send("80 04",0);
@@ -229,19 +305,82 @@ test("NS6II SYNC and AUTO follow engine feedback and the selected layer on all d
 
         tap(pad + "10");
         update(deck, "beatloop_4_enabled", 1);
-        assert.equal(light(status, 0x17), 12);
-        assert.equal(light(status, 0x1F), 12);
+        assert.equal(light(status, 0x1A), 12);
+        assert.equal(light(status, 0x22), 12);
         update(deck, "beatloop_4_enabled", 0);
         update(deck, "beatloop_8_enabled", 1);
-        assert.equal(light(status, 0x17), 16);
-        assert.equal(light(status, 0x18), 12);
+        assert.equal(light(status, 0x1A), 16);
+        assert.equal(light(status, 0x1B), 12);
+        tap(pad + "29");
+        assert.equal(light(status, 0x1B), 16);
+        assert.equal(light(status, 0x1A), 12);
+        send(pad + "1A");
+        assert.equal(get(deck, "beatloop_8_toggle"), 1);
         tap(pad + "28");
-        assert.equal(light(status, 0x18), 16);
-        assert.equal(light(status, 0x19), 12);
+        send("8" + (4 + i) + " 1A");
+        assert.equal(get(deck, "beatloop_8_toggle"), 0);
+        assert.equal(light(status, 0x1B), 12);
         tap(pad + "00");
         update(deck, "beatloop_8_enabled", 0);
-        assert.equal(light(status, 0x19), 0, "hidden bank does not paint over cues");
+        assert.equal(light(status, 0x1B), 0, "hidden bank does not paint over cues");
     }
+});
+
+test("NS6II both LOOP banks and AUTO trigger 4/8 and Shift 16/32 with live pad lamps", () => {
+    const {send, tap, get, update, light, writes} = rig();
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const pad = "9" + (4 + i) + " ";
+        const side = i % 2;
+        for (const mode of ["0E", "0E", "10"]) {
+            tap(pad + mode);
+            for (const [address, size] of [["1A",4],["1B",8],["22",16],["23",32]]) {
+                const key = "beatloop_" + size;
+                const note = size === 4 || size === 16 ? 0x1A : 0x1B;
+                if (size >= 16) send("9" + side + " 20");
+                writes.length = 0;
+                send(pad + address);
+                assert.deepEqual(writes, [[deck, key + "_toggle", 1]]);
+                if (size >= 16) send("8" + side + " 20", 64);
+                send("8" + (4 + i) + " " + address, 64);
+                assert.equal(get(deck, key + "_toggle"), 0);
+                update(deck, key + "_enabled", 1);
+                assert.equal(light(0x94 + i, note), 12);
+                assert.equal(light(0x94 + i, note + 8), 12);
+                update(deck, key + "_enabled", 0);
+                assert.equal(light(0x94 + i, note), mode === "10" ? 16 : 0);
+            }
+            // Also honor Shift on firmware that sends the unshifted note.
+            send("9" + side + " 20");
+            send(pad + "1A");
+            assert.equal(get(deck, "beatloop_16_toggle"), 1);
+            send("8" + side + " 20", 0);
+            send("8" + (4 + i) + " 1A", 64);
+            assert.equal(get(deck, "beatloop_16_toggle"), 0);
+        }
+        send(pad + "23");
+        assert.equal(get(deck, "beatloop_32_toggle"), 1);
+        tap(pad + "00");
+        assert.equal(get(deck, "beatloop_32_toggle"), 0);
+    }
+});
+
+test("NS6II LOOP keeps in/out and moves reloop/retrigger to Shift+5/6", () => {
+    const {send, tap, set, get} = rig();
+    const deck = "[Channel1]";
+    tap("94 0E");
+    send("94 21");
+    assert.equal(get(deck, "saved_loop_activate"), 0, "empty boundaries are ignored");
+    set(deck, "loop_start_position", 1.2);
+    set(deck, "loop_end_position", 4.2);
+    for (const [note, key] of [["18","loop_in"], ["19","loop_out"], ["20","reloop_toggle"], ["21","saved_loop_activate"]]) {
+        send("94 " + note);
+        assert.equal(get(deck, key), 1);
+        send("84 " + note, 64);
+        assert.equal(get(deck, key), 0);
+    }
+    assert.equal(get(deck, "saved_loop_start"), 1.2);
+    assert.equal(get(deck, "saved_loop_end"), 4.2);
 });
 
 test("NS6II PC handoff replays the active deck lamps and VIEW without changing controls", () => {
@@ -258,7 +397,7 @@ test("NS6II PC handoff replays the active deck lamps and VIEW without changing c
     tap("9F 3C");
     assert.deepEqual(writes, []);
     assert.equal(light(0x92, 0x02), 127);
-    assert.equal(light(0x96, 0x17), 12);
+    assert.equal(light(0x96, 0x1A), 12);
     assert.equal(light(0x92, 0x1F), 127);
     assert.equal(light(0x98, 0x00), 127);
     assert.equal(light(0x9F, 0x0E), 127);

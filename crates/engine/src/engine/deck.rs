@@ -44,6 +44,8 @@ pub(super) struct Deck {
     /// Playback speed reached at the end of the last buffer, in multiples of
     /// normal speed; negative plays backwards.
     pub(super) velocity: f64,
+    /// The previous buffer followed a waveform or the controller search strip.
+    pub(super) was_scrubbing: bool,
     /// Fast-search movement (`jog_search`) still to be applied, in track
     /// seconds.
     pub(super) jog_pending: f64,
@@ -487,6 +489,7 @@ impl Deck {
         self.audio = None;
         self.pos = 0.0;
         self.velocity = 0.0;
+        self.was_scrubbing = false;
         self.jog_pending = 0.0;
         self.jog_in = 0.0;
         self.jog_rate = 0.0;
