@@ -225,6 +225,23 @@ impl Decoder {
         Decoder::open_source(path, Box::new(file), None)
     }
 
+    /// Probe imported audio without trusting the file's claimed length or
+    /// retaining all decoded samples. Enforce the budget on actual frames too.
+    pub fn validate_file(
+        path: &Path,
+        max_frames: usize,
+        mut accept: impl FnMut(u32, usize) -> bool,
+    ) -> Result<(), String> {
+        let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let d = Self::open_source(path, Box::new(file), Some(max_frames))?;
+        let mut frames = 0usize;
+        d.stream(|rate, samples| {
+            frames = frames.saturating_add(samples.len() / 2);
+            frames <= max_frames && accept(rate, frames)
+        })?;
+        Ok(())
+    }
+
     /// Opens `path` while it's still arriving: it will hold `size` bytes,
     /// and reads wait for them while `wanted` says so.
     pub fn open_growing(
@@ -637,6 +654,18 @@ pub(crate) mod tests {
         for s in samples {
             f.write_all(&s.to_le_bytes()).unwrap();
         }
+    }
+
+    #[test]
+    fn verifies_incoming_file_with_a_frame_budget() {
+        let path = std::env::temp_dir().join(format!("opendj-verify-{}.wav", std::process::id()));
+        write_wav(&path, 48_000, 2, &[0; 9600]);
+        assert!(Decoder::validate_file(&path, 4800, |r, n| r == 48_000 && n <= 4800).is_ok());
+        assert!(Decoder::validate_file(&path, 4799, |_, _| true).is_err());
+        assert!(Decoder::validate_file(&path, 4800, |_, _| false).is_err());
+        std::fs::write(&path, b"invalid").unwrap();
+        assert!(Decoder::validate_file(&path, 4800, |_, _| true).is_err());
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -11,6 +11,26 @@ export global OnlineUi {
     callback cancel();
 }
 
+export global FripperUi {
+    in-out property <bool> active;
+    in-out property <string> folder;
+    in-out property <string> notice;
+    in-out property <string> link;
+    in-out property <string> title;
+    in-out property <string> state;
+    in-out property <int> position;
+    in-out property <int> count;
+    in-out property <bool> ready;
+    in-out property <bool> pending;
+    in-out property <bool> retry;
+    callback send(string);
+    callback connect();
+    callback forget();
+    callback step(int);
+    callback refresh();
+    callback load(int);
+}
+
 component OnlineKey inherits Rectangle {
     in property <string> label;
     in property <bool> active;
@@ -51,11 +71,69 @@ component OnlineKey inherits Rectangle {
     press := TouchArea { clicked => { root.hit(); } }
 }
 
+component FripperQueue inherits Rectangle {
+    property <bool> paired: FripperUi.folder != "";
+    property <bool> has-track: FripperUi.count > 0;
+    VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            height: 44px; spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.paired ? "PC  /  " + FripperUi.folder : "Pair your PC through Files";
+                font-weight: 600; font-size: 17px; color: #d5e4f5; overflow: elide;
+                vertical-alignment: center;
+            }
+            OnlineKey { width: 164px; primary: !root.paired; label: root.paired ? "Change folder" : "Choose folder"; hit => { FripperUi.connect(); } }
+            if root.paired: OnlineKey { width: 101px; label: "Disconnect"; size: 14px; hit => { FripperUi.forget(); } }
+        }
+        Rectangle {
+            height: 95px; background: #080e13; border-color: #334450; border-width: 1px; border-radius: 3px;
+            VerticalLayout {
+                padding: 10px; spacing: 3px;
+                Text {
+                    color: #75cef9; font-size: 13px; font-weight: 650; height: 18px; overflow: elide;
+                    text: root.has-track ? "REQUEST  " + FripperUi.position + " / " + FripperUi.count + "     " + FripperUi.link : "FRIPPER  /  PC QUEUE";
+                }
+                Text {
+                    color: white; font-size: 18px; font-weight: 600; height: 26px; overflow: elide;
+                    text: root.has-track ? FripperUi.title : FripperUi.pending ? "Track waiting to send" : root.paired ? "Ready to send a track" : "Choose the same shared folder as the PC companion.";
+                }
+                Text {
+                    vertical-stretch: 1; vertical-alignment: center; font-size: 15px; overflow: elide;
+                    color: FripperUi.ready ? #72eeaa : #e1e7ec;
+                    text: root.has-track ? FripperUi.state : root.paired ? "Use Share → Send to FRipper on a track, or paste its public link." : "Use a dedicated iCloud Drive or shared network folder. Your USB slots stay available.";
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 46px; spacing: 6px;
+            if root.has-track: OnlineKey { width: 65px; label: "Prev"; hit => { FripperUi.step(-1); } }
+            if root.has-track: OnlineKey { width: 65px; label: "Next"; hit => { FripperUi.step(1); } }
+            if root.paired: OnlineKey { horizontal-stretch: 1; label: FripperUi.retry ? "Retry send" : FripperUi.ready ? "Refresh" : "Refresh queue"; size: 14px; hit => { FripperUi.refresh(); } }
+            if !root.paired: Text { text: "Only public song links you send are shared. Your logins stay private."; color: #c1cfd8; font-size: 14px; vertical-alignment: center; wrap: word-wrap; }
+            if FripperUi.ready: HorizontalLayout {
+                spacing: 5px; horizontal-stretch: 1;
+                for i in 4: OnlineKey {
+                    horizontal-stretch: 1; label: "LOAD " + (i+1); primary: true; size: 15px;
+                    hit => { FripperUi.load(i); }
+                }
+            }
+        }
+        Text {
+            vertical-stretch: 1; color: #dbe9f1; font-size: 14px; wrap: word-wrap; overflow: elide;
+            horizontal-alignment: center; vertical-alignment: center;
+            text: FripperUi.notice != "" ? FripperUi.notice : FripperUi.ready ? "Saved in On My iPad → FR-OS → FRipper" : "The PC can return audio you own or have permission to download.";
+        }
+    }
+}
+
 // Mounted only while shown. Keep the panel near the top even before the
 // keyboard opens so that the deck targets never jump under a finger.
 export component OnlinePanel inherits Rectangle {
     property <int> mode: OnlineUi.busy ? 2 : 0;
     property <bool> direct: root.mode == 2;
+    property <bool> queue: FripperUi.active && !OnlineUi.busy;
     property <string> provider: root.mode == 0 ? "TIDAL" : "SoundCloud";
     property <color> accent: root.direct ? #ff982f : #42c5ff;
     property <bool> narrow: root.width < 624px;
@@ -70,11 +148,12 @@ export component OnlinePanel inherits Rectangle {
     }
 
     function choose(i: int) {
-        if i != root.mode {
+        if i != root.mode || root.queue {
+            FripperUi.active = i == 3;
             keyboard.focus();
             field.text = "";
             OnlineUi.status = "";
-            root.mode = i;
+            if i != 3 { root.mode = i; }
         }
     }
 
@@ -110,7 +189,7 @@ export component OnlinePanel inherits Rectangle {
     TouchArea { clicked => { root.dismiss(); } }
     Rectangle {
         width: min(704px, root.width - 24px);
-        height: root.narrow ? 334px : 308px;
+        height: root.queue ? 371px : root.narrow ? 334px : 308px;
         y: max(4px, min(32px, root.height - self.height - 6px));
         background: #101419;
         border-width: 1px; border-color: #4a5760;
@@ -144,26 +223,27 @@ export component OnlinePanel inherits Rectangle {
             if !OnlineUi.busy: HorizontalLayout {
                 height: 46px;
                 spacing: 7px;
-                for name[i] in ["TIDAL", "SoundCloud", "My audio"]: OnlineKey {
+                for name[i] in ["TIDAL", "SoundCloud", "My audio", "FRipper"]: OnlineKey {
                     horizontal-stretch: 1;
                     label: name;
                     size: root.narrow ? 14px : 16px;
-                    active: root.mode == i;
+                    active: root.queue ? i == 3 : root.mode == i;
                     tint: i == 2 ? #ff982f : #42c5ff;
                     hit => { root.choose(i); }
                 }
             }
-            if !OnlineUi.busy: Text {
+            if root.queue: FripperQueue { vertical-stretch: 1; }
+            if !OnlineUi.busy && !root.queue: Text {
                 height: root.narrow ? 62px : 42px;
                 text: root.direct
                     ? "Paste a direct HTTPS link to your own MP3, WAV, M4A or FLAC.\nChoose a paused deck. The file buffers before loading."
-                    : "Search by artist or track, paste a link or leave blank to browse.\nListen on " + root.provider + ". These tracks can’t load onto FR-OS decks.";
+                    : "Search by artist or track, paste a link or leave blank to browse.\nOn a public track, use Share → Send to FRipper to request it on your PC.";
                 color: #d4dce4; font-size: root.narrow ? 14px : 15px; vertical-alignment: center;
                 wrap: word-wrap; overflow: elide;
             }
             HorizontalLayout {
-                visible: !OnlineUi.busy;
-                height: 46px;
+                visible: !OnlineUi.busy && !root.queue;
+                height: root.queue ? 0px : 46px;
                 spacing: 7px;
                 field := LineEdit {
                     height: 46px;
@@ -184,13 +264,19 @@ export component OnlinePanel inherits Rectangle {
                     hit => { field.focus(); field.select-all(); field.paste(); }
                 }
             }
-            if !OnlineUi.busy && !root.direct: OnlineKey {
-                height: 48px;
-                label: "Open " + root.provider;
-                primary: true; external: true;
-                hit => { root.visit(); }
+            if !OnlineUi.busy && !root.direct && !root.queue: HorizontalLayout {
+                height: 48px; spacing: 7px;
+                OnlineKey {
+                    horizontal-stretch: 1; label: "Open " + root.provider;
+                    primary: true; external: true;
+                    hit => { root.visit(); }
+                }
+                OnlineKey {
+                    horizontal-stretch: 1; label: "Send to FRipper";
+                    hit => { keyboard.focus(); FripperUi.send(field.text); }
+                }
             }
-            if !OnlineUi.busy && root.direct: HorizontalLayout {
+            if !OnlineUi.busy && root.direct && !root.queue: HorizontalLayout {
                 height: 48px;
                 spacing: 7px;
                 for i in 4: OnlineKey {
@@ -205,7 +291,7 @@ export component OnlinePanel inherits Rectangle {
                 color: root.accent; font-size: 18px; font-weight: 650;
                 horizontal-alignment: center; vertical-alignment: center;
             }
-            Text {
+            if !root.queue: Text {
                 vertical-stretch: 1;
                 text: OnlineUi.status != "" ? OnlineUi.status : OnlineUi.busy ? "Preparing the file…"
                     : root.direct ? "64 MiB max · Up to 12 min at 48 kHz or 6 min at 96 kHz"

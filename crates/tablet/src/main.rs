@@ -30,6 +30,8 @@ mod automix_phrases;
 mod cues;
 mod feedback;
 mod folder;
+mod fripper;
+mod fripper_ui;
 mod library;
 mod models;
 mod navigation;
@@ -1434,6 +1436,42 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
 
+    // Matching a PC request only makes it available. A separate, explicit
+    // LOAD goes through the same deck protection and saved cues as Files.
+    let _fripper = {
+        let weak = window.as_weak();
+        let engine = engine.clone();
+        let decks = decks.clone();
+        let layers = layers.clone();
+        let cue_store = cue_store.clone();
+        let loaded = engine.loaded_tracks();
+        let returning = returning.clone();
+        let state = state.clone();
+        fripper_ui::setup(&window, move |d, track| {
+            let Some(w) = weak.upgrade() else {
+                return false;
+            };
+            if d >= DECKS || !decks[d].guard.allows() || opendj_engine::loader::asked(d).is_some() {
+                return false;
+            }
+            let previous = loaded
+                .read()
+                .ok()
+                .and_then(|t| t[d].as_ref()?.audio.as_ref().map(Arc::downgrade));
+            let track = with_cues(&track, &cue_store.borrow());
+            if !engine.load_track(d, track.clone()) {
+                return false;
+            }
+            if w.get_panel() == 0 {
+                *returning.borrow_mut() = Some((d, track, previous, state.borrow().folder.clone()));
+            } else {
+                layers.select(d);
+                w.set_panel(3);
+            }
+            true
+        })
+    };
+
     {
         let decks = decks.clone();
         window.on_play(move |d| {
@@ -2043,7 +2081,9 @@ fn main() -> Result<(), slint::PlatformError> {
                         loaded: true,
                         source_name: source_names[d].1.clone(),
                         wave_ready: finest > 0,
-                        number: if matches!(&track.source, opendj_engine::Source::Stream { .. }) {
+                        number: if track.id & fripper_ui::TRACK_FLAG != 0
+                            || matches!(&track.source, opendj_engine::Source::Stream { .. })
+                        {
                             "–".into()
                         } else {
                             format!("{:02}", (track.id & 0xffff_ffff).saturating_add(1)).into()
