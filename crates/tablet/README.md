@@ -11,10 +11,10 @@ a 512-frame buffer by default. Change it in **MENU → Audio Output**.
 
 ## First session on iPad
 
-For the internal demo, accept the TestFlight invitation on the iPad,
-open TestFlight and tap **Install** next to **FR-OS**. The demo runs
-with the iPad speakers and the bundled tracks. No computer, music
-folder or controller is required.
+Accept the internal invitation and open **TestFlight → FR-OS → Install**
+or **Update** on the iPad. Build 5 opens without sample music. Connect
+your own drive, then tap **SOURCE → Choose folder** and choose its root
+in Files. You can also copy audio into **On My iPad → FR-OS**.
 
 The iPad starts on **Waveform**. The layout follows the [XDJ-RX3
 display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
@@ -24,7 +24,7 @@ players. Open **MENU** for audio, crossfader and tempo settings.
 - Tap the elapsed or remaining time to switch modes. Drag the large
   waveform left to move forward or right to rewind. Tap or drag the small
   track overview to jump to a position. Playback continues during both
-  gestures. Yellow markers show the loop. Seeking outside it exits the loop.
+  gestures. Orange shading and markers show the active loop. Seeking outside it exits the loop.
 - Tap the bar count to open Beat Jump. Tap the jump size to cycle through
   steps. The counter counts down to the next stored cue, then forward when
   there is no upcoming cue. Tap **QUANTIZE** to toggle snapping.
@@ -42,26 +42,17 @@ players. Open **MENU** for audio, crossfader and tempo settings.
   visual so it stays out of the master mix. **INFO** shows the loaded
   tracks and opens the controller list, rescan and color controls.
 
-**SYNC** stays paired while a deck pauses. The follower returns to the
+The SYNC button lights when synchronization is active. The active
+loop pad lights along with IN and OUT. **SYNC** stays paired while a deck pauses. The follower returns to the
 grid on resume or after a jog, scratch or scrub. It can take a few beats
 to settle. Tap SYNC off to keep a deliberate offset. The engine needs an
 accurate beat grid on each track. Changing tracks can change the leader.
 
-With an empty FR-OS Documents folder and no selected music folder, the
-app opens with four original practice tracks loaded and paused. Start
-at low volume. Tap the first triangle, switch to **4 CH**, then try
-another track. Tap **Mixer** to adjust the levels. Return to **Browse**
-to search by title, artist, album or key. Pause a deck before loading a replacement.
-
-The build synthesizes the practice WAVs from [fixtures.py](../../fros/fixtures.py).
-The app bundle includes tempo and key from the synthesizer. Each rendered
-WAV gets precomputed waveform data only when its SHA-256 matches the
-bundled analysis. A different render uses on-device analysis. The
-bundled set uses an exact grid starting at zero and skips network grid
-refinement. No sample files go onto a selected drive.
-**Rescan** refreshes the list without replacing the tracks on the decks.
-Use **Source** to select your own local music instead. An empty external
-folder stays empty.
+**SOURCE** grants access to a folder. Its name appears as FR-OS scans.
+**FOLDER** includes recognized USB playlists and physical folders.
+**RESCAN** refreshes the list without replacing the tracks on the decks.
+The app tries to reopen the saved folder and scan it automatically
+on reconnect. Pause a deck before loading a replacement.
 
 - Tap the lower **DECK** number to switch 1/3 or 2/4. In **4 CH**, tap
   a waveform to choose that side's active player. A green dot shows playback.
@@ -85,19 +76,34 @@ awake while the app is open, and the sound comes back after a call.
 The mixer shows all four channel faders, meters and headphone cue buttons
 in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
 the selected left and right decks. The crossfader remains shared.
-Use **FOLDER → SUBFOLDERS** to include nested folders. Tap a column
-to sort, again to reverse it and a third time to restore the source order.
-**#** restores that order directly. In the track table, **INFO** opens
-additional sorts including BPM, key and duration. **TAG LIST** shows
-Automix and **+ TAG** queues the selected song. Hiding the queue keeps the mix running. FX has
+
+Use **FOLDER → SUBFOLDERS** to include nested folders. In a track list,
+tap **SORT** and choose **TRACK**, **ARTIST**, **BPM**, **KEY** or **TIME**.
+The button shows the field and an arrow. Tap it to reopen the menu.
+Choosing the same field again reverses the order. A third selection
+restores the source order, as does **#** or **ORIGINAL ORDER**. Column
+headings and the additional fields in **INFO** use the same ordering.
+On the NS6II, **VIEW** opens or closes the list. Turn **BROWSE** to
+highlight a track and press the target deck’s **LOAD** button.
+
+**TAG LIST** shows Automix and **+ TAG** queues the selected song.
+Hiding the queue keeps the mix running. FX has
 each deck's three effects under it as cards, and the Beat FX and both
 decks' Color FX under the mixer. A Pad FX page on the pads plays an effect
 while a pad is held. A temporary dial shows the current value when you
 adjust trim, EQ, Color FX, beat effects or channel effects using touch or
 a mapped controller. It disappears about 1.35 seconds after a change.
-On iPad, automatic stem downloads on load are disabled. **+ HQ** on
-the Stems page requests high-quality separation and may download a large
-model the first time. The iOS downloader uses platform TLS and verifies
+
+Tap **SLIP** on an NS6II to enable stem controls on that side.
+**FX 1 / FX 2 / FX 3 / TAP** switch vocals, instruments, bass and drums
+on or off. A lit button means the part is audible. Tap **SLIP** again to
+restore the FX controls. Use **SHIFT + SLIP** for ordinary Slip and hold
+that combination for Quantize. SLIP with a jog still adjusts the grid.
+Fast separation uses Spleeter on the iPad, with a model download the
+first time. It starts at the play position and runs one track at a time.
+Changing songs while this mode is active prepares the new song.
+**+ HQ** on the Stems page requests HTDemucs separately and may
+download a large model the first time. The iOS downloader uses platform TLS and verifies
 the expected SHA-256. Ordinary local playback works without that model.
 NI STEM files use their embedded stems.
 Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
@@ -123,8 +129,7 @@ retains USB pair assignments when the speakers are selected.
 The Settings screen shows the output iPadOS plays
 through and its channels, the master's and the headphones' channel pairs
 (1-2 and 3-4 on a controller's own sound card, at first) and the buffer
-size. High-quality stems are made only when asked for (+ HQ), on the GPU
-through wgpu (Core ML is used on Macs only).
+size. High-quality separation runs only on request.
 
 Your Mac's library comes along in its backups. The desktop app backs the
 library up once a day (Settings › Library › Backups); put that backup
@@ -222,7 +227,9 @@ xcodebuild -project openDJ.xcodeproj -scheme openDJ -configuration Release \
 Install the resulting `Preview/Build/Products/Release-iphonesimulator/openDJ.app`
 with `xcrun simctl install <iPad-UDID> <app-path>`. Launch with
 `xcrun simctl launch <iPad-UDID> local.fundravers.fros.preview`.
-Use an empty preview container for the practice run. Prefix the launch
+For the optional practice run, add `FROS_PRACTICE_FIXTURES=1` to the
+Simulator build command and use an empty preview container. Device
+archives reject a Practice folder. Prefix the launch
 command with `SIMCTL_CHILD_FROS_SIM_CHECK=1 SIMCTL_CHILD_FROS_TABLET_OFFLINE=1 SIMCTL_CHILD_FROS_TABLET_NO_MIDI=1`
 and add `--console` after `launch` to run the Simulator-only check. It
 starts the bundled tracks at low level and logs UI and render intervals, position
@@ -242,17 +249,17 @@ produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
 
-Version 0.8.0 build 2 reached **Testing** in the internal group on
+Version 0.8.0 build 5 reached **Testing** in the internal group on
 December 16, 2026. In TestFlight, open **FR-OS** and tap **Update**
-if build 1 is installed. Use a new build number for later uploads.
+if an older build is installed. Use a new build number for later uploads.
 If automatic distribution is off, open the
 internal group's **Builds** tab and use **+** to assign the processed
 build. See [Apple's internal testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers).
 
 ### First hardware checks
 
-1. Start with the speakers low, play all four practice tracks and switch
-   views. Check the edges of the waveforms and Quantize controls.
+1. Start with the speakers low, load your own tracks and switch between
+   two and four channels. Check the edges of the waveforms and Quantize controls.
 2. Set a hot cue, relaunch and recall it. Load a local track, then check
    that a playing deck rejects replacement.
 3. Connect one powered controller at a time. Check deck layers, jogs,

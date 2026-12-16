@@ -14,16 +14,21 @@ The [NS6II User Guide, pp. 8–15](https://www.numark.com/images/product_downloa
 
 | Area | Actions |
 | --- | --- |
-| Transport | Deck selects 1/3 or 2/4. Play, Cue, Sync, Bleep, Scratch and Slip have Shift actions for cue stutter, return to start, unsync, keylock, elapsed/remaining and quantize. Shift + jog searches. Slip + jog shifts an unlocked grid. Strip search requires Shift during playback. |
+| Transport | Deck selects 1/3 or 2/4. Play, Cue, Sync, Bleep and Scratch have Shift actions for cue stutter, return to start, unsync, keylock and elapsed/remaining. SYNC follows the actual deck state. Shift + jog searches. Slip + jog shifts an unlocked grid. Strip search requires Shift during playback. |
 | Tempo and mixer | Pitch uses 14-bit input and pickup arrows. Shift + bend changes range. Gain, three-band EQ, momentary touch kills, filter, channel level, A/thru/B assignment, crossfader and contour target the shared mixer. PFL selects one channel or several by holding buttons together. |
-| Library | Browse turns scroll. Shift accelerates. Back selects folders and Area or the encoder press selects tracks. Load targets the indicated deck. View changes the panel. L. Prep adds to Automix. Shift + View, Back, Area or L. Prep sorts by BPM, title, key or artist. |
+| Library | VIEW opens the track list or returns to the players. Turn BROWSE to highlight a row, or hold SHIFT while turning to move five rows at a time by default. BACK goes to folders. Turn to select a folder and press the encoder or AREA to enter it. LOAD targets the indicated deck. L. PREP adds to Automix. |
+| Sort | Hold SHIFT and press VIEW for BPM, BACK for title, AREA for key, or L. PREP for artist. Repeat for descending order and again for the source order. The selected track stays highlighted, including duplicate entries. Tap SORT on the iPad for all five fields, including duration. Tap # to restore source order immediately. |
+| Stems | Tap SLIP to switch the top FX 1, FX 2, FX 3 and TAP buttons to vocals, instruments, bass and drums. A lit button indicates an audible part. Tap SLIP again to restore FX controls. The stem bank follows the selected layer. |
+| Slip | Tap SHIFT + SLIP to toggle normal Slip. Hold this combination for at least 550 ms to toggle Quantize. |
 | Cues | Successive presses select cues 1–8, cue with auto-loop, then 9–16. Shift + pad clears. Parameter changes loop length and Shift + Parameter steps the key. |
 | Auto / Roll | Toggle loops, then hold for slip rolls. Parameter shifts the size range within 1/16 to 64 beats. Shift + Parameter moves a loop by its length. |
-| Loop | Top row saves or triggers four loops per bank, sharing cue slots 9–12 and 13–16. Ordinary cues in those slots are protected. Shift + pad clears a saved loop. Bottom row sets in/out, toggles and retriggers. A third page adjusts key. |
+| Loop | Active loop pads brighten. The top row saves or triggers four loops per bank, sharing cue slots 9–12 and 13–16. Ordinary cues in those slots are protected. Shift + pad clears a saved loop. Bottom row sets in/out, toggles and retriggers. A third page adjusts key. |
 | Slicer | Moving and looping slices use the engine’s four- or eight-beat domain. Parameter adjusts repeat length, Shift + Parameter adjusts domain. Additional pages provide beat jumps and beat-grid controls. |
 | Sampler | Eight built-in samples, fixed or velocity-sensitive. Shift + pad stops playback. Custom sample loading from Files is outside this mapping. |
 | FX | Two banks, channel assignments, three slots, touch activation, effect selection with Shift, tempo tap and hold for automatic tempo. Shift + Beat changes control focus between three slots and slot 1. Encoder changes time division and its press requests one beat. Filter Roll varies roll size. Filter FX changes parameter 1 on enabled, assigned effects. |
 | Displays | The script emits BPM, pitch, duration and time via SysEx, with short messages for keylock, pitch range, pickup, platter, meters and pad lights. Verify actual graphics, colors and timing on both jog displays. |
+
+The [top FX row](https://www.numark.com/images/product_large/NS6II_ortho_3000x1875_web.jpg) doubles as a stem bank in FR-OS. Use Wi-Fi the first time to download the model. Load a track, tap SLIP and wait for the parts to light up. Separation happens on the iPad. Both drum bands switch together when the engine splits them. Returning to FX leaves the current mix in place.
 
 FR-OS uses its own effects and ranges. Single FX focuses controls on slot 1 and leaves any active effects in other slots running. The hardware mixer handles analog sources, microphone, booth, headphone mix and USB handoff. The tablet does not provide Serato Flip, licensed expansion behavior or NS6II timecode calibration. The inherited split-cue inversion workaround and 1,000-tick jog estimate need firmware-specific testing. No physical compatibility or latency guarantee follows from message replay.
 
@@ -34,6 +39,8 @@ Run from the repository root without opening controller ports.
 ```sh
 node --test crates/controllers/tests/ns6ii.test.cjs
 cargo test --locked -p opendj-tablet numark_ns6ii
+cargo test --locked -p opendj-tablet navigation::tests
+cargo test --locked -p opendj-tablet library::tests
 ```
 
 The script tests check device address coverage, handler lookup and simulated MIDI with the bundled prelude. The Rust tests use the controller runtime, engine registry and a short synthesized track in memory. Neither test measures CoreMIDI discovery, USB audio isolation or physical display behavior.

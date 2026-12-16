@@ -1,8 +1,84 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (5) iPad build
+
+Application source `0cc3ed9` adds USB export discovery, previews, NS6II
+stem controls and loop and SYNC indicators. Production builds no longer
+include practice audio. The older screenshots below show the previous
+waveform palette, loop overlay and sample tracks.
+Apple accepted the internal upload at 9:56 AM Central. The internal group
+showed **Testing** in App Store Connect at 10:00 AM Central.
+
+### Verification
+
+- The arm64 iPad archive passed strict signature, bundle, version, asset
+  and controller file checks. There was no Practice folder or bundled
+  music. The minimum system is iPadOS 16. The build used the iOS 26.5
+  SDK at optimization level 1 without debug symbols. The Slint build,
+  Rust formatting and a metadata-only iOS compilation of the tablet
+  test code passed. The database library links Apple CommonCrypto.
+- The 13 NS6II and 10 FLX10 simulated MIDI checks passed against the
+  files in the signed archive. NS6II assertions include the four deck layers, active and stored loops, the SYNC lamp,
+  switching the top FX rows into stem mode, returning to effects, PC
+  handoff and opening and closing the browser.
+- Eight drive and folder checks and 14 isolated import and browser checks
+  passed. Synthetic fixtures included an encrypted OneLibrary database
+  opened with SQLCipher using Apple CommonCrypto and an Engine DJ database.
+  Checks covered export discovery, read-only access, playlist order, duplicate
+  members, metadata and matching audio files to their analysis paths.
+- Two Rust tests for the preview parser passed with synthetic PWAV, PWV4
+  and PWV6 sections, truncated input and malformed sizes. A focused alpha
+  compositing check passed with the production waveform pixel math.
+- A lightweight stem worker test used a simulated engine and audio to check
+  waiting for decoding, starting near the play position, replacing the
+  song, switching back to FX and clearing the notice. The published
+  Spleeter and HTDemucs model URLs responded to HTTP HEAD. No model was
+  downloaded or run in this check.
+- Verify actual separation quality, heat, dropout behavior and preparation
+  times on the target iPad. Test the loop overlay, physical pad and SYNC
+  lights, USB authorization and reconnect, real-world database versions,
+  timing, master output and headphone cue before live use. The full native
+  suite, workspace Clippy and a fresh Simulator run remain outstanding.
+
+## 2026-12-16 · 0.8.0 (4) iPad build
+
+The signed device archive was built from `a4dc81f`. Xcode
+built for arm64, iPadOS 16 and later, with the 26.5 SDK, optimization
+level 1 and debug symbols disabled. The signature, app identifier, version,
+iPad device family, app assets, four stereo practice tracks and bundled
+controller files passed verification. There are 117 device definitions.
+Apple accepted the internal upload at 9:43 AM Central. App Store Connect
+showed **Testing** for the internal group at 9:49 AM Central.
+
+- All 18 simulated MIDI checks passed against the mapping files, device
+  definitions and scripts in the signed archive. The eight NS6II checks
+  cover VIEW, the encoder, all four LOAD buttons, four SHIFT sort shortcuts,
+  overlapping SHIFT presses and the VIEW light during a sort. The ten
+  DDJ-FLX10 checks include jog, loop, stems, tempo, FX and fader start.
+  These checks used Node and simulated engine controls.
+- Three standalone navigation tests passed for panel state, folder focus,
+  the encoder, empty lists, bounds and controller column IDs.
+- Thirteen checks passed in an isolated library and mapping harness. It
+  used the listing code with stand-ins for track and UI dependencies.
+  The tests cover ascending and descending order, returning to the source
+  order, missing fields and selection when a song appears twice.
+- The Slint compiler and Rust formatting checks passed. The tablet test
+  code type-checked against the iOS dependencies. The full test suite
+  and workspace Clippy were not run for this build.
+
+The Simulator screenshots below predate the SORT menu and new data
+column. Validate touch targets and physical controls together on iPad.
+With a repeated track selected, press SHIFT + VIEW three times to check
+ascending BPM, descending BPM and original order. Turn BROWSE one click
+and press LOAD on the idle deck. Its title should match the highlighted
+row. Hold SHIFT with BACK, AREA or L. PREP to check title, key or artist.
+Check the TIME option on the iPad and use # to reset the order.
+
 ## 2026-12-16 · 0.8.0 (3) iPad build
 
-The application source for this build is `c238b12`. The implementation
+The application source for this build is `c238b12`. Apple accepted
+the upload at 9:33 AM Central. App Store Connect showed **Testing**
+for the internal group by 9:37 AM Central. The implementation
 uses the supplied references for the player and track browser, with
 additional touch transports, mixer, FX, source and audio settings.
 The renderings use practice audio, the actual engine and simulated iPad
