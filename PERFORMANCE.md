@@ -1,5 +1,88 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (6) iPad build
+
+Application source `bde6bce` adds independent USB libraries, grouped NS6II
+stem controls, the channel fader load setting, automatic return to
+Waveform, online source tests and waveform drawing changes.
+
+### Waveform drawing
+
+The scrolling renderer reuses overlapping columns in both directions.
+The tablet skips hidden scrolling waveforms, avoids unnecessary deck
+model updates and refreshes slower-changing stem indicators separately.
+The audio buffer default remains 512 frames.
+
+| Drawing mode | Full redraw | Reuse on scroll |
+| --- | ---: | ---: |
+| 3-Band | 3.166 ms | 0.118 ms |
+| RGB | 1.480 ms | 0.090 ms |
+
+These are mean CPU times per waveform on an arm64 Mac. The isolated test
+advanced a 2400 × 148 waveform at simulated 60 Hz over 80 frames. It used
+a constant tempo, one level of waveform data and a substitute shared
+pixel buffer. Twelve checks and 5,000 randomized pixel comparisons
+passed. The numbers exclude screen presentation, GPU uploads and music
+playback. They cannot establish an iPad frame rate.
+
+### Verification
+
+- The signed arm64 iPad archive passed the bundle, version, iPad family,
+  signature, app assets and controller checks. It contains 117 device
+  definitions and no practice music. The minimum OS is iPadOS 16.
+  Rust formatting, Slint compilation and a metadata-only compilation
+  of tablet test code for the iOS device target passed.
+- The controller scripts packaged in the archive passed 33 simulated
+  MIDI checks, 18 for NS6II and 15 for DDJ-FLX10. Four navigation tests
+  passed. Ten drive and folder checks and a simulated two-drive lifecycle
+  covered access and reconnect behavior. Seven listing tests and three
+  isolated browser simulations exercised 100 source switch cycles,
+  duplicate playlist positions, sorting, rescans and changed USB roots.
+- Eight isolated checks of the browser return logic passed with simulated
+  window, layer, file and loader states. They included loading a new
+  song, reloading the same file, a blocked load, a slow or unreadable
+  file, selecting another source, changing panels and a different file
+  finishing first.
+- Two isolated tests with the control registry and a simulated engine
+  checked the load rule and per-deck reset. A playing deck was protected
+  at one fader step above zero and with the other channel at zero. With
+  the setting disabled, zero also blocked a playing deck. Stem levels,
+  mutes and sends reset with EQ reset disabled. Two worker tests and
+  one isolated stem playback position check passed.
+- Six provider link tests, four direct audio request checks and nine
+  isolated decode and streaming checks passed on the Mac. These included
+  cancellation, file and frame limits, WAV and AIFF. The SoundCloud web
+  search probe returned HTTP 200 and TIDAL returned HTTP 403 on this Mac.
+  Verify both provider pages on iPad. See [online testing](docs/ipad-streaming.md)
+  for the scope of the provider links and direct file playback.
+
+### Priorities for the iPad
+
+1. At low output, test LOAD with the target fader raised and at zero
+   using touch and the controller. Raise it again during a slow file
+   open. Check the paused replacement, active deck layer, return to Waveform
+   and the **Never** option after relaunch. Verify master and cue isolation.
+2. Alternate between [USB 1 and 2](docs/ipad-usb.md) with different
+   playlist sorts during playback. Check that playing decks stay on the
+   original source. Try reconnecting the inactive drive.
+3. Use [SLIP and FX1–3](docs/ns6ii-ipad.md) on the NS6II. Compare the
+   lights with the audible parts, reload the same song, then load another
+   song. Check for a full mix on the new load and unchanged stems on the
+   other deck. Measure model preparation time and listen for leakage.
+4. Record displayed frame intervals, audio underruns, input delay, memory
+   and thermal behavior with four decks, scrolling, seeking, USB scans and
+   separation. Check 2 CH and 4 CH on a smaller screen.
+
+No physical iPad or controller run, model quality measurement, full
+workspace tests, Clippy or new Simulator capture was performed for this
+build. [Layout previews](docs/screenshots/ipad/build-6) use Slint
+Viewer 1.18.1 and simulated data. The [Simulator screenshots](docs/screenshots/ipad/build-3)
+are from build 3. At 1032 × 770 the desktop viewer sometimes shortened
+the time readout. The older iPad Simulator capture shows the full clock.
+A rescan in build 6 can return to All Tracks when the selected folder
+is hidden under a collapsed parent. Expand the parent before switching
+USBs to preserve the open subfolder.
+
 ## 2026-12-16 · 0.8.0 (5) iPad build
 
 Application source `0cc3ed9` adds USB export discovery, previews, NS6II

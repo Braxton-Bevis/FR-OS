@@ -5,16 +5,16 @@ after installation. It opens in **2 CH** with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
-See the [Simulator measurements](../../PERFORMANCE.md) and
-[landscape screenshots](../../docs/screenshots/ipad/build-3). iPad requests
+See the [performance notes](../../PERFORMANCE.md), [build 6 layout previews](../../docs/screenshots/ipad/build-6) and
+[build 3 Simulator screenshots](../../docs/screenshots/ipad/build-3). iPad requests
 a 512-frame buffer by default. Change it in **MENU → Audio Output**.
 
 ## First session on iPad
 
 Accept the internal invitation and open **TestFlight → FR-OS → Install**
-or **Update** on the iPad. Build 5 opens without sample music. Connect
-your own drive, then tap **SOURCE → Choose folder** and choose its root
-in Files. You can also copy audio into **On My iPad → FR-OS**.
+or **Update** on the iPad. FR-OS opens without sample music. Connect
+your drive, tap **SOURCE → USB 1 → Choose USB 1 in Files** and choose
+its root. Repeat with **USB 2** for a second drive. You can also copy audio into **On My iPad → FR-OS**.
 
 The iPad starts on **Waveform**. The layout follows the [XDJ-RX3
 display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
@@ -48,16 +48,26 @@ grid on resume or after a jog, scratch or scrub. It can take a few beats
 to settle. Tap SYNC off to keep a deliberate offset. The engine needs an
 accurate beat grid on each track. Changing tracks can change the leader.
 
-**SOURCE** grants access to a folder. Its name appears as FR-OS scans.
+**SOURCE** lists both USB slots and the local iPad library. Select a row
+and press **Use** or its arrow. Its name and number appear on the player.
+The USB keys beside **SORT** switch libraries without replacing loaded
+tracks. During a session each library retains its category, selection,
+search and sort order. See [the USB guide](../../docs/ipad-usb.md).
 **FOLDER** includes recognized USB playlists and physical folders.
-**RESCAN** refreshes the list without replacing the tracks on the decks.
-The app tries to reopen the saved folder and scan it automatically
-on reconnect. Pause a deck before loading a replacement.
+**RESCAN** refreshes the list. The app tries to reopen the saved folders
+on reconnect. For provider pages or direct links to your own audio, see
+[Online sources](../../docs/ipad-streaming.md).
+
+Loading into a playing deck is allowed by default only at zero on that
+channel’s volume fader. To require a paused deck, set **MENU → Load on
+a playing deck → Never**. The master volume and the crossfader do not
+qualify. An accepted song starts paused. The browser returns to Waveform
+when the replacement reaches the deck.
 
 - Tap the lower **DECK** number to switch 1/3 or 2/4. In **4 CH**, tap
   a waveform to choose that side's active player. A green dot shows playback.
 - **BROWSE** opens the full track table. Select a song to show **LOAD**
-  for the two active players. A double tap uses a paused deck. Tap
+  for the two active players. A double tap prefers a paused deck. Tap
   **WAVEFORM** at the top left to return. In 4 CH, tap a deck number at
   the bottom to change which layer its LOAD button targets.
 - **PLAYLIST** opens the playlist list. The rail also groups by artist,
@@ -95,14 +105,18 @@ adjust trim, EQ, Color FX, beat effects or channel effects using touch or
 a mapped controller. It disappears about 1.35 seconds after a change.
 
 Tap **SLIP** on an NS6II to enable stem controls on that side.
-**FX 1 / FX 2 / FX 3 / TAP** switch vocals, instruments, bass and drums
-on or off. A lit button means the part is audible. Tap **SLIP** again to
+**FX1** switches bass and the full drum kit together. **FX2** switches
+instruments and **FX3** switches vocals. **TAP** restores all parts.
+A lit group means all its parts are on. **STATUS → STEMS** provides four
+independent parts on the iPad. Tap **SOLO**, then a part, to isolate it.
+Tap **ALL** for the original mix. Every new load clears stem mutes and
+effects and restores each level to unity on that deck. Tap **SLIP** again to
 restore the FX controls. Use **SHIFT + SLIP** for ordinary Slip and hold
 that combination for Quantize. SLIP with a jog still adjusts the grid.
 Fast separation uses Spleeter on the iPad, with a model download the
 first time. It starts at the play position and runs one track at a time.
 Changing songs while this mode is active prepares the new song.
-**+ HQ** on the Stems page requests HTDemucs separately and may
+**MIXER → Stems → + HQ** after the initial separation requests HTDemucs separately and may
 download a large model the first time. The iOS downloader uses platform TLS and verifies
 the expected SHA-256. Ordinary local playback works without that model.
 NI STEM files use their embedded stems.
@@ -260,8 +274,11 @@ build. See [Apple's internal testing instructions](https://developer.apple.com/h
 
 1. Start with the speakers low, load your own tracks and switch between
    two and four channels. Check the edges of the waveforms and Quantize controls.
-2. Set a hot cue, relaunch and recall it. Load a local track, then check
-   that a playing deck rejects replacement.
+2. Set a hot cue, relaunch and recall it. Try replacing a playing track
+   with the channel fader raised, then at zero. Only the second load
+   should succeed and return to Waveform with the new track paused.
+   Set **MENU → Load on a playing deck → Never** and retry at zero.
+   The track should keep playing and the browser should stay open.
 3. Connect one powered controller at a time. Check deck layers, jogs,
    pads and LEDs. Verify master and headphone cue separately at low level
    before connecting to a PA. Repeat after reconnecting the USB cable.
@@ -270,13 +287,14 @@ build. See [Apple's internal testing instructions](https://developer.apple.com/h
 
 ## Music
 
-Tap **Source → Choose folder**, then select a folder in iCloud Drive,
-On My iPad or a USB drive. For a rekordbox export choose the drive root
+Open **SOURCE**, select an empty USB slot and tap **Choose USB 1 in Files**
+or **Choose USB 2 in Files**. Pick a folder in iCloud Drive, On My iPad
+or a USB drive. For a rekordbox export choose the drive root
 containing both **PIONEER** and **Contents**. See the [USB and playlist
 guide](../../docs/ipad-usb.md) for supported formats and reconnect steps.
-FR-OS remembers the selected folder when permitted and reads subfolders.
+FR-OS remembers both selected folders when permitted and reads subfolders.
 Tracks in iCloud Drive that aren't on the iPad yet show **iCloud** as their
-length and download in the background; they load once they're here. Pick
+length and download in the background. Try loading again once the file arrives. Pick
 a smaller folder if the iPad is short of space.
 
 Or copy tracks into **Files › On My iPad › FR-OS** (from a Mac: Finder ›

@@ -1,23 +1,28 @@
-# Using a USB library on iPad
+# Using two USB libraries on iPad
 
-Connect the drive. In FR-OS tap **SOURCE → Choose folder**. Select the drive under **Locations** in Files and open its top folder. For a rekordbox USB that folder should contain both **PIONEER** and **Contents**. iPadOS grants access to the selected folder and its descendants.
+## Assign drives
 
-The drive name appears as FR-OS scans. If Files hides the volume label, FR-OS uses the selected folder name. Open **FOLDER** for the export playlists and physical directories together, or **PLAYLIST** for just the lists.
+1. Connect the drives to the iPad or a powered hub. Tap **SOURCE**. Highlight **USB 1**, press **Choose USB 1 in Files** and select the first drive under **Locations**. Open the top folder containing both **PIONEER** and **Contents** for a rekordbox export.
+2. Repeat for **USB 2**. A folder remembered from an earlier build occupies USB 1. Use **Replace USB 1** or **Replace USB 2** to reassign one slot. Canceling Files leaves the current selection in place.
+3. Wait for the scan. Each slot shows the drive name or, when unavailable, the selected folder name. The information panel shows track and playlist counts after a scan. A dash means the count is unavailable.
 
-- Dismissing a prompt or canceling the folder picker keeps the current library. If Files refuses access, choose the folder again.
-- FR-OS tries to remember the most recent usable folder. A **Temporary access** notice means the current selection could not be saved for the next launch.
-- A missing source leaves the existing track list in place. Reconnect the drive with FR-OS open. The app tries to reopen the latest saved folder and rescan it automatically. If permission has expired, choose the folder again. Scans leave loaded decks alone. Keep the drive connected while playing tracks that need it.
+## Switch while mixing
+
+- The [XDJ-RX3 manual, pages 22–23 and 36–37](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=22) separates source selection, browsing and loading. In FR-OS the blue highlight lets you inspect a device. **Selected** marks the source currently feeding the browser. Tap **Use USB 1**, **Use USB 2** or the row arrow. A mapped browse encoder can highlight the source and its press can select it. BACK dismisses the source screen.
+- In a track list, switch directly with the USB keys beside **SORT**. The active slot determines which library you sort. The app restores the folder, selected song, query and sort direction for each source during the session. A rescan checks for changes in the background. On a track list **MENU** also offers sorting and access to **Settings**.
+- Both drives can stay attached. Switching sources leaves the loaded decks alone. Check the player’s drive number before removing media. Keep a drive connected while its songs are needed. The iPad slot switch does not perform the RX3’s hardware USB STOP operation.
+- If Files won’t save access, the app shows **Temporary access**. Choose that folder again at the next launch. Reconnecting the active drive prompts a rescan. Reconnecting the other one leaves the active library in place.
 
 ## Loading a track
 
 1. Tap **PLAYLIST** and choose a list, or tap **BROWSE** and use **TRACK**, **ARTIST**, **ALBUM**, **KEY** or **FOLDER**. The two deck overviews stay at the bottom. Use **SEARCH** to filter the current selection.
-2. Tap a track. The blue row shows **LOAD** for the active left and right players. Check the numbers, pause the destination deck and tap its **LOAD** button. In 4 CH, tap the bottom deck number to change the destination on that side.
-3. Tap **WAVEFORM** at the top left to return to the players. Check the title and cue point before pressing Play. On an NS6II, VIEW opens and closes the browser. Turn BROWSE to move, press it to enter a folder and use the destination deck’s LOAD button.
+2. Tap a track. The blue row shows **LOAD** for the active left and right players. Check the numbers, then tap the destination deck’s **LOAD** button. The deck must be paused or its own channel fader must be at zero. Use **MENU → Load on a playing deck → Never** to require pause. A double tap prefers an idle deck. In 4 CH, tap the bottom deck number to change the destination on that side.
+3. The browser returns to Waveform after a successful load. A blocked load keeps it open. Check the title and cue point before pressing Play. On an NS6II, VIEW opens and closes the browser. Turn BROWSE to move, press it to enter a folder and use the destination deck’s LOAD button.
 
 ## Playlists
 
 - For a legacy rekordbox USB, choose the root containing **Contents** and **PIONEER**. The reader matches tracks to the legacy `PIONEER/rekordbox/export.pdb` database, including title, artist, tempo, key and nested playlists. It leaves the drive untouched.
-- Choosing only **Contents** limits the app to songs and playlist files within that folder. Use **Source → Choose folder** to grant access to the root later.
+- Choosing only **Contents** limits the app to songs and playlist files within that folder. Use **SOURCE → Replace USB 1** or **Replace USB 2** to grant access to the root later.
 - Local M3U and UTF-8 M3U8 playlists are matched to files found inside the selected folder. Paths outside the selection and network streams are skipped.
 - Folders and playlist names are sorted naturally, so Set 2 comes before Set 10. Playlist order and repeated tracks are retained. Tap **#** to restore the source order after sorting.
 - The iPad checks for OneLibrary / Device Library Plus (`exportLibrary.db`), legacy rekordbox (`export.pdb`) and Engine DJ (`Database2/m.db`). It uses read-only access. A recognized OneLibrary export with playlist entries takes precedence over the legacy index on the same drive. Unrecognized layouts fall back to available audio folders.
@@ -28,4 +33,4 @@ The drive name appears as FR-OS scans. If Files hides the volume label, FR-OS us
 
 With a physical iPad, test an already connected drive, a new attachment, picker cancellation, app relaunch and reconnect after moving the drive to another port. Repeat after revoking the Files permission. Confirm an unrelated drive never replaces the active library.
 
-The app checks the saved folder about every two seconds in the foreground. Two failed checks trigger **Source unavailable**. iPadOS does not reliably list unselected drives for apps, so use **SOURCE** for a new drive. The [system directory picker and security-scoped bookmarks](https://developer.apple.com/documentation/uikit/providing-access-to-directories) control access. No prompt grants access on its own.
+The app checks the two saved folders about every two seconds in the foreground. Two failed checks trigger **Source unavailable**. iPadOS does not reliably list unselected drives for apps, so use **SOURCE** for a new drive. The [system directory picker and security-scoped bookmarks](https://developer.apple.com/documentation/uikit/providing-access-to-directories) control access. No prompt grants access on its own.
