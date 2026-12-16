@@ -3,7 +3,7 @@
 //!
 //! The desktop app draws its waveforms with wgpu through Slint's GPU
 //! interop. That interop isn't known to work with the Skia renderer Slint
-//! uses on iPadOS, and two small images a frame are cheap, so the tablet
+//! uses on iPadOS, so the tablet
 //! draws them itself, as the desktop's shader does
 //! (`crates/waveform/src/waveform.wgsl`): its looks (RGB in either palette,
 //! 3-Band and Mono), the headroom on the large waveforms, RGB's grey fade
@@ -76,9 +76,9 @@ const fn rgb(hex: u32) -> [f32; 3] {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Style {
     /// One shape coloured by the balance of the bands.
-    #[default]
     Rgb,
     /// Low, mid and high as stacked shapes.
+    #[default]
     Bands,
     /// One tint, dim where the lows lead, near white where the highs do.
     Mono,
@@ -101,7 +101,7 @@ impl Look {
 }
 
 impl Look {
-    /// The look picked last time, from the config folder; RGB otherwise.
+    /// The look picked last time, from the config folder, defaulting to three bands.
     pub fn saved() -> Self {
         let text = look_file()
             .and_then(|f| std::fs::read_to_string(f).ok())
@@ -134,9 +134,9 @@ impl Look {
     fn parse(text: &str) -> Self {
         let mut words = text.split_whitespace();
         let style = match words.next() {
-            Some("bands") => Style::Bands,
+            Some("rgb") => Style::Rgb,
             Some("mono") => Style::Mono,
-            _ => Style::Rgb,
+            _ => Style::Bands,
         };
         let palette = words
             .next()
@@ -741,6 +741,8 @@ mod tests {
             let (style, palette) = look.picks();
             assert_eq!(Look::from_picks(style, palette), look);
         }
+        assert_eq!(Look::parse("").style, Style::Bands);
+        assert_eq!(Look::parse("rgb 0").style, Style::Rgb);
         assert_eq!(Look::parse("nonsense 9"), Look::default());
     }
 

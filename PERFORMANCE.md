@@ -1,0 +1,118 @@
+# FR-OS performance evidence
+
+**2026-12-15 · Windows laptop · engineering preview only**
+
+In the single-display NS6II demo, the Windows receiver reported 58.7–59.9
+frames per second across the first 20 seconds with a 60 Hz capture limit.
+The previous two-screen bridge capped delivery at 25 Hz. These samples count
+decoded frames, including repeated images. They do not measure unique scene
+updates, display scanout, controller-to-sound latency or speaker audibility.
+The engine reported 48 kHz with 512 frames per callback. An uncached M4A
+from the USB finished analysis on deck 1 in 3.99 seconds. Windows opened
+the Realtek speakers and received NS6II MIDI. The drive was mounted read-only.
+
+## Earlier dual-display measurements
+
+The full upstream desktop executable and the separate FR-OS client built on Ubuntu 26.04 LTS in WSL2. Tests below measure the FR-OS executable. It uses the openDJ engine with an ALSA PulseAudio bridge to WSLg. Two Xvfb windows were 1280×800 each. The Slint software renderer, selected dependencies, engine and FR-OS crate were optimized in the development build. These are neither release benchmarks nor measurements on the target AMD hardware.
+
+## Browser update
+
+The twelve-row browser passed multi-page navigation, cross-window session
+tags, local file search, byte-preserving load, protected load, key matching,
+BPM range and ordering, and played-history checks. In WSL stereo mode the
+test rejected preview while decks were playing. It then measured preview
+position advancement and nonzero mixed samples while all decks were paused.
+Physical cue output remains unverified.
+
+## Single-screen regression checks
+
+The background test run used a private Xvfb display, disabled sound and
+hardware discovery, and ran at low scheduling priority. The single-screen
+test exercised two and four equal-height rows, a focused player, five
+distinct zoom spans and a four-bar reset. It verified cue banks A–H and
+I–P, five tempo ranges, the deck 4 play/pause and cue targets, waveform
+movement after hiding and restoring that deck, duplicate file handling,
+and a live import with spaces and a non-ASCII name. A separate surface
+test decoded 84 frames in controller-wait mode and switched to four rows
+through the Windows input protocol. Seven Rust tests and the original
+dual-screen suite passed. These checks do not establish four-deck frame
+rates under a physical controller or a latency bound.
+
+At 48 kHz and 512 frames, a 12.010-second run recorded 576,631 stereo
+frames and 623 timer updates with zero engine overloads. A 6.009-second
+repeat reached four-deck readiness in 342 ms with cached analysis. It
+measured 19.52 ms median and 20.57 ms p95 UI intervals, 8% peak callback
+load and zero overloads. Test processes used 8.97 CPU seconds over
+10.80 seconds elapsed with 314 MiB peak RSS. These tests switch between
+views and do not characterize a large music library.
+
+Two earlier browser test starts logged ALSA delay errors before the audio
+stream stabilized. Increasing warmup from 100 to 300 ms did not prevent
+them. The two final runs used the original 100 ms and showed no such errors.
+Cold-start reliability is still open.
+
+## Updated performance screen
+
+The centered three-band layout passed a 10.012-second four-deck capture
+run at 48 kHz and 512 frames. All four positions advanced by 10.024 seconds.
+The engine produced 481,151 stereo frames with zero reported overloads and
+11% peak callback load. The WSLg monitor peaked at 7,648/32,768. Time from
+engine and window creation to cached track readiness was 353 ms. The test
+processes used 14.03 CPU seconds over 13.66 seconds of wall time, with
+314 MiB peak resident memory. The UI recorded 445 timer updates (44.4/s
+including PNG captures), with a median interval of 21.45 ms and p95 of
+23.95 ms. The 60 fps objective remains open.
+
+The interaction test covered the new tool tabs and pad restoration, both
+layers, resizing and independent browsing. The engine test also confirmed
+a one-semitone shift, reset, and an eight-beat jump of 3.75 seconds at
+128 BPM without changing the hidden deck's pitch or jump size.
+
+The table and 40-second run below describe the earlier layout.
+
+## Reproduction
+
+```bash
+source fros/env.sh
+cargo --config fros/dev.toml build --locked -p fr-os
+for n in 128 256 512; do
+    FROS_BUFFER=$n FROS_SECONDS=10 bash fros/verify-audio.sh
+done
+FROS_BUFFER=512 FROS_CAPTURE=docs/screenshots FROS_SECONDS=40 bash fros/verify-audio.sh
+```
+
+The client loads two original 44.1 kHz stereo WAVs twice each. All four deck positions advance during the timed interval. The test changes layers using the virtual FLX10, browses on one side, opens diagnostics on the other and tries a protected seek and replacement. It checks mixed PCM and uses a dedicated per-stream Pulse monitor matched by process ID to verify that nonzero samples reached WSLg. After playback it checks a paused seek, phase view, active loop and a successful replacement while preserving the other layer.
+
+| Requested frames at 48 kHz | Cached four-deck readiness | UI interval median / p95 | UI ticks | Engine overloads | Peak callback load | Peak Pulse sample / 32768 | CPU¹ | Max RSS |
+|---|---|---|---|---|---|---|---|---|
+| 128 | 348 ms | 19.06 / 21.09 ms | 526 | 0 | 23% | 4,125 | 107% | 305.7 MiB |
+| 256 | 342 ms | 19.06 / 20.74 ms | 529 | 0 | 17% | 4,941 | 105% | 305.4 MiB |
+| 512 | 342 ms | 19.11 / 20.72 ms | 527 | 0 | 9% | 7,395 | 104% | 306.7 MiB |
+
+¹ CPU uses accumulated child user and system time divided by test wall time. 100% represents one logical CPU. This includes startup, monitor and teardown, excludes the display server and Windows, and is approximate. Peak resident size is the largest child RSS. Readiness starts after engine and window construction, with cached analysis. It excludes WSL boot and initial fixture generation. The original first run analyzed the two songs on four channels in roughly 1.37–1.62 seconds per job.
+
+UI intervals are timer-to-timer elapsed time in the app, **not presented frames**. About 53 updates per second in this sample falls short of the 60 fps target. Capture runs include PNG encoding on the UI thread and are excluded from the table. The engine's overload counter includes reported xruns and late or over-budget callbacks. Downstream Windows buffering can mask or add problems. The nominal 2.7, 5.3 and 10.7 ms periods are not measured speaker latency. No microphone, analogue loopback or physical controller was used.
+
+## Four-deck capture run
+
+During a separate 40-second run at 512 frames, all four transports advanced
+40.013 seconds. The engine delivered 1,920,512 stereo frames with zero
+reported overloads and a peak callback load of 16%. The WSLg stream monitor
+measured a peak sample of 7,486 out of 32,768. The UI recorded 2,034 timer
+updates (50.85 per second), with a median interval of 19.21 ms and a 95th
+percentile of 21.44 ms. This run includes screenshot capture.
+
+The Windows launcher also opened both windows side by side at 1205×753 on
+the laptop to fit the available desktop. The screenshots use the full
+1280×800 design resolution.
+
+## Findings and limitations
+
+- The first software build measured roughly 52 ms median UI updates. Optimizing Slint's core, software renderer, winit backend and buffer conversion reduced that interval. Forced D3D12 with the OpenGL renderer logged a device removal. Leave software rendering enabled on this WSLg configuration.
+- Some early WSLg starts logged ALSA `snd_pcm_avail_delay` I/O errors. The launcher now warms the bridge with 100 ms of digital silence and requests 512 frames by default. Earlier verification also sometimes waited indefinitely for one demo position, producing a silent test. The client now checks published positions and retries the initial demo seek for a bounded time, yielding to explicit transport input. The final three runs above showed no ALSA errors. These results cannot establish a failure rate for cold boots.
+- Five client unit tests and four upstream FLX10 tests passed, including synthetic jog-display packets. The Xvfb interaction test checked distinct windows, keyboard search, a separate WAV in a folder with spaces, unchanged source bytes, side isolation, layer restoration and resizing to 960×600. The independent WAV fixture is silent and verifies loading. The two music fixtures verify actual sound output.
+- AI model preparation, standalone display presentation rate, sample-accurate latency, idle usage on the mini PC, controller unplug behavior and boot time remain unmeasured. There is no evidence yet for a 15-second appliance boot or an uninterrupted professional set.
+
+## Next qualification
+
+Use four different long files on native Linux. Log hardware, kernel, interface firmware, negotiated rate, period count, CPU governor, renderer, thermal limits, memory and callback counters. Exercise both outputs and both touch panels while searching large catalogues, swapping USB drives, applying effects and changing layers. Repeat with prepared stems, then with background separation. Compare original audio against loopback for discontinuities and measure round-trip latency. Run for multiple hours and retain failure traces. Confirm master and headphone isolation independently at every change of configuration.

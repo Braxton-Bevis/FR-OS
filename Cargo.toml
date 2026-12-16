@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/control", "crates/mcp", "crates/engine", "crates/controllers", "crates/mapping", "crates/mapping-wasm", "crates/waveform", "crates/library", "crates/library-bench", "crates/export", "crates/plugins", "crates/plugin-host", "crates/plugin-host/test-plugin", "crates/plugin-host/test-vst3", "crates/separation", "crates/stem-bench", "crates/phrase-bench", "crates/script", "crates/skin", "crates/skin-wasm", "crates/remote", "crates/osc", "crates/timecode", "crates/broadcast", "crates/app", "crates/ui", "crates/karaoke-render", "crates/tablet", "crates/studio", "crates/studio-engine", "crates/push", "crates/screens"]
+members = ["fros", "crates/control", "crates/mcp", "crates/engine", "crates/controllers", "crates/mapping", "crates/mapping-wasm", "crates/waveform", "crates/library", "crates/library-bench", "crates/export", "crates/plugins", "crates/plugin-host", "crates/plugin-host/test-plugin", "crates/plugin-host/test-vst3", "crates/separation", "crates/stem-bench", "crates/phrase-bench", "crates/script", "crates/skin", "crates/skin-wasm", "crates/remote", "crates/osc", "crates/timecode", "crates/broadcast", "crates/app", "crates/ui", "crates/karaoke-render", "crates/tablet", "crates/studio", "crates/studio-engine", "crates/push", "crates/screens"]
 exclude = ["third_party"]
 
 [workspace.package]
@@ -11,6 +11,13 @@ license = "GPL-2.0-or-later"
 # Decoding, analysis and synthesis are far too slow unoptimised, even in tests.
 [profile.dev.package.opendj-engine]
 opt-level = 2
+
+[profile.dev.package.fr-os]
+opt-level = 2
+
+# Both resizable development displays can use software rendering on WSLg.
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 3
 
 [profile.dev.package.symphonia-core]
 opt-level = 2

@@ -20,6 +20,184 @@
   ],
   "rows": [
     {
+      "control": "deck1.page_hotcue_prev",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.page_hotcue_next",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.page_sampler_prev",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.page_sampler_next",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "mixer.ch1.fader.fader_start_play",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "mixer.ch1.fader.fader_start_cue",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "mixer.ch1.fader.fader_start_sync",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.key_sync.long_press",
+      "bind": "[Channel1],keylock",
+      "options": [
+        "button"
+      ],
+      "description": "KEY SYNC held - toggle master tempo"
+    },
+    {
+      "control": "deck2.page_hotcue_prev",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.page_hotcue_next",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.page_sampler_prev",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.page_sampler_next",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "mixer.ch2.fader.fader_start_play",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "mixer.ch2.fader.fader_start_cue",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "mixer.ch2.fader.fader_start_sync",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.key_sync.long_press",
+      "bind": "[Channel2],keylock",
+      "options": [
+        "button"
+      ],
+      "description": "KEY SYNC held - toggle master tempo"
+    },
+    {
+      "control": "deck1.page_hotcue_prev.deck_3",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.page_hotcue_next.deck_3",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.page_sampler_prev.deck_3",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.page_sampler_next.deck_3",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "mixer.ch3.fader.fader_start_play",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "mixer.ch3.fader.fader_start_cue",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "mixer.ch3.fader.fader_start_sync",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.key_sync.deck_3_long_press",
+      "bind": "[Channel3],keylock",
+      "options": [
+        "button"
+      ],
+      "description": "KEY SYNC held - toggle master tempo"
+    },
+    {
+      "control": "deck2.page_hotcue_prev.deck_4",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.page_hotcue_next.deck_4",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.page_sampler_prev.deck_4",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.page_sampler_next.deck_4",
+      "js": "PioneerDDJFLX10.page",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "mixer.ch4.fader.fader_start_play",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "mixer.ch4.fader.fader_start_cue",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "mixer.ch4.fader.fader_start_sync",
+      "js": "PioneerDDJFLX10.channelStart",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.key_sync.deck_4_long_press",
+      "bind": "[Channel4],keylock",
+      "options": [
+        "button"
+      ],
+      "description": "KEY SYNC held - toggle master tempo"
+    },
+    {
+      "control": "master_cue",
+      "js": "PioneerDDJFLX10.masterCue",
+      "group": "[Master]",
+      "description": "Monitor master only, press again to restore the previous headphone mix"
+    },
+    {
       "control": "load_1",
       "js": "PioneerDDJFLX10.browsePressed",
       "group": "[Channel1]",
@@ -1170,42 +1348,50 @@
     },
     {
       "control": "deck1.pad1",
-      "bind": "[Channel1],hotcue_1_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 1 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad2",
-      "bind": "[Channel1],hotcue_2_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 2 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad3",
-      "bind": "[Channel1],hotcue_3_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 3 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad4",
-      "bind": "[Channel1],hotcue_4_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 4 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad5",
-      "bind": "[Channel1],hotcue_5_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 5(DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad6",
-      "bind": "[Channel1],hotcue_6_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 6 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad7",
-      "bind": "[Channel1],hotcue_7_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 7 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad8",
-      "bind": "[Channel1],hotcue_8_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 8 (DECK1) HOT CUE MODE - press - set hotcue"
     },
     {
@@ -1578,42 +1764,50 @@
     },
     {
       "control": "deck1.pad1.hot_cue_shift",
-      "bind": "[Channel1],hotcue_1_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 1 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad2.hot_cue_shift",
-      "bind": "[Channel1],hotcue_2_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 2 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad3.hot_cue_shift",
-      "bind": "[Channel1],hotcue_3_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 3 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad4.hot_cue_shift",
-      "bind": "[Channel1],hotcue_4_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 4 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad5.hot_cue_shift",
-      "bind": "[Channel1],hotcue_5_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 5 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad6.hot_cue_shift",
-      "bind": "[Channel1],hotcue_6_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 6 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad7.hot_cue_shift",
-      "bind": "[Channel1],hotcue_7_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 7 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad8.hot_cue_shift",
-      "bind": "[Channel1],hotcue_8_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel1]",
       "description": "PAD 8 +SHIFT (DECK1) HOT CUE MODE - press - delete hotcue"
     },
     {
@@ -1774,42 +1968,50 @@
     },
     {
       "control": "deck2.pad1",
-      "bind": "[Channel2],hotcue_1_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 1 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad2",
-      "bind": "[Channel2],hotcue_2_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 2 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad3",
-      "bind": "[Channel2],hotcue_3_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 3 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad4",
-      "bind": "[Channel2],hotcue_4_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 4 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad5",
-      "bind": "[Channel2],hotcue_5_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 5 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad6",
-      "bind": "[Channel2],hotcue_6_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 6 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad7",
-      "bind": "[Channel2],hotcue_7_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 7 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad8",
-      "bind": "[Channel2],hotcue_8_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 8 (DECK2) HOT CUE MODE - press - set hotcue"
     },
     {
@@ -2182,42 +2384,50 @@
     },
     {
       "control": "deck2.pad1.hot_cue_shift",
-      "bind": "[Channel2],hotcue_1_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 1 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad2.hot_cue_shift",
-      "bind": "[Channel2],hotcue_2_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 2 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad3.hot_cue_shift",
-      "bind": "[Channel2],hotcue_3_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 3 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad4.hot_cue_shift",
-      "bind": "[Channel2],hotcue_4_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 4 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad5.hot_cue_shift",
-      "bind": "[Channel2],hotcue_5_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 5 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad6.hot_cue_shift",
-      "bind": "[Channel2],hotcue_6_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 6 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad7.hot_cue_shift",
-      "bind": "[Channel2],hotcue_7_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 7 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad8.hot_cue_shift",
-      "bind": "[Channel2],hotcue_8_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel2]",
       "description": "PAD 8 +SHIFT (DECK2) HOT CUE MODE - press - delete hotcue"
     },
     {
@@ -2378,42 +2588,50 @@
     },
     {
       "control": "deck1.pad1.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_1_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 1 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad2.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_2_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 2 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad3.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_3_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 3 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad4.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_4_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 4 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad5.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_5_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 5(DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad6.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_6_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 6 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad7.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_7_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 7 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck1.pad8.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_8_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 8 (DECK3) HOT CUE MODE - press - set hotcue"
     },
     {
@@ -2786,42 +3004,50 @@
     },
     {
       "control": "deck1.pad1.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_1_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 1 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad2.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_2_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 2 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad3.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_3_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 3 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad4.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_4_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 4 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad5.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_5_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 5 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad6.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_6_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 6 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad7.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_7_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 7 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck1.pad8.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_8_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel3]",
       "description": "PAD 8 +SHIFT (DECK3) HOT CUE MODE - press - delete hotcue"
     },
     {
@@ -2982,42 +3208,50 @@
     },
     {
       "control": "deck2.pad1.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_1_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 1 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad2.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_2_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 2 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad3.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_3_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 3 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad4.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_4_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 4 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad5.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_5_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 5 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad6.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_6_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 6 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad7.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_7_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 7 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
       "control": "deck2.pad8.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_8_activate",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 8 (DECK4) HOT CUE MODE - press - set hotcue"
     },
     {
@@ -3390,42 +3624,50 @@
     },
     {
       "control": "deck2.pad1.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_1_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 1 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad2.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_2_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 2 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad3.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_3_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 3 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad4.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_4_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 4 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad5.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_5_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 5 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad6.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_6_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 6 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad7.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_7_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 7 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
       "control": "deck2.pad8.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_8_clear",
+      "js": "PioneerDDJFLX10.hotCue",
+      "group": "[Channel4]",
       "description": "PAD 8 +SHIFT (DECK4) HOT CUE MODE - press - delete hotcue"
     },
     {
@@ -4715,54 +4957,6 @@
       "on_value": 127
     },
     {
-      "control": "deck1.pad1",
-      "bind": "[Channel1],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck1.pad2",
-      "bind": "[Channel1],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck1.pad3",
-      "bind": "[Channel1],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck1.pad4",
-      "bind": "[Channel1],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5",
-      "bind": "[Channel1],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck1.pad6",
-      "bind": "[Channel1],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck1.pad7",
-      "bind": "[Channel1],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck1.pad8",
-      "bind": "[Channel1],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
-    },
-    {
       "control": "deck1.pad1.beat_loop",
       "bind": "[Channel1],beatloop_0.25_enabled",
       "min": 0.5,
@@ -4857,54 +5051,6 @@
       "bind": "[Channel1],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck1.pad1.hot_cue_shift",
-      "bind": "[Channel1],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck1.pad2.hot_cue_shift",
-      "bind": "[Channel1],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck1.pad3.hot_cue_shift",
-      "bind": "[Channel1],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck1.pad4.hot_cue_shift",
-      "bind": "[Channel1],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.hot_cue_shift",
-      "bind": "[Channel1],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck1.pad6.hot_cue_shift",
-      "bind": "[Channel1],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck1.pad7.hot_cue_shift",
-      "bind": "[Channel1],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck1.pad8.hot_cue_shift",
-      "bind": "[Channel1],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
     },
     {
       "control": "deck1.pad7.beat_jump_shift",
@@ -5015,54 +5161,6 @@
       "on_value": 61
     },
     {
-      "control": "deck2.pad1",
-      "bind": "[Channel2],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck2.pad2",
-      "bind": "[Channel2],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck2.pad3",
-      "bind": "[Channel2],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck2.pad4",
-      "bind": "[Channel2],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5",
-      "bind": "[Channel2],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck2.pad6",
-      "bind": "[Channel2],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck2.pad7",
-      "bind": "[Channel2],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck2.pad8",
-      "bind": "[Channel2],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
-    },
-    {
       "control": "deck2.pad1.beat_loop",
       "bind": "[Channel2],beatloop_0.25_enabled",
       "min": 0.5,
@@ -5157,54 +5255,6 @@
       "bind": "[Channel2],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck2.pad1.hot_cue_shift",
-      "bind": "[Channel2],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck2.pad2.hot_cue_shift",
-      "bind": "[Channel2],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck2.pad3.hot_cue_shift",
-      "bind": "[Channel2],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck2.pad4.hot_cue_shift",
-      "bind": "[Channel2],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.hot_cue_shift",
-      "bind": "[Channel2],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck2.pad6.hot_cue_shift",
-      "bind": "[Channel2],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck2.pad7.hot_cue_shift",
-      "bind": "[Channel2],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck2.pad8.hot_cue_shift",
-      "bind": "[Channel2],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
     },
     {
       "control": "deck2.pad7.beat_jump_shift",
@@ -5315,54 +5365,6 @@
       "on_value": 61
     },
     {
-      "control": "deck1.pad1.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck1.pad2.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck1.pad3.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck1.pad4.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck1.pad6.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck1.pad7.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck1.pad8.deck_3_hot_cue",
-      "bind": "[Channel3],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
-    },
-    {
       "control": "deck1.pad1.deck_3_beat_loop",
       "bind": "[Channel3],beatloop_0.25_enabled",
       "min": 0.5,
@@ -5457,54 +5459,6 @@
       "bind": "[Channel3],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck1.pad1.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck1.pad2.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck1.pad3.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck1.pad4.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck1.pad6.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck1.pad7.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck1.pad8.deck_3_hot_cue_shift",
-      "bind": "[Channel3],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
     },
     {
       "control": "deck1.pad7.deck_3_beat_jump_shift",
@@ -5615,54 +5569,6 @@
       "on_value": 61
     },
     {
-      "control": "deck2.pad1.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck2.pad2.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck2.pad3.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck2.pad4.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck2.pad6.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck2.pad7.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck2.pad8.deck_4_hot_cue",
-      "bind": "[Channel4],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
-    },
-    {
       "control": "deck2.pad1.deck_4_beat_loop",
       "bind": "[Channel4],beatloop_0.25_enabled",
       "min": 0.5,
@@ -5757,54 +5663,6 @@
       "bind": "[Channel4],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck2.pad1.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_1_status",
-      "min": 0.5,
-      "on_value": 9
-    },
-    {
-      "control": "deck2.pad2.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_2_status",
-      "min": 0.5,
-      "on_value": 21
-    },
-    {
-      "control": "deck2.pad3.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_3_status",
-      "min": 0.5,
-      "on_value": 29
-    },
-    {
-      "control": "deck2.pad4.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_4_status",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_5_status",
-      "min": 0.5,
-      "on_value": 41
-    },
-    {
-      "control": "deck2.pad6.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_6_status",
-      "min": 0.5,
-      "on_value": 53
-    },
-    {
-      "control": "deck2.pad7.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_7_status",
-      "min": 0.5,
-      "on_value": 61
-    },
-    {
-      "control": "deck2.pad8.deck_4_hot_cue_shift",
-      "bind": "[Channel4],hotcue_8_status",
-      "min": 0.5,
-      "on_value": 17
     },
     {
       "control": "deck2.pad7.deck_4_beat_jump_shift",

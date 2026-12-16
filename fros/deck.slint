@@ -1,0 +1,587 @@
+export struct Pad { name: string, stamp: string, tint: color, fraction: float, here: float }
+export struct Song {
+    id:int, number:string, name:string, artist:string, bpm:string, musical-key:string,
+    played:bool, compatible:bool, tagged:bool, loaded:bool, pending:bool,
+    art:image, waveform:image, length:string,
+}
+export struct Tick { pos: float, number: string }
+export struct Lane {
+    title: string, bar: string, time: string, bpm: string, key: string,
+    playing: bool, wave: image, ticks: [Tick],
+}
+component Label inherits Text {
+    color: #f3f6fc;
+    font-weight: 650;
+    vertical-alignment: center;
+    overflow: elide;
+    wrap: no-wrap;
+}
+component Button inherits Rectangle {
+    in property <string> caption;
+    in property <color> ink: #dce5ef;
+    in property <color> base: #151a21;
+    in property <length> size: self.height * 0.30;
+    callback hit;
+    background: tap.pressed ? #364453 : tap.has-hover ? base.brighter(16%) : base;
+    Label { text: root.caption; font-size: root.size; horizontal-alignment: center; color: root.ink; }
+    tap := TouchArea { clicked => { root.hit(); } }
+}
+export component Deck inherits Window {
+    in property <string> side;
+    in property <string> device;
+    title: "FR-OS   /   " + side + (device == "" ? "" : "    •    " + device);
+    background: #030508;
+    preferred-width: 1280px; preferred-height: 800px;
+    min-width: 512px; min-height: 320px;
+    default-font-family: "Liberation Sans";
+    in property <int> deck;
+    in property <int> channels;
+    in property <bool> focused-player;
+    in property <bool> second-bank;
+    in property <bool> upper-playing;
+    in property <[Lane]> lanes;
+    callback lane-action(int,string);
+    in property <int> tool;
+    in property <string> shift;
+    in property <string> jump;
+    in property <string> playing-key;
+    in property <string> range-label;
+    in property <string> track-number;
+    in property <string> ref-bar;
+    in property <[Tick]> minutes;
+    in property <int> alt;
+    in property <bool> other-on;
+    in property <bool> playing;
+    in property <bool> sync-on;
+    in property <bool> master;
+    in property <bool> mt;
+    in property <bool> quant;
+    in property <bool> looping;
+    in property <bool> elapsed;
+    in property <bool> stacked;
+    in property <bool> reversed;
+    in property <bool> cleared;
+    in property <string> source-name;
+    in property <string> clock;
+    in property <string> track;
+    in property <string> artist;
+    in property <string> tempo;
+    in property <string> orig;
+    in property <string> pitch;
+    in property <string> time;
+    in property <string> fraction;
+    in property <string> duration;
+    in property <string> music-key;
+    in property <string> bars;
+    in property <int> beat;
+    in property <string> reference;
+    in property <string> detail;
+    in property <string> path-text;
+    in property <float> channel;
+    in property <bool> slip;
+    in property <bool> pfl;
+    in property <bool> phase-mode;
+    in property <float> phase;
+    in property <string> phase-text;
+    in property <string> zoom;
+    in property <string> loop-text;
+    in property <string> message;
+    in property <string> status;
+    in property <string> route;
+    in property <string> health;
+    in property <string> rig;
+    in property <string> stem-state;
+    in property <string> monitor;
+    in property <int> page;
+    in property <float> progress;
+    in property <float> vu;
+    in property <image> art;
+    in property <image> main-wave;
+    in property <image> ref-wave;
+    in property <image> overview;
+    in property <[Pad]> pads;
+    in property <[Song]> songs;
+    in property <[Tick]> ticks;
+    in property <[bool]> muted;
+    in property <int> selected;
+    in property <int> list-filter;
+    in property <int> list-size;
+    in property <int> first-row;
+    in property <int> order;
+    in property <int> match-deck;
+    in property <bool> is-tagged;
+    in property <bool> demo-list;
+    in property <bool> preview-main;
+    in property <int> preview-id;
+    in property <float> preview-pos;
+    callback audition(int,float);
+    in-out property <string> query;
+    callback action(string);
+    callback seek(float);
+    callback level(float);
+    callback pad(int);
+    callback pick(int);
+    callback stem(int);
+    property <length> u: min(self.width / 1280, self.height / 800);
+    property <color> blue: #37d7ff;
+    property <color> amber: #ffad4e;
+    property <color> gray: #939faf;
+    property <color> edge: #2a333f;
+    property <color> dark: #0b0e13;
+    property <length> small: u * 16;
+    property <length> mid: u * 20;
+    property <length> large: u * 26;
+    keys := FocusScope {
+        width: 100%; height: 100%;
+        key-pressed(e) => {
+            if (e.text == " ") { root.action("play"); return accept; }
+            if (e.text == Key.Escape) { root.action("back"); return accept; }
+            if (e.text == Key.UpArrow) { root.action("up"); return accept; }
+            if (e.text == Key.DownArrow) { root.action("down"); return accept; }
+            if (e.text == Key.Return) { root.action("load"); return accept; }
+            if (e.text == "b") { root.action("browse"); return accept; }
+            if (e.text == "l") { root.action("layer"); return accept; }
+            if (e.text == "+" || e.text == "=") { root.action("in"); return accept; }
+            if (e.text == "-") { root.action("out"); return accept; }
+            return reject;
+        }
+    }
+    forward-focus: keys;
+    panel := Rectangle {
+        width: 1280 * root.u; height: 800 * root.u;
+        background: #07090d; clip: true;
+        if root.page > 1: Rectangle { y: 0px; height: 62 * root.u; background: #10141a;
+            Label { x: 18 * root.u; width: 105 * root.u; text: "FR-OS"; font-size: 29 * root.u; font-weight: 900; font-italic: true; }
+            Rectangle { x: 124 * root.u; width: 80 * root.u; background: root.blue;
+                Label { text: root.deck; color: #04111b; horizontal-alignment: center; font-size: 43 * root.u; font-weight: 900; }
+            }
+            Button { x: 206 * root.u; width: 69 * root.u; caption: root.alt; size: root.large; ink: root.other-on ? root.blue : root.gray; base: #202832; hit => { root.action("layer"); } }
+            Label { x: 297 * root.u; width: 188 * root.u; text: root.source-name; font-size: root.small; color: root.gray; letter-spacing: 1 * root.u; }
+            for k[i] in ["MASTER", "SYNC", "QUANTIZE", "MT"]: Button {
+                x: (498 + 132 * i) * root.u; width: 130 * root.u;
+                property <bool> on: i == 0 ? root.master : i == 1 ? root.sync-on : i == 2 ? root.quant : root.mt;
+                ink: on ? (i == 0 ? root.amber : root.blue) : root.gray;
+                base: on ? (i == 0 ? #302316 : #0c242f) : #171d25;
+                caption: k; size: root.small;
+                hit => { root.action(k); }
+                if on: Rectangle { y: parent.height - self.height; height: 3 * root.u; background: parent.ink; }
+            }
+            Label { x: 1038 * root.u; width: 132 * root.u; text: root.clock; font-size: root.large; horizontal-alignment: center; }
+            Button { x: 1180 * root.u; width: 100 * root.u; caption: root.page == 2 ? "CLOSE" : "SETUP"; size: root.small; ink: root.page == 2 ? root.blue : #dae2ed; base: #232932; hit => { root.action("setup"); } }
+        }
+        if root.page > 1: Rectangle { y: 62 * root.u; height: 146 * root.u; background: #06080c;
+            Rectangle { x: 18 * root.u; y: 17 * root.u; width: 112 * root.u; height: self.width; background: #141c27;
+                Image { source: root.art; width: 100%; height: 100%; image-fit: cover; }
+            }
+            Label { x: 150 * root.u; y: 13 * root.u; height: 48 * root.u; width: 433 * root.u; text: root.track; font-size: 36 * root.u; }
+            Label { x: 151 * root.u; y: 64 * root.u; height: 31 * root.u; width: 430 * root.u; text: root.artist; font-size: 23 * root.u; font-weight: 450; color: #bec8d4; }
+            Label { x: 152 * root.u; y: 103 * root.u; height: 26 * root.u; width: 190 * root.u; text: "KEY   " + root.music-key; color: root.blue; font-size: 19 * root.u; }
+            Label { x: 352 * root.u; y: 103 * root.u; height: 26 * root.u; width: 190 * root.u; text: "BAR   " + root.bars; color: #ced7e3; font-size: 19 * root.u; }
+            for b[i] in [0,1,2,3]: Rectangle { x: (466 + 27 * i) * root.u; y: 111 * root.u; width: 22 * root.u; height: 10 * root.u; background: i == root.beat ? root.blue : #263340; }
+            Rectangle { x: 600 * root.u; y: 19 * root.u; width: 1 * root.u; height: 109 * root.u; background: root.edge; }
+            Rectangle { x: 621 * root.u; width: 325 * root.u;
+                Label { x: 0px; y: 13 * root.u; height: 24 * root.u; text: root.elapsed ? "ELAPSED" : "REMAIN"; color: root.gray; font-size: root.small; letter-spacing: 1 * root.u; }
+                Label { x: 0px; y: 33 * root.u; height: 74 * root.u; text: root.time; font-size: 68 * root.u; width: 216 * root.u; horizontal-alignment: right; }
+                Label { x: 217 * root.u; y: 52 * root.u; height: 55 * root.u; text: root.fraction; font-size: 35 * root.u; color: #a7b6c7; }
+                Label { x: 0px; y: 107 * root.u; height: 26 * root.u; text: "TOTAL    " + root.duration; font-size: 18 * root.u; color: root.gray; }
+                TouchArea { clicked => { root.action("time"); } }
+            }
+            Rectangle { x: 949 * root.u; y: 19 * root.u; width: 1 * root.u; height: 109 * root.u; background: root.edge; }
+            Rectangle { x: 983 * root.u; width: 262 * root.u;
+                Label { x: 0px; y: 13 * root.u; height: 24 * root.u; text: "BPM"; font-size: root.small; color: root.gray; letter-spacing: 1 * root.u; }
+                Label { x: 0px; y: 33 * root.u; height: 74 * root.u; text: root.tempo; font-size: 68 * root.u; color: root.blue; }
+                Label { x: 0px; y: 107 * root.u; height: 26 * root.u; text: "GRID   " + root.orig; font-size: 18 * root.u; color: root.gray; }
+                Label { x: 157 * root.u; y: 107 * root.u; height: 26 * root.u; text: root.pitch; color: #fff; font-size: 19 * root.u; }
+            }
+            for s[i] in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]: Rectangle { x: 1246 * root.u; width: 13 * root.u; y: (123 - i * 6) * root.u; height: 4 * root.u; background: root.vu * 19 > i ? (i > 15 ? root.amber : #51eab9) : #202731; }
+            TouchArea { x: 0px; width: 590 * root.u; clicked => { root.action("info"); } }
+            TouchArea { x: 950 * root.u; width: 330 * root.u; clicked => { root.action("info"); } }
+        }
+        if root.page == 0: Rectangle { y: 0px; height: 716 * root.u; background: black;
+            // The source tile also selects the other layer on this side.
+            Rectangle { y: 0px; height: 84 * root.u; background: #191a1c;
+                Rectangle { x: 0px; width: 106 * root.u; background: #153452;
+                    Label { y: 2 * root.u; height: 24 * root.u; text: "FR-OS"; horizontal-alignment: center; font-size: 18 * root.u; font-italic: true; font-weight: 900; }
+                    Label { x: 5 * root.u; y: 22 * root.u; width: 52 * root.u; height: 42 * root.u; text: root.deck; color: white; horizontal-alignment: center; font-size: 40 * root.u; }
+                    Label { x: 54 * root.u; y: 26 * root.u; width: 43 * root.u; height: 38 * root.u; text: "› " + root.alt; color: root.other-on ? root.blue : #a6bed5; horizontal-alignment: center; font-size: 23 * root.u; }
+                    Label { y: 62 * root.u; height: 21 * root.u; text: root.source-name; color: #c3e3ff; horizontal-alignment: center; font-size: 13 * root.u; }
+                    TouchArea { clicked => { root.action("layer"); } }
+                }
+                Image { x: 120 * root.u; width: 62 * root.u; height: 62 * root.u; source: root.art; image-fit: cover; }
+                Label { x: 198 * root.u; y: 4 * root.u; width: 554 * root.u; height: 41 * root.u; text: (root.playing ? "▶  " : "♪  ") + root.track; font-size: 30 * root.u; font-weight: 500; }
+                Label { x: 198 * root.u; y: 46 * root.u; width: 283 * root.u; height: 33 * root.u; text: root.duration + "    " + root.orig + "    " + root.music-key; font-size: 21 * root.u; }
+                Label { x: 485 * root.u; y: 46 * root.u; width: 267 * root.u; height: 33 * root.u; text: root.artist; font-size: 18 * root.u; font-weight: 450; color: #b4bdc7; }
+                TouchArea { x: 108 * root.u; width: 650 * root.u; clicked => { root.action("info"); } }
+                for name[i] in ["LOOP","SHIFT","JUMP"]: Rectangle {
+                    x: (766 + 112 * i) * root.u; width: 109 * root.u; background: tab.pressed ? #485469 : root.tool == i+1 ? #19384c : #303133;
+                    Label { y: 12 * root.u; height: 28 * root.u; text: i == 1 ? "KEY" : "BEAT"; horizontal-alignment: center; font-size: 18 * root.u; }
+                    Label { y: 36 * root.u; height: 28 * root.u; text: name; horizontal-alignment: center; font-size: 18 * root.u; }
+                    Rectangle { y: 80 * root.u; width: 60 * root.u; height: 4 * root.u; background: root.tool == i+1 ? root.blue : (i == 0 && root.looping) || (i == 1 && root.shift != "+0.0") ? root.amber : #777a7d; }
+                    tab := TouchArea { clicked => { root.action(["loops","keys","jumps"][i]); } }
+                }
+                Label { x: 1105 * root.u; width: 88 * root.u; text: root.clock; horizontal-alignment: center; font-size: 23 * root.u; }
+                Button { x: 1196 * root.u; width: 84 * root.u; base: #252729; caption: "SETUP"; size: root.small; hit => { root.action("setup"); } }
+            }
+            if root.channels > 0 && !root.focused-player: Rectangle {
+                y: 84 * root.u; height: 382 * root.u; background: black;
+                for lane[i] in root.lanes: Rectangle {
+                    height: parent.height / root.channels; y: i * self.height; clip: true;
+                    property <bool> active: i + 1 == root.deck;
+                    property <length> head: (root.channels == 4 ? 34 : 44) * root.u;
+                    background: black;
+                    Rectangle {
+                        y: 0px; height: parent.head; background: parent.active ? #203244 : #191a1d;
+                        Rectangle { x: 0px; width: 61 * root.u; background: (i+1 == root.deck) ? #116dd9 : #2d3035;
+                            Rectangle { x: 0px; width: 5 * root.u; background: [#19c9ff,#ffab32,#76e667,#f273d5][i]; }
+                            Label { text: i+1; horizontal-alignment: center; font-size: 27 * root.u; }
+                        }
+                        Label { x: 74 * root.u; width: 440 * root.u; text: lane.title; font-size: (root.channels == 4 ? 19 : 23) * root.u; font-weight: 550; }
+                        Label { x: 520 * root.u; width: 110 * root.u; text: lane.bar; color: [#19c9ff,#ffab32,#76e667,#f273d5][i]; font-size: (root.channels == 4 ? 19 : 23) * root.u; horizontal-alignment: right; }
+                        Label { x: 649 * root.u; width: 70 * root.u; text: "BARS"; color: #a4abb9; font-size: 14 * root.u; }
+                        Label { x: 720 * root.u; width: 116 * root.u; text: lane.time; font-size: (root.channels == 4 ? 19 : 23) * root.u; font-weight: 450; horizontal-alignment: right; }
+                        Label { x: 845 * root.u; width: 75 * root.u; text: lane.key; font-size: (root.channels == 4 ? 19 : 23) * root.u; horizontal-alignment: center; }
+                        Label { x: 925 * root.u; width: 105 * root.u; text: lane.bpm; font-size: (root.channels == 4 ? 19 : 23) * root.u; horizontal-alignment: right; }
+                        Label { x: 1036 * root.u; width: 48 * root.u; text: "BPM"; color: #a4abb9; font-size: 14 * root.u; }
+                        TouchArea { x: 0px; width: 1090 * root.u; clicked => { root.lane-action(i,"select"); } }
+                        Button { x: 1091 * root.u; width: 86 * root.u; caption: "CUE"; base: #342719; ink: root.amber; size: 17 * root.u; hit => {root.lane-action(i,"cue");} }
+                        Button { x: 1180 * root.u; width: 100 * root.u; caption: lane.playing ? "PAUSE" : "PLAY"; base: lane.playing ? #40df91 : #142921; ink: lane.playing ? black : #58e8a8; size: 17 * root.u; hit => {root.lane-action(i,"play");} }
+                    }
+                    Rectangle { y: parent.head; height: parent.height - self.y;
+                        clip: true;
+                        Image { source: lane.wave; width: 100%; height: 100%; image-fit: fill; }
+                        for t in lane.ticks: Label {
+                            x: t.pos * parent.width + 5 * root.u; y: parent.height - 18 * root.u;
+                            width: 46 * root.u; height: 18 * root.u; text: t.number; color: #efefef; font-size: 14 * root.u;
+                        }
+                        if i+1==root.deck: Rectangle {
+                            for cue in root.pads: Rectangle {
+                                visible: cue.here >= 0 && cue.here < 1;
+                                x: cue.here * parent.width; width: 1 * root.u; y: 0px; height: parent.height * 0.5; background: cue.tint;
+                                Rectangle { x: 0px; y: 0px; height: 17 * root.u; width: 19 * root.u; background: cue.tint;
+                                    Label { text: cue.name; font-size: 14 * root.u; horizontal-alignment: center; color: black; }
+                                }
+                            }
+                        }
+                        Rectangle { x: 639 * root.u; width: 2 * root.u; background: #ff2328; }
+                        for n in [0,1,2,3,4,5,6,7,8]: Rectangle {
+                            y: n * root.u; width: (18 - 2*n) * root.u; height: 1.2 * root.u; background: #ff2828;
+                        }
+                        if parent.active: Rectangle { x: 0px; width: 4 * root.u; background: [#19c9ff,#ffab32,#76e667,#f273d5][i]; }
+                        TouchArea {
+                            clicked => { root.lane-action(i,"select"); }
+                            double-clicked => { root.lane-action(i,"player"); }
+                            scroll-event(event) => {
+                                if (event.delta-y != 0px) { root.action(event.delta-y > 0px ? "in" : "out"); }
+                                return accept;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.stacked && (root.channels == 0 || root.focused-player): Rectangle { y: 95 * root.u; height: 76 * root.u;
+                if !root.phase-mode: Image { width: 100%; height: 100%; source: root.ref-wave; image-fit: fill; }
+                if root.phase-mode: Rectangle {
+                    for t[i] in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]: Rectangle {
+                        x: (320 + i * 40) * root.u; width: 2 * root.u; height: (mod(i,4) == 0 ? 43 : 21) * root.u; background: #708094;
+                    }
+                    Rectangle { x: (632 + root.phase * 640) * root.u; width: 16 * root.u; height: 46 * root.u; background: root.blue; }
+                    Label { x: 994 * root.u; width: 280 * root.u; font-size: root.mid; text: root.phase-text; color: root.blue; }
+                }
+                Rectangle { x: 0px; width: 240 * root.u; background: black;
+                    Label { x: 13 * root.u; y: 1 * root.u; width: 105 * root.u; height: 36 * root.u; text: root.reference; color: root.amber; horizontal-alignment: right; font-size: 17 * root.u; }
+                    Label { x: 13 * root.u; y: 38 * root.u; width: 105 * root.u; height: 36 * root.u; text: "DECK  " + root.deck; color: #ff514c; horizontal-alignment: right; font-size: 17 * root.u; }
+                    for val[i] in [root.ref-bar,root.beat >= 0 ? root.bars + "." + (root.beat+1) : "—"]: Label { x: 134 * root.u; y: (1 + 37*i) * root.u; height: 36 * root.u; width: 101 * root.u; text: val; color: i == 0 ? root.amber : #ff514c; font-size: 28 * root.u; }
+                }
+                Rectangle { x: 639 * root.u; width: 2 * root.u; background: white; }
+                TouchArea { clicked => { root.action("reference"); } }
+            }
+            if root.channels == 0 || root.focused-player: Rectangle { y: root.stacked ? 187 * root.u : 99 * root.u; height: 465 * root.u - self.y; clip: true;
+                TouchArea {
+                    scroll-event(e) => {if e.delta-y != 0px {root.action(e.delta-y>0px ? "in":"out"); return accept;} return reject;}
+                }
+                Image { width: 100%; height: 100%; source: root.main-wave; image-fit: fill; }
+                for t in root.ticks: Label { x: t.pos * parent.width + 6 * root.u; y: parent.height - 20 * root.u; height: 22 * root.u; width: 55 * root.u; text: t.number; color: #d3d5db; font-size: root.small; }
+                for p in root.pads: Rectangle { visible: p.here >= 0 && p.here < 1; x: p.here * parent.width; width: 2 * root.u; background: p.tint;
+                    Rectangle { x: 0px; y: 0px; width: 25 * root.u; height: 23 * root.u; background: p.tint;
+                        Label { text: p.name; color: #050810; font-size: 17 * root.u; horizontal-alignment: center; }
+                    }
+                }
+                Rectangle { x: 638.5 * root.u; width: 3 * root.u; background: #ff2525; }
+                for n[i] in [0,1,2,3,4,5,6,7,8,9,10,11]: Rectangle {
+                    y: n * root.u; width: (24 - 2*n) * root.u; height: 1.2 * root.u; background: #ff2828;
+                }
+                for n[i] in [0,1,2,3,4,5,6,7,8,9]: Rectangle {
+                    y: parent.height - (n+1) * root.u; width: (20 - 2*n) * root.u; height: 1.2 * root.u; background: white;
+                }
+            }
+            Rectangle { y: 466 * root.u; height: 49 * root.u;
+                for s[i] in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]: Rectangle { x: (19 + 12*i) * root.u; width: 9 * root.u; height: 6 * root.u; background: root.vu * 19 > i ? (i > 15 ? root.amber : #39cef3) : #262a31; }
+                Label { x: 9 * root.u; y: 10 * root.u; width: 244 * root.u; height: 38 * root.u; text: root.looping ? root.loop-text : root.reversed ? "REVERSE" : root.cleared ? "CLEAR PAD" : ""; color: root.amber; font-size: root.small; horizontal-alignment: center; }
+                if root.channels > 0: Rectangle { x: 258 * root.u; width: 334 * root.u;
+                    for name[i] in ["2 CH","4 CH","PLAYER"]: Button {
+                        x: (i * 106) * root.u; width: (i == 2 ? 118 : 103) * root.u;
+                        property <bool> active: root.focused-player ? i == 2 : root.channels == (i+1)*2;
+                        caption: name; base: active ? #116dd9 : #222427; size: 18 * root.u;
+                        ink: i == 1 && root.upper-playing && root.channels == 2 ? root.amber : white;
+                        hit => { root.action(["two","four","player"][i]); }
+                    }
+                }
+                Button { x: 596 * root.u; width: 146 * root.u; caption: root.second-bank ? "CUES   I – P" : "CUES   A – H"; base: #181a1e; size: root.small; ink: root.second-bank ? root.amber : #dce5ef; hit => {root.action("cue-bank");} }
+                if root.device != "": Label { x: 746 * root.u; width: 269 * root.u; text: root.device; horizontal-alignment: center; color: root.blue; font-size: 15 * root.u; }
+                for label[i] in ["−",root.zoom,"+"]: Button { x: (1018 + [0,68,194][i]) * root.u; width: [66,124,66][i] * root.u; base: #111214; caption: label; ink: i==1 ? root.blue : #e3e9ef; size: (i == 1 ? 17 : 26) * root.u;
+                    hit => { root.action(["out","reset-zoom","in"][i]); }
+                }
+            }
+            Rectangle { y: 523 * root.u; height: 88 * root.u;
+                for name[i] in ["PLAYER","TRACK"]: Rectangle { x: (18 + i*95) * root.u; width: 86 * root.u; height: 80 * root.u; border-width: 1.5 * root.u; border-color: i == 0 ? #dadce1 : black;
+                    Label { y: 5 * root.u; height: 20 * root.u; text: name; horizontal-alignment: center; font-size: 14 * root.u; }
+                    Label { y: 23 * root.u; height: 55 * root.u; text: i==0 ? "" + root.deck : root.track-number; horizontal-alignment: center; font-size: 46 * root.u; font-weight: 450; }
+                    TouchArea { clicked => { root.action(i==0 ? "layer" : "info"); } }
+                }
+                for k[i] in ["MASTER","SYNC","QUANTIZE","MT"]: Button {
+                    x: (217 + mod(i,2)*117) * root.u; y: (1 + floor(i/2)*45) * root.u; width: 113 * root.u; height: 41 * root.u;
+                    property <bool> on: i == 0 ? root.master : i == 1 ? root.sync-on : i == 2 ? root.quant : root.mt;
+                    ink: on ? (i == 0 ? root.amber : #bdeaff) : #adb1ba;
+                    base: on ? (i == 0 ? #422610 : #073e75) : #16181b;
+                    caption: k; size: root.small;
+                    hit => { root.action(k); }
+                }
+                Rectangle { x: 478 * root.u; width: 330 * root.u;
+                    Label { x: 5 * root.u; y: 1 * root.u; height: 20 * root.u; text: root.elapsed ? "ELAPSED  /  TIME" : "REMAIN  /  TIME"; color: #b7b9c0; font-size: 15 * root.u; }
+                    Label { x: 0px; y: 15 * root.u; width: 216 * root.u; height: 74 * root.u; text: root.time; font-size: 76 * root.u; font-weight: 400; }
+                    Label { x: 193 * root.u; y: 42 * root.u; width: 117 * root.u; height: 46 * root.u; text: root.fraction; font-size: 39 * root.u; font-weight: 400; }
+                    TouchArea { clicked => { root.action("time"); } }
+                }
+                Rectangle { x: 822 * root.u; width: 205 * root.u;
+                    Label { x: 18 * root.u; y: 1 * root.u; height: 20 * root.u; text: "TEMPO"; color: #b7b9c0; font-size: 15 * root.u; }
+                    Rectangle { x: 132 * root.u; y: 0px; width: 65 * root.u; height: 24 * root.u; background: #ebeced;
+                        Label { text: root.range-label; horizontal-alignment: center; color: #131415; font-size: 19 * root.u; }
+                    }
+                    Label { y: 23 * root.u; height: 65 * root.u; text: root.pitch; font-size: 50 * root.u; font-weight: 400; }
+                    TouchArea { clicked => { root.action(self.mouse-y < 35*root.u ? "range" : "info"); } }
+                }
+                Rectangle { x: 1048 * root.u; width: 213 * root.u; height: 83 * root.u; border-color: #d3d6d9; border-width: 1.5 * root.u;
+                    Label { x: 9 * root.u; y: 3 * root.u; height: 19 * root.u; text: "BPM"; font-size: 15 * root.u; }
+                    Label { y: 15 * root.u; height: 69 * root.u; text: root.tempo; font-size: 58 * root.u; font-weight: 400; horizontal-alignment: center; }
+                    TouchArea { clicked => { root.action("info"); } }
+                }
+            }
+            Rectangle { y: 618 * root.u; height: 94 * root.u;
+                Rectangle { x: 0px; width: 120 * root.u;
+                    Label { y: 15 * root.u; height: 26 * root.u; text: "BEAT JUMP"; horizontal-alignment: center; font-size: 15 * root.u; }
+                    Label { y: 39 * root.u; height: 37 * root.u; text: root.jump; horizontal-alignment: center; font-size: 28 * root.u; }
+                    TouchArea { clicked => { root.action("jumps"); } }
+                }
+                Rectangle { x: 120 * root.u; width: 1034 * root.u; clip: true;
+                    Image { y: 20 * root.u; width: 100%; height: 48 * root.u; source: root.overview; image-fit: fill; }
+                    Rectangle { x: 0px; y: 20 * root.u; height: 48 * root.u; width: root.progress * parent.width; background: #00000077; }
+                    Rectangle { y: 67 * root.u; height: 3 * root.u; background: #7d2123;
+                        Rectangle { x: 0px; width: root.progress * parent.width; background: #ebeff4; }
+                    }
+                    for t in root.minutes: Rectangle { x: t.pos * parent.width; y: 70 * root.u; width: 1 * root.u; height: 10 * root.u; background: #93999f;
+                        Label { x: 5 * root.u; y: 0px; width: 52 * root.u; height: 22 * root.u; font-size: 14 * root.u; color: #d1d4d9; text: t.number; }
+                    }
+                    for p in root.pads: Rectangle { visible: p.fraction >= 0; x: p.fraction * parent.width; y: 0px; height: 41 * root.u; width: 1 * root.u; background: p.tint;
+                        Rectangle { x: 0px; y: 0px; width: 20 * root.u; height: 18 * root.u; background: p.tint;
+                            Label { text: p.name; color: black; font-size: 15 * root.u; horizontal-alignment: center; }
+                        }
+                    }
+                    Rectangle { x: root.progress * parent.width; width: 3 * root.u; height: 76 * root.u; y: 4 * root.u; background: #ff2525;
+                        for n in [0,1,2,3,4,5,6,7,8,9]: Rectangle { y: n * root.u; width: (20 - 2*n) * root.u; height: 1.2 * root.u; background: #ff2525; }
+                    }
+                    TouchArea { clicked => { root.seek(self.mouse-x / self.width); } }
+                }
+                Rectangle { x: 1154 * root.u; width: 126 * root.u;
+                    Label { y: 9 * root.u; height: 25 * root.u; text: root.shift == "+0.0" ? "KEY" : "KEY  " + root.shift; horizontal-alignment: center; color: root.shift == "+0.0" ? #d3d7df : root.amber; font-size: 16 * root.u; }
+                    Label { y: 33 * root.u; height: 46 * root.u; text: root.playing-key; horizontal-alignment: center; font-size: 35 * root.u; }
+                    TouchArea { clicked => { root.action("keys"); } }
+                }
+            }
+        }
+        if root.page == 1: Rectangle {
+            background: #08090b;
+            Rectangle { y: 0px; height: 80 * root.u; background: #191a1c;
+                Rectangle { x: 0px; width: 94 * root.u; background: #12365a;
+                    Label { y: 5 * root.u; height: 42 * root.u; text: root.deck; font-size: 36 * root.u; horizontal-alignment: center; }
+                    Label { y: 46 * root.u; height: 26 * root.u; text: root.demo-list ? "DEMO" : "LOCAL"; font-size: 16 * root.u; horizontal-alignment: center; }
+                    TouchArea { clicked => { root.action("layer"); } }
+                }
+                Button { x: 100 * root.u; width: 78 * root.u; caption: "‹"; size: 55 * root.u; base: #292b2e; hit => {root.action("browse");} }
+                Label { x: 195 * root.u; y: 7 * root.u; height: 38 * root.u; width: 206 * root.u; text: ["Tracks","Tag list","Played","Key match","BPM match","Files"][root.list-filter]; font-size: 29 * root.u; }
+                Label { x: 196 * root.u; y: 44 * root.u; height: 26 * root.u; width: 212 * root.u; text: root.list-filter >= 3 && root.list-filter <= 4 ? "WITH DECK  " + root.match-deck : "FR-OS   /   LIBRARY"; font-size: 15 * root.u; color: #a7b2bf; }
+                Rectangle { x: 409 * root.u; y: 10 * root.u; width: 397 * root.u; height: 60 * root.u; background: #0c0d10; border-width: 1 * root.u; border-color: field.has-focus ? root.blue : #41454a;
+                    if root.query == "": Label { x: 17 * root.u; text: "Search tracks or artists"; font-size: 21 * root.u; color: #9da2ac; font-weight: 400; }
+                    field := TextInput { x: 17 * root.u; width: 319 * root.u; height: 100%; color: white; font-size: 22 * root.u; vertical-alignment: center; single-line: true; text <=> root.query;
+                        accepted => { keys.focus(); }
+                    }
+                    if root.query != "": Button { x: 339 * root.u; width: 58 * root.u; caption: "×"; size: 27 * root.u; hit => { root.query = ""; keys.focus(); } }
+                }
+                Button { x: 820 * root.u; width: 121 * root.u; caption: root.is-tagged ? "− TAG" : "+ TAG"; size: 21 * root.u; base: root.is-tagged ? #f5cb39 : #302b1b; ink: root.is-tagged ? #151611 : #ffda53; hit => { root.action("tag"); } }
+                Button { x: 946 * root.u; width: 155 * root.u; base: root.preview-id>=0 ? #105bc0 : #303235; caption: root.preview-id>=0 ? "STOP" : "PREVIEW"; size: 20 * root.u; hit => { root.action("preview"); } }
+                Button { x: 1106 * root.u; width: 174 * root.u; base: root.playing ? #27272a : #1069d9; ink: root.playing ? #ffae5a : white; caption: root.playing ? "LOAD LOCKED" : "LOAD   " + root.deck; size: 19 * root.u; hit => {root.action("load");} }
+            }
+            Rectangle { y: 84 * root.u; height: 632 * root.u; width: 94 * root.u; x: 0px; background: #17181a;
+                for tab[i] in ["ALL","TAG LIST","PLAYED","KEY FIT","±4 BPM","FILES"]: Button {
+                    x: 3 * root.u; y: (i*70) * root.u; width: 88 * root.u; height: 67 * root.u;
+                    base: root.list-filter == i ? #555960 : #25272a;
+                    caption: tab; ink: root.list-filter == i ? #ffffff : #aeb5bf; size: 16 * root.u;
+                    if root.list-filter == i: Rectangle { x: 0px; width: 4 * root.u; background: root.blue; }
+                    hit => {root.action(["all","tagged","played","harmonic","near","files"][i]);}
+                }
+                Label { y: 423 * root.u; height: 49 * root.u; text: "VS  " + root.match-deck; font-size: 15 * root.u; horizontal-alignment: center; color: #9ca4b0; }
+                for k[i] in ["▲","▼"]: Button { x: 3 * root.u; y: (476 + i*79) * root.u; width: 88 * root.u; height: 76 * root.u; base: #303236; caption: k; size: 24 * root.u; hit => {root.action(i == 0 ? "up" : "down");} }
+            }
+            Rectangle { x: 96 * root.u; y: 84 * root.u; height: 56 * root.u; width: 1184 * root.u; background: #393a3c;
+                Label { x: 13 * root.u; width: 240 * root.u; text: root.preview-main ? "Preview  /  Stereo" : "Preview  /  Cue"; color: #ced0d5; font-size: root.mid; font-weight: 500; }
+                for col[i] in ["#","Track    [" + root.status + "]","BPM","Key"]: Rectangle {
+                    x: [258,340,975,1082][i] * root.u; width: [82,635,107,102][i] * root.u;
+                    background: h.pressed ? #4c5258 : transparent;
+                    Rectangle { x: 0px; width: 1 * root.u; background: #191a1c; }
+                    Label { x: 13 * root.u; text: col; font-size: root.mid; color: abs(root.order)==i+1 ? white : #c5c7cc; font-weight: 500; }
+                    if abs(root.order)==i+1: Label { x: parent.width - 34 * root.u; width: 32 * root.u; text: root.order>0 ? "▲" : "▼"; font-size: 16 * root.u; color: root.blue; }
+                    h := TouchArea { clicked => { root.action(["source","SORT","bpm","key"][i]); } }
+                }
+            }
+            Rectangle { x: 96 * root.u; y: 140 * root.u; width: 1184 * root.u; height: 576 * root.u; clip: true;
+                for r in [0,1,2,3,4,5,6,7,8,9,10,11]: Rectangle { y: r*48*root.u; height: 48 * root.u; background: mod(r,2)==0 ? #050607 : #1b1c1e; }
+                if root.list-size == 0: Rectangle { background: #0a0c0f;
+                    Label { text: root.query != "" ? "No matching tracks" : root.list-filter == 1 ? "Use + TAG in All to build your tag list" : "No tracks in this view"; horizontal-alignment: center; font-size: 25 * root.u; color: #adb9c8; }
+                }
+                for song[i] in root.songs: Rectangle {
+                    y: (i*48)*root.u; height: 48 * root.u;
+                    property <bool> active: root.selected == i;
+                    property <color> ink: song.played ? #55fa93 : #f3f6fb;
+                    if active: Rectangle { x: 258 * root.u; width: 926 * root.u; background: #126fe1; }
+                    Rectangle { x: 0px; width: 210 * root.u; background: black;
+                        Image { y: 2 * root.u; height: 44 * root.u; width: 100%; source: song.waveform; image-fit: fill; }
+                        if song.pending: Label { text: "ANALYSING"; font-size: 13 * root.u; color: #949da9; horizontal-alignment: center; }
+                        if song.id == root.preview-id: Rectangle { x: root.preview-pos * parent.width; width: 3 * root.u; background: #ff302a; }
+                        TouchArea { clicked => {root.audition(i, self.mouse-x / self.width);} }
+                    }
+                    Rectangle { x: 210 * root.u; width: 48 * root.u; background: #202327;
+                        Label { text: "♪"; font-size: 23 * root.u; color: #abb1bb; horizontal-alignment: center; }
+                        Image { width: 100%; height: 100%; source: song.art; image-fit: cover; }
+                    }
+                    Label { x: 258 * root.u; width: 82 * root.u; text: song.number; font-size: 28 * root.u; font-weight: 500; color: parent.ink; horizontal-alignment: center; }
+                    Label { x: 344 * root.u; width: 36 * root.u; text: song.loaded ? "▶" : song.tagged ? "★" : song.played ? "✓" : "♪"; font-size: 21 * root.u; color: song.tagged ? #ffda35 : parent.ink; horizontal-alignment: center; }
+                    Label { x: 384 * root.u; width: 497 * root.u; text: song.name; font-size: 29 * root.u; font-weight: 500; color: parent.ink; }
+                    Label { x: 887 * root.u; width: 75 * root.u; text: song.length; font-size: 18 * root.u; color: parent.active ? white : #a6adb6; horizontal-alignment: right; }
+                    Label { x: 977 * root.u; width: 102 * root.u; text: song.bpm; font-size: 28 * root.u; font-weight: 500; color: parent.ink; horizontal-alignment: center; }
+                    Rectangle { x: 1082 * root.u; width: 94 * root.u; background: song.compatible && !parent.active ? #38ee79 : transparent;
+                        Label { text: song.musical-key; font-size: 27 * root.u; font-weight: 550; color: song.compatible && root.selected != i ? #042b12 : song.played ? #55fa93 : white; horizontal-alignment: center; }
+                    }
+                    if active: Rectangle { y: 45 * root.u; x: 258 * root.u; width: 926 * root.u; height: 3 * root.u; background: #f5cf41; }
+                    TouchArea { x: 210 * root.u; width: 974 * root.u; clicked => { root.pick(i); keys.focus(); }
+                        scroll-event(e) => { if e.delta-y != 0px { root.action(e.delta-y > 0px ? "up" : "down"); return accept; } return reject; } }
+                }
+                for column in [258,340,975,1082]: Rectangle { x: column*root.u; width: 1 * root.u; background: #65696d66; }
+                if root.list-size>12: Rectangle { x: 1177*root.u; width: 7*root.u; background: #292c30;
+                    Rectangle { height: max(22*root.u,parent.height * 12/root.list-size); y: (parent.height - self.height)*root.first-row / max(1,root.list-size - 12); background: #b9c5ce; }
+                }
+            }
+            Rectangle { y: 719 * root.u; height: 81 * root.u; background: black;
+                Rectangle { x: 12 * root.u; width: 66 * root.u; height: 66 * root.u; border-width: 1 * root.u; border-color: white;
+                    Label { y: 3 * root.u; height: 19 * root.u; text: "PLAYER"; font-size: 13 * root.u; horizontal-alignment: center; }
+                    Label { y: 19 * root.u; height: 44 * root.u; text: root.deck; font-size: 38 * root.u; horizontal-alignment: center; }
+                }
+                Rectangle { x: 95*root.u; width: 177*root.u;
+                    Label { y: 4*root.u; height: 18*root.u; text: root.elapsed ? "ELAPSED" : "REMAIN  /  TIME"; font-size: 14*root.u; color: #acb3bd; }
+                    Label { y: 18*root.u; height: 60*root.u; text: root.time; font-size: 51*root.u; font-weight: 400; }
+                    TouchArea { clicked => {root.action("time");} }
+                }
+                Rectangle { x: 283*root.u; width: 552*root.u; clip: true;
+                    Image { y: 21*root.u; height: 45*root.u; width: 100%; source: root.overview; image-fit: fill; }
+                    Rectangle { x: 0px; y: 21*root.u; height: 45*root.u; width: root.progress*parent.width; background: #00000077; }
+                    Rectangle { y: 66*root.u; height: 3*root.u; background: #892023; Rectangle { x: 0px; width: root.progress*parent.width; background: white; } }
+                    for p in root.pads: Rectangle { visible: p.fraction>=0; x: p.fraction*parent.width; y: 5*root.u; width: 17*root.u; height: 16*root.u; background: p.tint;
+                        Label { text: p.name; font-size: 14*root.u; color: black; horizontal-alignment: center; }
+                    }
+                    Rectangle { x: root.progress*parent.width; width: 3*root.u; y: 7*root.u; height: 68*root.u; background: #ff2828; }
+                }
+                Label { x: 843*root.u; y: 7*root.u; height: 24*root.u; width: 90*root.u; text: root.mt ? "MT" : "KEY"; color: root.mt ? root.amber : #ccc; font-size: 15*root.u; horizontal-alignment: center; }
+                Label { x: 843*root.u; y: 29*root.u; height: 45*root.u; width: 90*root.u; text: root.playing-key; font-size: 30*root.u; horizontal-alignment: center; }
+                Label { x: 945*root.u; y: 7*root.u; height: 24*root.u; width: 139*root.u; text: "TEMPO    " + root.range-label; color: #c7cacf; font-size: 15*root.u; horizontal-alignment: center; }
+                Label { x: 945*root.u; y: 29*root.u; height: 45*root.u; width: 139*root.u; text: root.pitch; font-size: 30*root.u; font-weight: 400; horizontal-alignment: center; }
+                Rectangle { x: 1104*root.u; width: 162*root.u; height: 66*root.u; border-color: #c7cacf; border-width: 1*root.u;
+                    Label { x: 7*root.u; y: 3*root.u; height: 17*root.u; text: "BPM"; font-size: 14*root.u; }
+                    Label { y: 15*root.u; height: 51*root.u; text: root.tempo; font-size: 43*root.u; font-weight: 400; horizontal-alignment: center; }
+                }
+            }
+        }
+        if root.page == 2: Rectangle { y: 208 * root.u; height: 505 * root.u; background: root.dark;
+            for line[i] in [root.route,root.health,root.monitor,root.rig,root.stem-state]: Label {
+                x: 24 * root.u; y: (i * 54) * root.u; width: 1232 * root.u; height: 54 * root.u; text: line; color: i == 0 ? root.blue : #c3cfdb; font-size: root.mid;
+            }
+            for k[i] in ["FULLSCREEN","DISPLAY","STACK","RGB / 3 BAND","REVERSE","CLEAR PAD"]: Button {
+                x: (14 + 209 * i) * root.u; y: 276 * root.u; width: 204 * root.u; height: 67 * root.u;
+                caption: root.channels > 0 && i == 1 ? (root.channels == 2 ? "SHOW 4 CH" : "SHOW 2 CH") : root.channels > 0 && i == 2 ? (root.focused-player ? "STACK" : "PLAYER") : k; size: root.small;
+                ink: (i == 4 && root.reversed) || (i == 5 && root.cleared) || (i == 2 && root.stacked) ? root.blue : white;
+                hit => { root.action(root.channels > 0 && i == 1 ? (root.channels == 2 ? "four" : "two") : root.channels > 0 && i == 2 ? "player" : k); }
+            }
+            for k[i] in ["DRUMS","BASS","MUSIC","VOCALS"]: Button {
+                x: (14 + 314 * i) * root.u; y: 352 * root.u; width: 309 * root.u; height: 67 * root.u;
+                caption: root.muted[i] ? k + "  MUTED" : k; ink: root.muted[i] ? root.amber : root.gray; hit => { root.stem(i); }
+            }
+            Label { x: 18 * root.u; y: 426 * root.u; height: 70 * root.u; width: 218 * root.u; text: "VIRTUAL FLX10"; font-size: root.mid; color: root.amber; }
+            for k[i] in ["play","cue","layer","drums","vocal","inst"]: Button {
+                x: (236 + 172 * i) * root.u; y: 428 * root.u; width: 168 * root.u; height: 66 * root.u; caption: k; hit => { root.action("sim-" + k); }
+            }
+        }
+        if root.page == 3: Rectangle { y: 208 * root.u; height: 505 * root.u; background: root.dark;
+            Label { x: 23 * root.u; y: 18 * root.u; width: 950 * root.u; height: 54 * root.u; text: "TRACK INFO   /   DECK " + root.deck; font-size: root.large; color: root.blue; }
+            Button { x: 1065 * root.u; y: 11 * root.u; width: 198 * root.u; height: 63 * root.u; caption: "CLOSE"; hit => { root.action("info"); } }
+            Label { x: 23 * root.u; y: 79 * root.u; width: 1210 * root.u; height: 46 * root.u; text: root.detail; font-size: root.mid; }
+            Label { x: 23 * root.u; y: 125 * root.u; width: 1210 * root.u; height: 46 * root.u; text: root.path-text; font-size: root.mid; color: root.gray; }
+            Label { x: 23 * root.u; y: 192 * root.u; height: 66 * root.u; width: 268 * root.u; text: "LEVEL    " + round(root.channel * 100) + "%"; font-size: root.mid; }
+            Rectangle { x: 290 * root.u; width: 955 * root.u; y: 192 * root.u; height: 66 * root.u; background: #18212d;
+                Rectangle { x: 0px; width: parent.width * root.channel; background: #165370; }
+                Rectangle { x: (parent.width - self.width) * root.channel; width: 9 * root.u; background: root.blue; }
+                TouchArea { clicked => { root.level(self.mouse-x / self.width); } moved => { if self.pressed { root.level(self.mouse-x / self.width); } } }
+            }
+            Label { x: 23 * root.u; y: 284 * root.u; width: 251 * root.u; height: 72 * root.u; text: "TEMPO     " + root.pitch; font-size: root.mid; }
+            for k[i] in ["−0.5%", "RESET", "+0.5%", "PFL", "SLIP"]: Button {
+                x: (290 + 193 * i) * root.u; width: 184 * root.u; y: 284 * root.u; height: 72 * root.u;
+                caption: k; ink: (i == 3 && root.pfl) || (i == 4 && root.slip) ? root.amber : white;
+                hit => { root.action(["slower","zero","faster","PFL","SLIP"][i]); }
+            }
+            Label { x: 23 * root.u; y: 389 * root.u; height: 67 * root.u; width: 1190 * root.u; color: root.gray; font-size: root.mid; text: "Tap the reference waveform to cycle views. Tap the time to switch between remaining and elapsed."; }
+        }
+        if root.page != 1: Rectangle { y: 717 * root.u; height: 83 * root.u; background: #090c10;
+            Button { x: 5 * root.u; width: 124 * root.u; height: 78 * root.u; caption: "CUE"; base: #322312; ink: root.amber; hit => { root.action("cue"); } }
+            Button { x: 133 * root.u; width: 142 * root.u; height: 78 * root.u; caption: root.playing ? "PAUSE" : "PLAY"; base: root.playing ? root.blue : #103341; ink: root.playing ? #040e18 : root.blue; hit => { root.action("play"); } }
+            if root.page == 0 && root.tool == 0: Rectangle { x: 285 * root.u; width: 781 * root.u; height: 78 * root.u;
+                for p[i] in root.pads: Rectangle { x: (97.5 * i) * root.u; width: 94 * root.u; background: pad-tap.pressed ? #364453 : #151719;
+                    Rectangle { y: 0px; height: 3 * root.u; background: p.tint; }
+                    Label { y: 6 * root.u; height: 40 * root.u; text: p.name; font-size: 27 * root.u; color: p.tint; horizontal-alignment: center; }
+                    Label { y: 44 * root.u; height: 27 * root.u; text: p.stamp; font-size: 16 * root.u; color: #c1c6cc; horizontal-alignment: center; }
+                    pad-tap := TouchArea { clicked => { root.pad(i); } }
+                }
+            }
+            if root.page == 0 && root.tool > 0: Rectangle { x: 285 * root.u; width: 781 * root.u; height: 78 * root.u;
+                for k[i] in [0,1,2,3]: Button {
+                    x: (195 * i) * root.u; width: 191 * root.u;
+                    caption: root.tool == 1 ? ["½  LOOP",root.looping ? "EXIT  " + root.loop-text : root.loop-text,"2×  LOOP","HOT CUES"][i] :
+                        root.tool == 2 ? ["−1  ST","RESET   " + root.shift,"+1  ST","HOT CUES"][i] :
+                        ["½  SIZE","−" + root.jump,"+" + root.jump,"2×  SIZE"][i];
+                    size: root.mid;
+                    ink: i == 1 && root.looping && root.tool == 1 ? root.amber : i == 3 && root.tool != 3 ? root.blue : white;
+                    hit => { root.action(root.tool == 1 ? ["half","loop","double","pads"][i] : root.tool == 2 ? ["pitch_down","reset_key","pitch_up","pads"][i] : ["shorter","prev","next","longer"][i]); }
+                }
+            }
+            if root.page > 1: Rectangle { x: 285 * root.u; width: 781 * root.u; height: 78 * root.u;
+                for k[i] in ["−",root.loop-text,"+","−" + root.jump,"+" + root.jump,"−",root.zoom,"+"]: Button {
+                    property <int> left: [0,72,211,292,381,534,606,710][i];
+                    x: left * root.u; width: [69,136,69,86,141,69,101,69][i] * root.u;
+                    caption: k; size: (i == 1 || i == 4 || i == 6 ? 18 : 24) * root.u;
+                    ink: i == 1 && root.looping ? root.amber : (i == 6 ? root.blue : white);
+                    base: i == 1 && root.looping ? #422d10 : #192029;
+                    hit => { root.action(["half","loop","double","prev","next","out","reset-zoom","in"][i]); }
+                }
+            }
+            Button { x: 1073 * root.u; width: 202 * root.u; height: 78 * root.u; caption: "BROWSE"; ink: #f0f4fd; base: #28313d; hit => { root.action("browse"); } }
+        }
+        if root.message != "": Rectangle { y: 385 * root.u; height: 61 * root.u; background: #181205f5;
+            Label { text: root.message; font-size: root.mid; color: root.amber; horizontal-alignment: center; }
+        }
+    }
+}

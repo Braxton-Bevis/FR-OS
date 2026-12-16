@@ -233,9 +233,9 @@ component FxSlot inherits Rectangle {
     border-width: 1px;
     border-color: on ? tint.with-alpha(0.7) : Theme.border;
     VerticalLayout {
-        padding: 8px;
-        spacing: 8px;
-        EffectName { height: 46px; fx: root.fx; title: root.title; choices: root.choices; }
+        padding: 6px;
+        spacing: 5px;
+        EffectName { height: 42px; fx: root.fx; title: root.title; choices: root.choices; }
         HorizontalLayout {
             alignment: space-around;
             vertical-stretch: 1;
@@ -245,7 +245,7 @@ component FxSlot inherits Rectangle {
                     group: root.fx;
                     key: "parameter" + (max(root.param, 0) + 1);
                     label: root.param-name != "" ? root.param-name : "Amount";
-                    size: 38px;
+                    size: 32px;
                     look: 4;
                     arc-color: root.tint;
                 }
@@ -256,7 +256,7 @@ component FxSlot inherits Rectangle {
                     group: root.fx;
                     key: "meta";
                     label: root.level-label;
-                    size: 38px;
+                    size: 32px;
                     look: 4;
                     arc-color: Theme.accent;
                 }
@@ -278,8 +278,8 @@ component DeckFx inherits Rectangle {
         for slot in 3: FxSlot {
             horizontal-stretch: 1;
             fx: "[EffectRack1_EffectUnit" + (root.deck + 1) + "_Effect" + (slot + 1) + "]";
-            title: (root.deck == 0 ? "A" : "B") + " · FX " + (slot + 1);
-            tint: root.deck == 0 ? Theme.deck1 : Theme.deck2;
+            title: (root.deck + 1) + " · FX " + (slot + 1);
+            tint: Theme.deck-color(root.deck);
             choices: root.choices;
         }
     }
@@ -382,6 +382,8 @@ component BeatFxCard inherits Rectangle {
 
 // The middle, under the mixer: the Beat FX card, then each deck's Color FX.
 component MiddleFx inherits Rectangle {
+    in property <int> left-deck;
+    in property <int> right-deck;
     in property <[FxChoice]> choices;
     background: Theme.panel;
     VerticalLayout {
@@ -390,8 +392,8 @@ component MiddleFx inherits Rectangle {
         BeatFxCard { vertical-stretch: 1; choices: root.choices; }
         HorizontalLayout {
             spacing: 6px;
-            ColorFxRow { deck: 0; tint: Theme.deck1; }
-            ColorFxRow { deck: 1; tint: Theme.deck2; }
+            ColorFxRow { deck: root.left-deck; tint: Theme.deck-color(root.left-deck); }
+            ColorFxRow { deck: root.right-deck; tint: Theme.deck-color(root.right-deck); }
         }
     }
 }
@@ -399,13 +401,15 @@ component MiddleFx inherits Rectangle {
 // The FX panel, lined up with the decks and mixer above: each deck's three
 // effects under it, the Beat FX and Color FX under the mixer.
 export component FxPanel inherits Rectangle {
+    in property <int> left-deck;
+    in property <int> right-deck;
     in property <[FxChoice]> choices;
-    in property <length> middle: 254px;
+    in property <length> middle: 280px;
     background: Theme.edge;
     HorizontalLayout {
         spacing: 1px;
-        DeckFx { horizontal-stretch: 1; deck: 0; choices: root.choices; }
-        MiddleFx { width: root.middle; choices: root.choices; }
-        DeckFx { horizontal-stretch: 1; deck: 1; choices: root.choices; }
+        DeckFx { horizontal-stretch: 1; deck: root.left-deck; choices: root.choices; }
+        MiddleFx { width: root.middle; choices: root.choices; left-deck: root.left-deck; right-deck: root.right-deck; }
+        DeckFx { horizontal-stretch: 1; deck: root.right-deck; choices: root.choices; }
     }
 }

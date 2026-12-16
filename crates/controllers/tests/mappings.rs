@@ -2295,6 +2295,88 @@ fn opus_quad_decks_hot_cues_mixer_and_jog_rings() {
 }
 
 #[test]
+fn ddj_flx10_page_banks_and_held_pads() {
+    let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
+    settle(&mut c, 5);
+    for deck in 0..4 {
+        let group = format!("[Channel{}]", deck + 1);
+        let status = 0x90 + deck;
+        let pads = 0x97 + 2 * deck;
+        c.receive(&[pads, 0, 127]);
+        assert_eq!(get(&reg, &group, "hotcue_1_activate"), 1.);
+        c.receive(&[status, 0x2C, 127]);
+        c.receive(&[status, 0x2C, 0]);
+        assert_eq!(get(&reg, &group, "hotcue_page"), 1.);
+        c.receive(&[pads, 0, 0]);
+        assert_eq!(get(&reg, &group, "hotcue_1_activate"), 0.);
+        c.receive(&[pads, 8, 127]);
+        assert_eq!(get(&reg, &group, "hotcue_9_activate"), 1.);
+        c.receive(&[status, 0x24, 127]);
+        c.receive(&[pads, 8, 0]);
+        assert_eq!(get(&reg, &group, "hotcue_9_activate"), 0.);
+        c.receive(&[status, 0x2C, 127]);
+        c.receive(&[pads + 1, 15, 127]);
+        assert_eq!(get(&reg, &group, "hotcue_16_clear"), 1.);
+        c.receive(&[pads + 1, 15, 0]);
+        c.take_output();
+        reg.get(&group, "hotcue_10_status").unwrap().set(1.);
+        settle(&mut c, 5);
+        assert!(c.take_output().iter().any(|m| m[..] == [pads, 9, 21]));
+        c.receive(&[status, 0x24, 127]);
+        assert_eq!(get(&reg, &group, "hotcue_page"), 0.);
+        c.receive(&[status, 0x2F, 127]);
+        assert_eq!(get(&reg, &group, "sampler_page"), 1.);
+        reg.get("[Sampler9]", "track_loaded").unwrap().set(1.);
+        c.receive(&[pads, 0x38, 127]);
+        assert!(get(&reg, "[Sampler9]", "cue_gotoandplay") > 0.);
+        c.receive(&[status, 0x27, 127]);
+        c.receive(&[pads, 0x38, 0]);
+        assert_eq!(get(&reg, "[Sampler9]", "cue_gotoandplay"), 0.);
+        assert_eq!(get(&reg, &group, "sampler_page"), 0.);
+    }
+    assert!(c.errors().is_empty(), "{:?}", c.errors());
+    c.shutdown();
+}
+
+#[test]
+fn ddj_flx10_master_cue_keylock_and_fader_start() {
+    let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
+    reg.get("[Master]", "headMix").unwrap().set(-0.45);
+    c.receive(&[0x96, 0x63, 127]);
+    c.receive(&[0x96, 0x63, 0]);
+    assert_eq!(get(&reg, "[Master]", "headMix"), 1.);
+    c.receive(&[0x96, 0x63, 127]);
+    assert_eq!(get(&reg, "[Master]", "headMix"), -0.45);
+    for deck in 0..4 {
+        let group = format!("[Channel{}]", deck + 1);
+        let status = 0x90 + deck;
+        let mt = get(&reg, &group, "keylock");
+        c.receive(&[status, 0x1A, 127]);
+        c.receive(&[status, 0x1A, 0]);
+        assert_ne!(mt, get(&reg, &group, "keylock"));
+        for (note, key) in [
+            (0x65, "sync_key"),
+            (0x64, "reset_key"),
+            (0x52, "cue_gotoandstop"),
+        ] {
+            c.receive(&[status, note, 127]);
+            assert_eq!(get(&reg, &group, key), 1.);
+            c.receive(&[status, note, 0]);
+            assert_eq!(get(&reg, &group, key), 0.);
+        }
+        for (note, key) in [(0x66, "play"), (0x5D, "sync_enabled")] {
+            for _ in 0..2 {
+                c.receive(&[status, note, 127]);
+                c.receive(&[status, note, 0]);
+                assert_eq!(get(&reg, &group, key), 1.);
+            }
+        }
+    }
+    assert!(c.errors().is_empty(), "{:?}", c.errors());
+    c.shutdown();
+}
+
+#[test]
 fn ddj_flx10_decks_mixer_fx_and_displays() {
     let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
     settle(&mut c, 50);

@@ -1,6 +1,6 @@
 [package]
 name = "opendj-tablet"
-description = "A very small openDJ for tablets (iPad first): two decks, a folder of tracks, a DDJ-FLX4"
+description = "FR-OS tablet client with four openDJ decks and independent left and right layers"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

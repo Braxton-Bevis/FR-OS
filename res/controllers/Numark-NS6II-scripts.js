@@ -418,7 +418,8 @@ NS6II.Deck = function(channelOffset) {
     });
 };
 
-NS6II.Deck.prototype = new components.Deck();
+NS6II.Deck.prototype = Object.create(components.Deck.prototype);
+NS6II.Deck.prototype.constructor = NS6II.Deck;
 
 // JS implementation of engine/enginexfader.cpp:getPowerCalibration  (8005e8cc81f7da91310bfc9088802bf5228a2d43)
 NS6II.getPowerCalibration = function(transform) {

@@ -1,0 +1,7 @@
+# Keep the upstream desktop's build settings separate from FR-OS previews.
+[profile.dev.package.i-slint-core]
+opt-level = 2
+[profile.dev.package.i-slint-backend-winit]
+opt-level = 2
+[profile.dev.package.softbuffer]
+opt-level = 3

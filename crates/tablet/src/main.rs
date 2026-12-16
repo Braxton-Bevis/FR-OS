@@ -1,12 +1,12 @@
 //! openDJ for tablets, iPad first: a very small DJ app on openDJ's engine.
 //!
-//! Two decks laid out as the desktop's 2-Deck decks (the header with the
+//! Four persistent decks with two independent layer selectors (the header with the
 //! phrase counter, hot cue pads in two banks, beat loops, beat jumps and
 //! loop rolls, the loop unit, the tempo fader with key lock and SYNC), the
 //! tracks in one folder, a crossfader and waveforms, in the desktop app's
 //! look; hot cues are kept between launches. Under the decks, panels for
-//! the desktop's mixer, the effects, stems and the desktop's Automix. And, for now, two
-//! controllers: the Pioneer DDJ-FLX4 and the Allen & Heath Xone:K2 (see
+//! the mixer, the effects, stems and the desktop's Automix. Bundled MIDI
+//! mappings include the DDJ-FLX10, DDJ-FLX4 and Xone:K2 (see
 //! `controllers.txt`), whose browse knobs and LOAD buttons pick and load
 //! tracks. The desktop app's other parts (plugin hosting, add-on programs,
 //! stems with Python, the library database, HID controllers) are left out.
@@ -55,9 +55,35 @@ slint::include_modules!();
 #[link(name = "c++")]
 unsafe extern "C" {}
 
-const DECKS: usize = 2;
-/// Seconds of track across the scrolling waveforms.
-const SPAN: f64 = 8.0;
+const DECKS: usize = 4;
+
+// Shared with the FLX10 mapping. Switching changes the view only.
+#[derive(Clone)]
+struct Layers([ControlHandle; 2]);
+impl Layers {
+    fn new(reg: &ControlRegistry) -> Self {
+        Self(["deck3", "deck4"].map(|key| reg.free("[Controller]", key)))
+    }
+    fn select(&self, d: usize) {
+        if d < DECKS {
+            self.0[d % 2].set_bool(d >= 2);
+        }
+    }
+    fn visible(&self) -> [usize; 2] {
+        std::array::from_fn(|s| s + 2 * usize::from(self.0[s].get_bool()))
+    }
+}
+/// Zoom is measured in four-beat bars of source audio. The waveform grid
+/// uses the track BPM, not the speed-adjusted BPM of the transport.
+fn wave_span(index: i32, bpm: f64) -> f64 {
+    let bars = [1., 2., 4., 8., 16.][index.clamp(0, 4) as usize];
+    let tempo = if bpm.is_finite() && bpm > 0.0 {
+        bpm
+    } else {
+        120.
+    };
+    bars * 240. / tempo
+}
 /// How long an alert stays in the status line.
 const ALERT_TIME: Duration = Duration::from_secs(6);
 
@@ -851,7 +877,11 @@ fn full_screen() -> Result<(), slint::PlatformError> {
 
 fn main() -> Result<(), slint::PlatformError> {
     session::start();
-    models::install();
+    if std::env::var_os("FROS_TABLET_OFFLINE").is_none() {
+        models::install();
+    } else {
+        opendj_engine::separation::set_on_load(false);
+    }
     // High-quality stems only when asked for (+ HQ on the Stems pads): on a
     // tablet they take minutes of GPU and memory the decks need.
     opendj_engine::separation::set_hq_auto(false);
@@ -874,8 +904,13 @@ fn main() -> Result<(), slint::PlatformError> {
     // There is only a track list: LOAD buttons load rather than open a
     // folder (the Xone:K2 mapping asks which pane has focus; 3 is tracks).
     registry.free("[Library]", "focused_widget").set(3.0);
+    let layers = Layers::new(&registry);
 
-    let controllers = Rc::new(match controllers_dir() {
+    let mappings = std::env::var_os("FROS_TABLET_NO_MIDI")
+        .is_none()
+        .then(controllers_dir)
+        .flatten();
+    let controllers = Rc::new(match mappings {
         Some(dir) => Some(opendj_controllers::Controllers::start(
             registry.clone(),
             dir,
@@ -883,13 +918,30 @@ fn main() -> Result<(), slint::PlatformError> {
             Default::default(),
         )),
         None => {
-            eprintln!("controller mappings not found; controllers are off");
+            eprintln!("tablet controller discovery is off");
             None
         }
     });
 
     full_screen()?;
     let window = AppWindow::new()?;
+    // Set this window's theme only. Keep lighter blue for small text on black.
+    let theme = window.global::<Theme>();
+    let blue = slint::Color::from_rgb_u8(0x11, 0x6d, 0xd9);
+    let light = slint::Color::from_rgb_u8(0x6c, 0xb9, 0xff);
+    theme.set_accent(blue);
+    theme.set_selection(blue);
+    theme.set_lilac(blue);
+    theme.set_lilac_text(light);
+    theme.set_key(light);
+    theme.set_automix(light);
+    theme.set_loop(light);
+    theme.set_on_selection(slint::Color::from_rgb_u8(255, 255, 255));
+    theme.set_on_selection_dim(slint::Color::from_argb_u8(0xb0, 255, 255, 255));
+    {
+        let layers = layers.clone();
+        window.on_select_layer(move |d| layers.select(d as usize));
+    }
     library::setup(&window);
     let controls_version = bind_controls(&window, registry.clone());
     show_effects(&window);
@@ -962,6 +1014,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let load = {
         let (engine, state, window) = (engine.clone(), state.clone(), window.as_weak());
         let cue_store = cue_store.clone();
+        let decks = decks.clone();
         move |deck: usize| {
             let s = state.borrow();
             let Some(w) = window.upgrade() else {
@@ -977,7 +1030,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
             // With the hot cues saved for it.
             let track = with_cues(track, &cue_store.borrow());
-            if !engine.load_track(deck, track) {
+            if decks[deck].play.get_bool() || !engine.load_track(deck, track) {
                 w.set_status("That deck is playing: pause it first".into());
             }
         }
@@ -1023,10 +1076,16 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     {
-        // A double tap loads the track on a deck that isn't playing, A first.
+        // Never silently replace an off-screen track on a double tap.
         let (load, decks) = (load.clone(), decks.clone());
+        let layers = layers.clone();
+        let weak = window.as_weak();
         window.on_activate(move |_| {
-            if let Some(d) = (0..DECKS).find(|&d| !decks[d].play.get_bool()) {
+            let four = weak.upgrade().is_some_and(|w| w.get_four_channels());
+            let visible = layers.visible();
+            if let Some(d) =
+                (0..DECKS).find(|&d| (four || visible.contains(&d)) && !decks[d].play.get_bool())
+            {
                 load(d);
             }
         });
@@ -1236,7 +1295,17 @@ fn main() -> Result<(), slint::PlatformError> {
                 // The decks, drawn at the window's real pixel size.
                 let scale = w.window().scale_factor();
                 let width = (w.window().size().width).clamp(256, 2800);
-                let wave_height = (84.0 * scale) as u32;
+                let visible = layers.visible();
+                w.set_left_deck(visible[0] as i32);
+                w.set_right_deck(visible[1] as i32);
+                let four = w.get_four_channels();
+                let zoom = w.get_zoom_index();
+                // Limit the raster budget at Retina scale. The overview and
+                // controls occupy 84 logical pixels on the taller rows.
+                let row = w.get_channel_height();
+                let wave_height = ((row - if row >= 149.0 { 84.0 } else { 49.0 }) * scale)
+                    .clamp(20.0, if four { 110.0 } else { 180.0 })
+                    as u32;
                 let overview_height = (36.0 * scale) as u32;
                 let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
                 let mut views = Vec::with_capacity(DECKS);
@@ -1246,6 +1315,18 @@ fn main() -> Result<(), slint::PlatformError> {
                         continue;
                     };
                     let (seconds, _) = visual.position(d, now);
+                    // Hidden tracks keep playing. Publish just the switcher's
+                    // metadata, and skip both waveform rasterizers.
+                    if !four && !visible.contains(&d) {
+                        views.push(DeckView {
+                            loaded: true,
+                            playing: c.play.get_bool(),
+                            title: track.title.clone().into(),
+                            remaining: format!("-{}", clock(track.duration - seconds)).into(),
+                            ..Default::default()
+                        });
+                        continue;
+                    }
                     let mut guard = state.borrow_mut();
                     let s = &mut *guard;
                     let id = Arc::as_ptr(track) as usize;
@@ -1313,7 +1394,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             track,
                             look.get(),
                             seconds,
-                            SPAN,
+                            wave_span(zoom, track.bpm),
                             width,
                             wave_height,
                         )),
@@ -1356,10 +1437,52 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn zoom_tracks_four_beat_bars_in_source_time() {
+        for (i, bars) in [1., 2., 4., 8., 16.].into_iter().enumerate() {
+            assert_eq!(wave_span(i as i32, 128.) * 128. / 60., bars * 4.);
+        }
+        assert_eq!(wave_span(2, 0.), 8.);
+        assert_eq!(wave_span(2, f64::NAN), 8.);
+    }
+
+    #[test]
     fn clock_reads_minutes_and_seconds() {
         assert_eq!(clock(0.0), "0:00");
         assert_eq!(clock(61.4), "1:01");
         assert_eq!(clock(-3.0), "0:00");
+    }
+
+    #[test]
+    fn flx10_follows_touch_layers_and_keeps_hidden_decks_playing() {
+        let reg = ControlRegistry::new();
+        let _engine = opendj_engine::engine::Engine::new(&reg, 48_000.);
+        let decks: [DeckControls; DECKS] = std::array::from_fn(|d| DeckControls::new(&reg, d));
+        let layers = Layers::new(&reg);
+        reg.free("[Library]", "focused_widget").set(3.);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../res/controllers/Pioneer-DDJ-FLX10.opendj-mapping");
+        let mut map = opendj_controllers::Controller::new(
+            "Pioneer DDJ-FLX10",
+            opendj_controllers::Mapping::load(&path).unwrap(),
+            reg.clone(),
+        )
+        .unwrap();
+        assert!(map.errors().is_empty(), "{:?}", map.errors());
+        assert_eq!(layers.visible(), [0, 1]);
+        for d in 0..4u8 {
+            map.receive(&[0x90 + d, 0x0b, 127]);
+            map.receive(&[0x90 + d, 0x0b, 0]);
+        }
+        map.receive(&[0x92, 0x3c, 127]);
+        assert_eq!(layers.visible(), [2, 1]);
+        layers.select(3);
+        assert_eq!(layers.visible(), [2, 3]);
+        map.receive(&[0x90, 0x3c, 127]);
+        layers.select(1);
+        assert_eq!(layers.visible(), [0, 1]);
+        assert!(decks.iter().all(|d| d.play.get_bool()));
+        assert!(map.errors().is_empty(), "{:?}", map.errors());
+        map.shutdown();
     }
 
     #[test]
@@ -1395,6 +1518,9 @@ mod tests {
     #[test]
     fn only_the_supported_controllers() {
         let files: Vec<_> = controller_files().collect();
+        assert!(files.contains(&"Pioneer-DDJ-FLX10.opendj-mapping"));
+        assert!(files.contains(&"Pioneer-DDJ-FLX10-script.js"));
+        assert!(files.contains(&"devices/Pioneer DDJ-FLX10.opendj-device"));
         assert!(files.contains(&"Pioneer-DDJ-FLX4.opendj-mapping"));
         assert!(files.contains(&"Allen and Heath Xone K2 - 2 Decks.opendj-mapping"));
         let res = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../res/controllers");

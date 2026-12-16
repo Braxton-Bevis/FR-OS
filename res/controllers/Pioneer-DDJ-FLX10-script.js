@@ -40,8 +40,9 @@
 //
 //  The jogs count 5760 ticks a turn (jogTicksPerTurn), not the FLX4's 720.
 //
-//  Not mapped yet: MIX POINT, CUE/LOOP MEMORY, MASTER CUE, INPUT SELECT, the
-//  mic, SAMPLER CUE and VOL, FX PART SELECT, the pad PAGE buttons, the fader start messages and the jog's playing speed.
+//  Not mapped yet: MIX POINT, CUE/LOOP MEMORY, INPUT SELECT, the mic,
+//  SAMPLER CUE and VOL, FX PART SELECT, crossfader start and the jog's
+//  playing speed. PAGE is supported for HOT CUE and SAMPLER.
 
 var PioneerDDJFLX10 = {};
 
@@ -92,9 +93,7 @@ PioneerDDJFLX10.color = {
     red: 41, pink: 53, purple: 61, white: 127,
 };
 
-// Hot cues 1 to 8 in the colours the deck's pads show them in (blue,
-// green, yellow, orange, red, pink, purple, teal). The mapping file lights
-// the HOT CUE pads in these; keep them in step.
+// Each hot cue bank uses the same eight pad colours.
 PioneerDDJFLX10.hotcueColors = [9, 21, 29, 37, 41, 53, 61, 17];
 
 // The stems pads (see stemPads) in the colours the deck shows them in.
@@ -200,6 +199,15 @@ PioneerDDJFLX10.init = function() {
 
     decks.forEach(function(group) {
         engine.makeConnection(group, "sampler_page", PioneerDDJFLX10.samplerPlayOutputCallbackFunction);
+        // The DDJ-1000 shares this base script but uses static hot cue rows.
+        if (typeof PioneerDDJ1000 === "undefined") {
+            engine.makeConnection(group, "hotcue_page", PioneerDDJFLX10.pageChanged);
+            engine.makeConnection(group, "sampler_page", PioneerDDJFLX10.pageChanged);
+            for (let cue = 1; cue <= 16; ++cue) {
+                engine.makeConnection(group, "hotcue_" + cue + "_status", PioneerDDJFLX10.cueChanged);
+            }
+            PioneerDDJFLX10.pageChanged(0, group);
+        }
 
         PioneerDDJFLX10.setLoopButtonLights(PioneerDDJFLX10.deckStatus(group), 0x7F);
 
@@ -412,6 +420,31 @@ PioneerDDJFLX10.leaderDisplay = PioneerDDJFLX10.displayLight(0x18);
 PioneerDDJFLX10.syncDisplay = PioneerDDJFLX10.displayLight(0x1C);
 
 //
+// DDJ-FLX10 MIDI list M2, D8 and M9. Channel fader-start messages
+// request a state, so a second PLAY must not stop a running track.
+PioneerDDJFLX10.channelStart = function(_channel, control, value, _status, group) {
+    if (control === 0x52) {
+        engine.setValue(group, "cue_gotoandstop", value ? 1 : 0);
+    } else if (value) {
+        engine.setValue(group, control === 0x66 ? "play" : "sync_enabled", 1);
+    }
+};
+
+// openDJ has a continuous cue/master blend, not a separate master PFL.
+// Use MASTER CUE for master-only and return to the previous balance.
+// Moving the physical knob away from master always wins.
+PioneerDDJFLX10.previousMix = -1;
+PioneerDDJFLX10.masterCue = function(_channel, _control, value) {
+    if (!value) return;
+    const mix = engine.getValue("[Master]", "headMix");
+    if (mix >= 1) {
+        engine.setValue("[Master]", "headMix", PioneerDDJFLX10.previousMix);
+    } else {
+        PioneerDDJFLX10.previousMix = mix;
+        engine.setValue("[Master]", "headMix", 1);
+    }
+};
+
 // Sync leader (MASTER)
 //
 
@@ -1007,6 +1040,72 @@ PioneerDDJFLX10.samplerPlayOutputCallbackFunction = function(_value, _group, _co
     PioneerDDJFLX10.decks.forEach(PioneerDDJFLX10.samplerLights);
 };
 
+// DDJ-FLX10 MIDI list P13/P14. Page selection belongs to each deck.
+PioneerDDJFLX10.page = function(_channel, control, value, _status, group) {
+    if (!value) return;
+    const sampler = control === 0x27 || control === 0x2F;
+    engine.setValue(group, sampler ? "sampler_page" : "hotcue_page", control >= 0x2C ? 1 : 0);
+    PioneerDDJFLX10.pageChanged(0, group);
+};
+
+PioneerDDJFLX10.cueChanged = function(_value, group) {
+    const base = engine.getValue(group, "hotcue_page") ? 8 : 0;
+    const status = PioneerDDJFLX10.padStatus(group);
+    for (let pad = 0; pad < 8; ++pad) {
+        const on = engine.getValue(group, "hotcue_" + (base + pad + 1) + "_status") > 0;
+        const light = on ? PioneerDDJFLX10.hotcueColors[pad] : 0;
+        midi.sendShortMsg(status, pad, light);
+        midi.sendShortMsg(status + 1, pad, light);
+    }
+};
+
+PioneerDDJFLX10.pageChanged = function(_value, group) {
+    const status = PioneerDDJFLX10.deckStatus(group);
+    const cues = engine.getValue(group, "hotcue_page");
+    const samples = engine.getValue(group, "sampler_page");
+    midi.sendShortMsg(status, 0x24, cues ? 127 : 0);
+    midi.sendShortMsg(status, 0x2C, cues ? 0 : 127);
+    midi.sendShortMsg(status, 0x27, samples ? 127 : 0);
+    midi.sendShortMsg(status, 0x2F, samples ? 0 : 127);
+    // Explicit page-two pad notes and the original bank of eight both
+    // target this deck's selected bank. Keep the internal slicer routing
+    // on 08..0F separate from these physical hot-cue inputs.
+    PioneerDDJFLX10.routeBankNotes(group);
+    PioneerDDJFLX10.cueChanged(0, group);
+};
+
+PioneerDDJFLX10.routeBankNotes = function(group) {
+    const first = PioneerDDJFLX10.padStatus(group) & 0x0F;
+    const cues = engine.getValue(group, "hotcue_page");
+    const samples = engine.getValue(group, "sampler_page");
+    for (let pad = 0; pad < 8; ++pad) {
+        for (let ch = first; ch <= first + 1; ++ch) {
+            const id = ch + ":" + pad;
+            midi.routeNote(ch, 0x08 + pad, cues || PioneerDDJFLX10.heldCues[id] ? pad : 0x08 + pad);
+            midi.routeNote(ch, 0x38 + pad, samples || PioneerDDJFLX10.heldSamples[id] ? 0x30 + pad : 0x38 + pad);
+        }
+    }
+};
+
+// Release the original slot even if PAGE changed while the pad was down.
+PioneerDDJFLX10.heldCues = {};
+PioneerDDJFLX10.heldSamples = {};
+PioneerDDJFLX10.hotCue = function(_channel, control, value, status, group) {
+    const pad = control & 7;
+    const id = (status & 15) + ":" + pad;
+    if (value) {
+        if (PioneerDDJFLX10.heldCues[id]) return;
+        const n = (engine.getValue(group, "hotcue_page") ? 8 : 0) + pad + 1;
+        PioneerDDJFLX10.heldCues[id] = "hotcue_" + n + ((status & 1) ? "_activate" : "_clear");
+    }
+    const key = PioneerDDJFLX10.heldCues[id];
+    if (key) engine.setValue(group, key, value ? 1 : 0);
+    if (!value) {
+        delete PioneerDDJFLX10.heldCues[id];
+        PioneerDDJFLX10.routeBankNotes(group);
+    }
+};
+
 // openDJ: the pad tab each pad mode button opens on the deck's screen (see
 // the deck's `pad_tab` control): tabs 1-4 for the four buttons, 5-8 for the
 // same buttons with SHIFT, whatever page is in the tab.
@@ -1181,23 +1280,25 @@ PioneerDDJFLX10.padFxPressed = function(_channel, control, value, status, group)
     midi.sendShortMsg(status, control, value === 0x7F ? 0x7F : 0x00);
 };
 
-PioneerDDJFLX10.samplerPadPressed = function(_channel, _control, value, status, mapped) {
-    const group = PioneerDDJFLX10.samplerSlot(mapped, status);
-    if (engine.getValue(group, "track_loaded")) {
-        engine.setValue(group, "cue_gotoandplay", value);
-    } else {
-        engine.setValue(group, "LoadSelectedTrack", value);
+PioneerDDJFLX10.samplerPadPressed = function(_channel, control, value, status, mapped) {
+    const id = (status & 15) + ":" + (control & 7);
+    const deck = PioneerDDJFLX10.decks[Math.floor(((status & 15) - 7) / 2)];
+    if (value) {
+        const group = PioneerDDJFLX10.samplerSlot(mapped, status);
+        const loaded = engine.getValue(group, "track_loaded");
+        const key = (status & 1)
+            ? (loaded ? "cue_gotoandplay" : "LoadSelectedTrack")
+            : (engine.getValue(group, "play") ? "cue_gotoandstop" : loaded ? "eject" : null);
+        if (key) PioneerDDJFLX10.heldSamples[id] = {group: group, key: key};
+    }
+    const held = PioneerDDJFLX10.heldSamples[id];
+    if (held) engine.setValue(held.group, held.key, value);
+    if (!value) {
+        delete PioneerDDJFLX10.heldSamples[id];
+        if (typeof PioneerDDJ1000 === "undefined") PioneerDDJFLX10.routeBankNotes(deck);
     }
 };
-
-PioneerDDJFLX10.samplerPadShiftPressed = function(_channel, _control, value, status, mapped) {
-    const group = PioneerDDJFLX10.samplerSlot(mapped, status);
-    if (engine.getValue(group, "play")) {
-        engine.setValue(group, "cue_gotoandstop", value);
-    } else if (engine.getValue(group, "track_loaded")) {
-        engine.setValue(group, "eject", value);
-    }
-};
+PioneerDDJFLX10.samplerPadShiftPressed = PioneerDDJFLX10.samplerPadPressed;
 
 PioneerDDJFLX10.startSamplerBlink = function(channel, control, group) {
     let val = 0x7f;

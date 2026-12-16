@@ -1,3 +1,134 @@
+# FR-OS · Fundravers
+
+**Working on the iPad app from a Mac?** Start with the
+[Mac agent prompt and build checklist](MAC_AGENT_PROMPT.md).
+The native client lives in [crates/tablet](crates/tablet).
+
+The Windows demo runs **four decks in one window**. The openDJ engine
+runs in Ubuntu under WSL. Start in **2 CH** with two equal waveform rows.
+Tap **4 CH** for all four. Select a row or use the numbered buttons above
+the screen to target its deck. Each row also has its own Cue and Play controls.
+When returning to two channels, decks 3 and 4 continue playing in the background.
+A highlighted 4 CH label warns of hidden playback.
+A separate Linux mode still supports two independent 1280×800 displays.
+Keep it off a live PA until [hardware](HARDWARE.md) and
+[performance](PERFORMANCE.md) qualification are complete.
+
+**Double-click [FR-OS-NS6II.cmd](FR-OS-NS6II.cmd)** for Numark input.
+Use [FR-OS-FLX10.cmd](FR-OS-FLX10.cmd) for DDJ input and short MIDI
+feedback, or [FR-OS.cmd](FR-OS.cmd) for mouse and keyboard. The Windows
+demo targets the laptop's Realtek speakers without changing system volume.
+Use **Add USB** for a removable drive, **Choose folder** to scan a music
+folder, or **Add files** to select individual songs. You can also drop
+files onto the open app. **Files** hides the generated practice tracks.
+Recognized removable Pioneer exports are scanned automatically at startup.
+
+[FR-OS-Tablet.cmd](FR-OS-Tablet.cmd) previews the separate landscape
+[iPad interface](crates/tablet/README.md) with practice music. This preview
+uses its own controls and does not connect to the Windows controller bridge.
+An iPad installation still requires a signed Xcode build.
+
+On this laptop the project
+is at `%USERPROFILE%\dev\FR-OS`. For a new installation follow
+[DEVELOPMENT.md](DEVELOPMENT.md).
+
+| [Two channels](docs/screenshots/stack-2.png) | [Four channels](docs/screenshots/stack-4.png) |
+|---|---|
+| [![Two rows](docs/screenshots/stack-2.png)](docs/screenshots/stack-2.png) | [![Four rows](docs/screenshots/stack-4.png)](docs/screenshots/stack-4.png) |
+
+These screenshots show the development recordings. A normal launch
+starts paused. The labeled demo material is generated locally from original
+synthesis code. Both banks start with the same pair of songs. Each deck
+has its own transport, cues, loops and level.
+
+## Try a mix
+
+1. Select **1** and press **PLAY** or Space. Select **2**, press **BROWSE**,
+   select a row, then **LOAD**. Deck 1 keeps playing. Seeking on
+   the overview and loading a new file are blocked on a playing deck.
+2. Tap **PLAYER** below the waveforms for a [larger player view](docs/screenshots/player.png).
+   Tap a channel count to return to the stack. The top-left source tile and L
+   switch between 1 and 2 in two-channel mode or between layers in four-channel mode.
+   Press F11 for a fullscreen deck without the file toolbar. Press Escape
+   or F11 to show it again.
+3. Tap the title or BPM for channel level, tempo, PFL and slip. Tap the time
+   to change elapsed/remaining. Tap the tempo range to cycle through ±6,
+   ±8, ±10, ±16 and Wide. The engine limits speed to the new range.
+   In Player, tap the upper strip for opposite deck, master reference or phase.
+   Use the wheel over a waveform or **− / +** to show 1, 2, 4, 8 or 16 bars.
+   Tap the bar count to reset to four bars. Variable-tempo tracks use the
+   beat length at the current playhead to estimate the visible span.
+4. Tap **CUES A–H** to switch between A–H and I–P. Use a pad to set or
+   recall a hot cue. **SETUP → CLEAR PAD** arms one
+   deletion. CUE returns to the main cue and stops. **BEAT LOOP**,
+   **KEY SHIFT** and **BEAT JUMP** replace the pads with controls for
+   that tool. Tap the active tab again to restore the pads. Jumps start at
+   four beats. Use ½ or 2× to adjust the size. Key shift changes pitch
+   in semitones. The header retains the original key and the lower right
+   shows the playing key calculated from pitch, tempo and key lock.
+   TRACK is the source order in this session.
+5. **SETUP** shows the audio route, overload counter, monitor and
+   [virtual FLX10](CONTROLLER_SUPPORT.md). Display cycles the current
+   window between monitors in borderless fullscreen. Use Fullscreen to
+   return to a window. Press B to browse and Escape to go back when the
+   search field does not have focus. Monitor selection is for the two-display
+   Linux mode. Close the Windows player when finished.
+
+## Browse tracks
+
+[![Track browser](docs/screenshots/library.png)](docs/screenshots/library.png)
+
+Press **BROWSE** or B. Tap a title to select it, then **LOAD** to replace
+the paused deck. Tap the back arrow to return to performance. The bottom
+strip follows the loaded deck. Use the arrow keys, wheel over a title,
+side buttons or mapped encoder to navigate. Search matches titles and
+artists, comments and imported legacy playlist names. Press Enter in the
+search box to return focus to navigation.
+
+- Tap **#**, **Track**, **BPM** or **Key** to sort. Tap again to reverse.
+- **+ TAG** adds the selection to the [session tag list](docs/screenshots/tag-list.png)
+  on both displays. **− TAG** removes it. Green titles have played.
+- Green key cells indicate a harmonic match. **KEY FIT** and
+  [±4 BPM](docs/screenshots/tempo-filter.png) compare against the indicated
+  reference deck. Missing metadata may appear after analysis.
+- Tap **PREVIEW** to audition a selection, or tap a waveform to start at
+  that position. **STOP** or leaving the browser ends that side's preview.
+  Both windows share one preview player. On the WSL laptop, **Stereo**
+  sends preview audio to the main stereo output while all four decks are
+  paused. Keep the laptop away from a live PA. A configured headphone
+  route uses **Cue** instead. Physical isolation has not been verified.
+
+This laptop has twelve original practice recordings for the demo browser.
+Dropping a folder onto the launcher keeps the two startup recordings and
+adds your files in place of the ten extra demos.
+
+The browser reads audio files from folders. It does not write back to a DJ
+library. Edits and history are session-only. The normal WSLg preview uses
+stereo output. Isolated headphones, physical MIDI/HID, jog screens, USB
+library formats, independent touch calibration, separation throughput and
+appliance boot remain unverified or unfinished.
+
+[Library screenshot](docs/screenshots/library.png) ·
+[Track controls](docs/screenshots/track-info.png) ·
+[Phase view](docs/screenshots/phase.png) ·
+[Key shift](docs/screenshots/key-shift.png) ·
+[Beat jump](docs/screenshots/beat-jump.png) ·
+[Diagnostics screenshot](docs/screenshots/diagnostics.png) ·
+[Architecture](ARCHITECTURE.md) · [Research](docs/fros-research.md) ·
+[Library compatibility](LIBRARY_COMPATIBILITY.md) · [Roadmap](ROADMAP.md)
+
+## Upstream openDJ
+
+The original project description follows for attribution and reference.
+Features described below pertain to the upstream application. FR-OS adds
+the client in [fros](fros/), the launcher, build settings and documentation.
+Preserve [LICENSE](LICENSE) and [NOTICE](NOTICE). In particular, upstream
+documents additional AGPLv3 terms for builds containing mpump patterns.
+Review [distribution notes](docs/fros-research.md#distribution-review)
+before sharing binaries.
+
+---
+
 # openDJ
 
 **Free, open-source DJ software for macOS, Linux and Windows.** Fast, easy to pick up, and built to be taken apart: add-ons, plugins, skins and scripts let you shape it into your own setup.

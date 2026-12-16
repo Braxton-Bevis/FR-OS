@@ -1,18 +1,34 @@
-# openDJ for tablets (iPad first)
+# FR-OS for tablets (iPad first)
 
-A very small openDJ on the same engine as the desktop app, in its look
-(the same theme, fonts, logo and waveform colours): two decks, the tracks
-in one folder, a crossfader and waveforms. The decks are laid out as the
-desktop 2-Deck's, for the 11" iPad, and reuse its control-bound parts
+This standalone client runs openDJ on the tablet. It does not need a PC
+after installation. It opens in **2 CH** with two equal-height channels
+stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
+Switching the view keeps all four transports running.
+
+- Tap **1** or **3** for the first row and **2** or **4** for the second
+  in two-channel mode. In four-channel mode those buttons choose the pair
+  for the mixer and effects. A green dot marks each playing channel.
+- Choose **1, 2, 4, 8 or 16** under **BARS** to resize the waveform view
+  for every channel. Each bar uses four beats of the source track. Until
+  tempo is available the display assumes 120 BPM. Zoom never seeks.
+- Use **Library** to select a track and **Load** for the desired channel.
+  A double tap uses the first paused channel in view. Automix uses 1 and 2.
+- Tap **Expand** for taller waveforms. The whole-track strip appears when
+  space allows. Tap it to seek. Open **Mixer** or tap a row's channel
+  number to see the pads, tempo faders, EQ and crossfader. **FX** opens
+  the effects. Hot cue banks A and B follow the FLX10 PAGE control.
+
+The decks reuse the desktop's control-bound parts
 (`crates/app/ui/controls.slint` and `deck.slint`): play, cue, SYNC,
 headphone cue, hot cues in banks A and B, beat loop, beat jump and loop
 roll pads, the loop unit, the tempo fader with key lock and the phrase
 counter. Hot cues are kept between launches in `tablet-cues.json` in the
 config folder; beat grids are kept with the analysis. The screen stays
 awake while the app is open, and the sound comes back after a call.
-The desktop's mixer sits between the two decks (gain, EQ, filter,
-faders with meters, headphone cue, crossfader). Under the decks, Library
-and FX switch the panel. Library is the desktop's library parts: the rail,
+The mixer shows all four channel faders, meters and headphone cue buttons
+in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
+the selected left and right decks. The crossfader remains shared.
+The library includes the desktop's rail,
 a tree of All Tracks and the music folder's folders, the track list, and
 the side panel with Automix. A double tap loads a track on a deck that
 isn't playing; + Automix puts the picked track on Automix's list. FX has
@@ -27,9 +43,9 @@ Stems page on the pads mutes stems, as the desktop's stem pads do.
 Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
 it is), in the side panel. It keeps mixing while the app is in the
 background.
-The Wave menu picks the waveforms' look as the desktop's Wave panel does
-(RGB in either palette, 3-Band or Mono), drawn on the CPU as the
-desktop's shader draws it (`src/wave.rs`).
+Waveforms default to **3-Band** with blue lows, orange mids and white
+highs. Open **Wave** to choose either RGB palette or Mono. The tablet
+remembers the selection between launches.
 
 The AUDIO pill opens where the sound goes: the output iPadOS plays
 through and its channels, the master's and the headphones' channel pairs
@@ -51,8 +67,13 @@ folder can be iCloud's `DB`. The library is read-only on the iPad; hot
 cues set there are kept in `tablet-cues.json` and win over the Mac's. The
 refresh button by Library reads the newest backup again (`src/shared.rs`).
 
-Controllers, for now: the **Pioneer DDJ-FLX4** (Mixxx's mapping) and the
-**Allen & Heath Xone:K2** (openDJ's two-deck mapping). Their browse knobs
+Bundled MIDI mappings cover the **Pioneer DDJ-FLX10**, **Pioneer DDJ-FLX4**
+and **Allen & Heath Xone:K2**. The FLX10's layer buttons select the same
+channels as the touch selectors. Its MIDI mapping is experimental. The
+tablet build does not include jog LCD image output over HID. Physical
+MIDI access, cue isolation, audio routes, sustained four-deck performance
+and stem throughput need validation on an actual iPad and controller.
+The mappings' browse knobs
 and LOAD buttons pick and load tracks. Add another by listing its files in
 `controllers.txt` (the device files version 2 mappings name are all
 bundled). The CONTROLLER pill opens a menu of the MIDI devices the iPad
@@ -68,8 +89,19 @@ conflict with the GPL.
 ## Try it on the desktop
 
 ```sh
-OPENDJ_MUSIC=~/Music/some-folder cargo run -p opendj-tablet
+OPENDJ_MUSIC=~/Music/some-folder cargo run --locked -p opendj-tablet
 ```
+
+For a silent test on Linux, set `OPENDJ_NO_AUDIO=1`,
+`FROS_TABLET_NO_MIDI=1` and `FROS_TABLET_OFFLINE=1` to skip the sound
+device, controller discovery and stem model setup. Start two tracks in
+[2 CH](../../docs/screenshots/tablet-12.png), select
+[4 CH](../../docs/screenshots/tablet.png) and load two more. Check that
+all meters move, then switch back while the other two continue playing.
+On the Ubuntu development host, run `bash crates/tablet/test-stack.sh`
+from the workspace root after building the tablet client. It uses Xvfb,
+xdotool and xwd to check all five zoom levels on a paused track and
+verify that all four waveforms advance when playing.
 
 ## Put it on an iPad
 
@@ -113,6 +145,11 @@ output channels the master plays on 1-2 (the FLX4's master out) and the
 headphones on 3-4; openDJ follows when it is plugged in or out, and the
 AUDIO pill at the top shows the routing. Without it, only the master plays
 (on the iPad's speakers or whatever is connected).
+
+For the FLX10, connect power and USB, then check **CONTROLLER** for the
+mapping and **AUDIO** for the available outputs. Check the master and
+headphone pairs separately at low volume before mixing. MIDI detection
+alone does not confirm multichannel audio support.
 
 The Xone:K2 is MIDI only: use it with the FLX4 or another sound card
 through a USB hub. Set it to its factory settings (Latching Layers off,

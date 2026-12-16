@@ -1,3 +1,11 @@
+# FR-OS development
+
+For the standalone iPad app start with [MAC_AGENT_PROMPT.md](MAC_AGENT_PROMPT.md).
+See [fros/AGENTS.md](fros/AGENTS.md) for engineering notes. The upstream
+contribution process below applies when preparing contributions to openDJ.
+Keep FR-OS work in the private repository. Do not open upstream issues or
+PRs, publish releases, or enable device I/O as part of an ordinary build.
+
 # Notes for coding agents
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md). The rules agents most often miss:
