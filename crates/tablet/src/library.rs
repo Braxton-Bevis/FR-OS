@@ -415,6 +415,29 @@ impl Listing {
         self.list(root, tracks);
     }
 
+    /// Return the selected occurrence after sorting. A playlist can contain
+    /// the same song several times; stable sorts preserve their relative order.
+    pub fn sort_selected(
+        &mut self,
+        column: i32,
+        selected: i32,
+        root: &Path,
+        tracks: &[Arc<Track>],
+    ) -> Option<usize> {
+        let before = usize::try_from(selected).ok().and_then(|row| {
+            let &id = self.shown.get(row)?;
+            let occurrence = self.shown[..row].iter().filter(|&&i| i == id).count();
+            Some((id, occurrence))
+        });
+        self.sort(column, root, tracks);
+        let (id, occurrence) = before?;
+        self.shown
+            .iter()
+            .enumerate()
+            .filter_map(|(row, &i)| (i == id).then_some(row))
+            .nth(occurrence)
+    }
+
     pub fn sort(&mut self, column: i32, root: &Path, tracks: &[Arc<Track>]) {
         // Tapping # returns directly to the source's running order.
         if column == 5 {
@@ -467,40 +490,7 @@ impl Listing {
         let Some(column) = self.sort_column else {
             return;
         };
-        if column == 2 || column == 4 {
-            let number = |i: usize| {
-                if column == 2 {
-                    tracks[i].bpm
-                } else {
-                    tracks[i].duration
-                }
-            };
-            self.shown.sort_by(|&a, &b| {
-                let order = number(a).total_cmp(&number(b));
-                if self.descending {
-                    order.reverse()
-                } else {
-                    order
-                }
-            });
-        } else if column == 3 {
-            let key = |&i: &usize| browser::key_order(&tracks[i].key);
-            if self.descending {
-                self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
-            } else {
-                self.shown.sort_by_cached_key(key);
-            }
-        } else {
-            let key = |&i: &usize| match column {
-                0 => portable::sort_key(&tracks[i].title),
-                _ => portable::sort_key(&tracks[i].artist),
-            };
-            if self.descending {
-                self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
-            } else {
-                self.shown.sort_by_cached_key(key);
-            }
-        }
+        browser::sort(&mut self.shown, column, self.descending, tracks);
     }
 
     /// The open row's name, for the list's header.
@@ -725,6 +715,80 @@ pub fn side_rows(queue: &[Arc<Track>]) -> (ModelRc<SideRow>, SharedString) {
 mod tests {
     use super::*;
 
+    fn sort_tracks(root: &Path) -> Vec<Arc<Track>> {
+        [
+            ("Take 10", "DJ 20", 120.25, "10A", 80.0),
+            ("take 2", "DJ 2", 109.75, "8B", 120.0),
+            ("Take 1", "dj 100", 95.0, "Am", 42.0),
+            ("Take 02", "dj 1", 120.0, "8A", 95.0),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(id, (title, artist, bpm, key, duration))| {
+            let mut t = opendj_engine::scan::read_track(id, &root.join(format!("{id}.wav")));
+            t.title = title.into();
+            t.artist = artist.into();
+            t.bpm = bpm;
+            t.key = key.into();
+            t.duration = duration;
+            Arc::new(t)
+        })
+        .collect()
+    }
+
+    #[test]
+    fn every_sort_column_is_stable_and_number_restores_source_order() {
+        let root = Path::new("/tracks");
+        let tracks = sort_tracks(root);
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        // Equivalent titles and keys retain the source order in both directions.
+        for (column, ascending, descending) in [
+            (0, [2, 1, 3, 0], [0, 1, 3, 2]), // title
+            (1, [3, 1, 0, 2], [2, 0, 1, 3]), // artist
+            (2, [2, 1, 3, 0], [0, 3, 1, 2]), // BPM
+            (3, [2, 3, 1, 0], [0, 1, 2, 3]), // key
+            (4, [2, 0, 3, 1], [1, 3, 0, 2]), // time
+        ] {
+            listing.sort(column, root, &tracks);
+            assert_eq!(listing.shown, ascending, "ascending column {column}");
+            assert_eq!(listing.sort_column, Some(column));
+            assert!(!listing.descending);
+            listing.sort(column, root, &tracks);
+            assert_eq!(listing.shown, descending, "descending column {column}");
+            assert!(listing.descending);
+            listing.sort(column, root, &tracks);
+            assert_eq!(listing.shown, [0, 1, 2, 3]);
+            assert_eq!(listing.sort_column, None);
+            listing.sort(column, root, &tracks);
+            listing.sort(5, root, &tracks);
+            assert_eq!(listing.shown, [0, 1, 2, 3]);
+            assert_eq!(listing.sort_column, None);
+            assert!(!listing.descending);
+        }
+    }
+
+    #[test]
+    fn unknown_values_stay_after_real_metadata_in_either_direction() {
+        let root = Path::new("/tracks");
+        let mut tracks = sort_tracks(root);
+        let mut blank = opendj_engine::scan::read_track(4, &root.join("missing.wav"));
+        blank.title = " ".into();
+        blank.artist = String::new();
+        blank.bpm = 0.;
+        blank.key = "?".into();
+        blank.duration = f64::NAN;
+        tracks.push(Arc::new(blank));
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        for column in 0..5 {
+            for _ in 0..2 {
+                listing.sort(column, root, &tracks);
+                assert_eq!(listing.shown.last(), Some(&4), "column {column}");
+            }
+        }
+    }
+
     #[test]
     fn category_indices_match_tracks_after_search_and_rescan() {
         let root = Path::new("/usb");
@@ -823,8 +887,12 @@ mod tests {
         listing.category(4, root, &tracks);
         assert_eq!(listing.visible.len(), 2);
         listing.open(1, root, &tracks);
-        listing.sort(2, root, &tracks);
-        listing.sort(5, root, &tracks);
+        // The second occurrence must remain selected across all three orders.
+        assert_eq!(listing.sort_selected(2, 2, root, &tracks), Some(2));
+        assert_eq!(listing.sort_selected(2, 2, root, &tracks), Some(1));
+        assert_eq!(listing.sort_selected(5, 1, root, &tracks), Some(2));
+        assert_eq!(listing.sort_selected(5, -1, root, &tracks), None);
+        assert_eq!(listing.sort_selected(5, 42, root, &tracks), None);
         assert_eq!(listing.shown, [1, 0, 1]);
         listing.category(5, root, &tracks);
         assert_eq!(listing.visible.len(), 4);

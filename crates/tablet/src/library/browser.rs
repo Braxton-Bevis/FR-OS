@@ -81,3 +81,48 @@ fn keys(tracks: &[Arc<Track>]) -> Vec<Node> {
     }
     groups
 }
+
+/// Stable ordering keeps playlist ties intact. Missing tags, unanalysed
+/// tempos and unavailable durations go last whichever direction is chosen.
+pub(super) fn sort(rows: &mut [usize], column: i32, descending: bool, tracks: &[Arc<Track>]) {
+    match column {
+        0 | 1 => {
+            let text = |index: usize| {
+                let t = &tracks[index];
+                let value = if column == 0 { &t.title } else { &t.artist }.trim();
+                (!value.is_empty()).then(|| portable::sort_key(value))
+            };
+            sort_known(rows, descending, text);
+        }
+        2 | 4 => {
+            let number = |index: usize| {
+                let t = &tracks[index];
+                let value = if column == 2 { t.bpm } else { t.duration };
+                if !value.is_finite() || value <= 0. {
+                    f64::INFINITY
+                } else if descending {
+                    -value
+                } else {
+                    value
+                }
+            };
+            rows.sort_by(|&a, &b| number(a).total_cmp(&number(b)));
+        }
+        3 => sort_known(rows, descending, |i| {
+            Key::parse(&tracks[i].key).map(wheel_slot)
+        }),
+        _ => {}
+    }
+}
+
+fn sort_known<T: Ord>(rows: &mut [usize], descending: bool, key: impl Fn(usize) -> Option<T>) {
+    if descending {
+        // Option's default ascending order puts None first.
+        rows.sort_by_cached_key(|&i| std::cmp::Reverse(key(i)));
+    } else {
+        rows.sort_by_cached_key(|&i| {
+            let field = key(i);
+            (field.is_none(), field)
+        });
+    }
+}

@@ -24,7 +24,6 @@ export component TabletLibrary inherits Rectangle {
     in property <int> automix-style;
     in property <bool> automix-repeat;
     in property <bool> searching;
-    in property <bool> folders-focused;
     in property <int> sort-column;
     in property <bool> ascending;
     callback sort(int);
@@ -52,10 +51,9 @@ export component TabletLibrary inherits Rectangle {
     property <int> section;
     property <bool> show-info;
     property <bool> search-open;
-    property <bool> browsing;
-    // The controller can enter or leave the picker while touch navigation
-    // remains available even when the encoder is assigned to folders.
-    changed folders-focused => { root.browsing = root.folders-focused; }
+    // Two-way binding with the controller. Moving the encoder changes the
+    // highlighted folder without closing this pane.
+    in-out property <bool> browsing;
     property <bool> key-panel: browsing && section == 3;
     property <length> row-h: max(42px, min(54px, round(root.width / 26px) * 1px));
     property <length> head-h: 42px;
@@ -67,6 +65,8 @@ export component TabletLibrary inherits Rectangle {
     property <length> title-x: preview + art + num;
     property <length> title-w: round(browser-w * 0.25 / 1px) * 1px;
     property <length> artist-x: title-x + title-w;
+    property <[string]> sorts: ["TRACK", "ARTIST", "BPM", "KEY", "TIME", "ORIGINAL ORDER"];
+    property <length> detail-w: sort-column >= 2 && sort-column <= 4 && browser-w >= 740px ? 92px : 0px;
     property <length> load-w: min(211px, max(142px, browser-w * 0.23));
     property <int> first-shown: max(0, floor(-tracks.content-y / row-h));
     property <int> shown-count: ceil(tracks.visible-height / row-h) + 1;
@@ -141,6 +141,22 @@ export component TabletLibrary inherits Rectangle {
         active: root.section;
         choose(i) => { root.open-category(i); }
     }
+    sort-menu := PopupWindow {
+        x: 88px + root.browser-w - 284px; y: root.head-h;
+        width: 206px; height: 288px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #181818;
+            VerticalLayout {
+                padding: 4px; spacing: 2px;
+                for name[i] in root.sorts: BrowserButton {
+                    text: name + (root.sort-column == i ? root.ascending ? " ▲" : " ▼" : "");
+                    active: root.sort-column == i || (i == 5 && root.sort-column < 0);
+                    tap => { root.sort(i); sort-menu.close(); }
+                }
+            }
+        }
+    }
     body := Rectangle {
         x: 88px; y: 0px; width: root.browser-w; height: root.height;
         clip: true;
@@ -155,14 +171,20 @@ export component TabletLibrary inherits Rectangle {
             }
             if !root.search-open: RowText {
                 x: header.back ? 60px : 13px;
-                width: parent.width - self.x - (header.folder ? 270px : !root.browsing && parent.width >= 785px ? 351px : 199px);
+                width: parent.width - self.x - (header.folder ? 270px : root.browsing ? 199px : parent.width >= 785px ? 457px : 293px);
                 text: root.browsing ? root.names[root.section] : root.folder-name;
                 font-size: 20px; font-weight: 600;
             }
             if !root.browsing && !root.search-open && header.width >= 785px: RowText {
-                x: parent.width - 342px; width: 152px; font-size: 14px; color: #bec5ca;
+                x: parent.width - 448px; width: 152px; font-size: 14px; color: #bec5ca;
                 horizontal-alignment: right;
                 text: root.rows.length + (root.rows.length == 1 ? " track" : " tracks") + "   " + root.duration;
+            }
+            if !root.browsing && !root.search-open: BrowserButton {
+                x: parent.width - 284px; width: 102px; height: parent.height;
+                active: root.sort-column >= 0;
+                text: root.sort-column < 0 ? "SORT" : root.sorts[root.sort-column] + (root.ascending ? " ▲" : " ▼");
+                tap => { sort-menu.show(); }
             }
             search-box := LineEdit {
                 visible: root.search-open;
@@ -229,7 +251,13 @@ export component TabletLibrary inherits Rectangle {
                     choose(i) => { root.sort(i); }
                 }
                 ColumnTitle {
-                    x: root.artist-x; width: parent.width - root.artist-x; label: "ARTIST"; sort: 1;
+                    x: root.artist-x; width: parent.width - root.artist-x - root.detail-w; label: "ARTIST"; sort: 1;
+                    current: root.sort-column; ascending: root.ascending;
+                    choose(i) => { root.sort(i); }
+                }
+                if root.detail-w > 0px: ColumnTitle {
+                    x: parent.width - root.detail-w; width: root.detail-w; centered: true;
+                    label: root.sorts[root.sort-column]; sort: root.sort-column;
                     current: root.sort-column; ascending: root.ascending;
                     choose(i) => { root.sort(i); }
                 }
@@ -277,15 +305,20 @@ export component TabletLibrary inherits Rectangle {
                     }
                     RowText {
                         x: root.artist-x + 10px;
-                        width: max(0px, parent.width - self.x - (line.chosen ? root.load-w + 18px : 12px));
+                        width: max(0px, parent.width - self.x - root.detail-w - (line.chosen ? root.load-w + 18px : 12px));
                         text: r.artist;
+                    }
+                    if root.detail-w > 0px: RowText {
+                        x: parent.width - root.detail-w; width: root.detail-w;
+                        horizontal-alignment: center; font-size: 17px;
+                        text: [r.bpm, r.key, r.length][root.sort-column - 2];
                     }
                     TouchArea {
                         clicked => { root.select-track(i); }
                         double-clicked => { root.select-track(i); root.activate(i); }
                     }
                     if line.chosen: LoadPair {
-                        x: parent.width - self.width - 9px; width: root.load-w;
+                        x: parent.width - root.detail-w - self.width - 9px; width: root.load-w;
                         height: parent.height;
                         left-deck: root.left-deck; right-deck: root.right-deck;
                         load(d) => { root.select-track(i); root.load(d, i); }

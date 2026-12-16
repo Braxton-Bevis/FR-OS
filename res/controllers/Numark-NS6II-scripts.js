@@ -317,15 +317,19 @@ NS6II.Deck = function(channelOffset) {
     this.shiftButton = new components.Button({
         midi: [0x90 + channelOffset, 0x20],
         input: function(channelmidi, control, value, status, _group) {
-            if (this.isPress(channelmidi, control, value, status)) {
-                NS6II.mixer.shift();
-                NS6II.EffectUnits[channelOffset % 2 + 1].shift();
-                theDeck.shift();
-            } else {
-                NS6II.mixer.unshift();
-                NS6II.EffectUnits[channelOffset % 2 + 1].unshift();
-                theDeck.unshift();
+            // Each physical key fans out to two deck layers. Shift its FX
+            // unit once, and unshift the shared mixer only on the last release.
+            const side = channelOffset % 2;
+            const down = this.isPress(channelmidi, control, value, status);
+            const action = down ? "shift" : "unshift";
+            if (NS6II.shiftHeld[side] !== down) {
+                NS6II.shiftHeld[side] = down;
+                if (!NS6II.shiftHeld[1 - side]) {
+                    NS6II.mixer[action]();
+                }
+                NS6II.EffectUnits[side + 1][action]();
             }
+            theDeck[action]();
         },
     });
 
@@ -1423,69 +1427,32 @@ NS6II.BrowseSection = function() {
         }),
     });
 
-    /**
-     * @param {number} columnIdToSort Value from `[Library], sort_column` docs
-     * @returns {MidiInputHandler} a MIDI handler suitable to be called via a XML <key> binding
-     */
-    const makeSortColumnInputHandler = columnIdToSort =>
-        NS6II.makeButtonDownInputHandler(function() { this.inSetValue(columnIdToSort); });
-
-    const makeSortColumnShiftHandler = inputFun =>
-        function() {
-            this.group = "[Library]";
-            this.inKey = "sort_column_toggle";
-            this.outKey = this.inKey;
-            this.input = inputFun;
-            this.type = components.Button.prototype.types.push;
-        };
-
-    const sortBy = columnIdToSort => makeSortColumnShiftHandler(makeSortColumnInputHandler(columnIdToSort));
-
-    this.view = new components.Button({
-        midi: [0x9F, 0x0E], // shift: [0x9F,0x13],
-        unshift: function() {
-            // TODO 2.5: switch to `[Skin], show_maximize_library`.
-            this.group = "[Master]";
-            this.inKey = "maximize_library";
-            this.outKey = this.inKey;
-            this.input = components.Button.prototype.input;
-            this.type = components.Button.prototype.types.toggle;
+    // The four alternate notes already identify their sort column, even
+    // if the Shift status arrived late or the controller just reconnected.
+    const button = (note, shiftedNote, key, column, toggle = false) => new components.Button({
+        midi: [0x9F, note],
+        group: toggle ? "[Master]" : "[Library]",
+        inKey: key,
+        outKey: key,
+        type: toggle ? components.Button.prototype.types.toggle : components.Button.prototype.types.push,
+        input: function(channel, control, value, status, group) {
+            const pressed = this.isPress(channel, control, value, status);
+            if (control === shiftedNote || NS6II.mixer.isShifted) {
+                // Sorting by BPM must not darken VIEW while the library is open.
+                this.output(pressed || (toggle && this.outGetValue() > 0));
+                if (pressed) {
+                    engine.setValue("[Library]", "sort_column_toggle", column);
+                }
+                return;
+            }
+            components.Button.prototype.input.call(this, channel, control, value, status, group);
         },
-        shift: sortBy(script.LIBRARY_COLUMNS.BPM),
     });
-    this.back = new components.Button({
-        midi: [0x9F, 0x11], // shift: [0x9F,0x12]
-        unshift: function() {
-            this.group = "[Library]";
-            this.inKey = "MoveFocusBackward";
-            this.outKey = this.inKey;
-            this.input = components.Button.prototype.input;
-            this.type = components.Button.prototype.types.push;
-        },
-        shift: sortBy(script.LIBRARY_COLUMNS.TITLE),
-    });
-    this.area = new components.Button({
-        midi: [0x9F, 0xF], // shift: [0x9F, 0x1E]
-        unshift: function() {
-            this.group = "[Library]";
-            this.inKey = "MoveFocusForward";
-            this.outKey = this.inKey;
-            this.input = components.Button.prototype.input;
-            this.type = components.Button.prototype.types.push;
-        },
-        shift: sortBy(script.LIBRARY_COLUMNS.KEY),
-    });
-    this.lprep = new components.Button({
-        midi: [0x9F, 0x1B], // shift: [0x9F, 0x14]
-        unshift: function() {
-            this.group = "[Library]";
-            this.inKey = "AutoDjAddBottom";
-            this.outKey = this.inKey;
-            this.input = components.Button.prototype.input;
-            this.type = components.Button.prototype.types.push;
-        },
-        shift: sortBy(script.LIBRARY_COLUMNS.ARTIST),
-    });
+    const columns = script.LIBRARY_COLUMNS;
+    this.view = button(0x0E, 0x13, "maximize_library", columns.BPM, true);
+    this.back = button(0x11, 0x12, "MoveFocusBackward", columns.TITLE);
+    this.area = button(0x0F, 0x1E, "MoveFocusForward", columns.KEY);
+    this.lprep = button(0x1B, 0x14, "AutoDjAddBottom", columns.ARTIST);
 };
 NS6II.BrowseSection.prototype = new components.ComponentContainer();
 
@@ -1700,6 +1667,7 @@ NS6II.init = function() {
     // force headMix to 0 because it is managed by the controller hardware mixer.
     engine.setParameter("[Master]", "headMix", 0);
 
+    NS6II.shiftHeld = [false, false];
     NS6II.decks = new components.ComponentContainer();
     for (let i = 0; i < 4; i++) {
         NS6II.decks[i] = new NS6II.Deck(i);

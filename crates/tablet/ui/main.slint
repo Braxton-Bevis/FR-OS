@@ -1617,7 +1617,7 @@ export component AppWindow inherits Window {
     callback cue(int, bool);
     callback seek(int, float);
     in property <bool> searching;
-    in property <bool> folders-focused;
+    in-out property <bool> folders-focused;
     in property <int> sort-column;
     in property <bool> ascending;
     callback sort(int);
@@ -1937,7 +1937,7 @@ export component AppWindow inherits Window {
         sort-column: root.sort-column;
         ascending: root.ascending;
         searching: root.searching;
-        folders-focused: root.folders-focused;
+        browsing <=> root.folders-focused;
         sort(i) => { root.sort(i); }
         search(text) => { root.search(text); }
         select-folder(i) => {

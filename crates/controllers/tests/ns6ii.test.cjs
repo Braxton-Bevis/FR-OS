@@ -14,6 +14,7 @@ const prelude = fs.readFileSync(path.join(__dirname, "../src/prelude.js"), "utf8
 function rig() {
     const values = new Map();
     const messages = [];
+    const writes = [];
     const timers = new Set();
     let id = 0;
     const get = (group, key) => values.get(group+key) ?? (key === "num_samplers" ? 16 : 0);
@@ -21,6 +22,7 @@ function rig() {
         assert.ok(group.startsWith("[") && group.endsWith("]"), "Invalid group " + group);
         assert.ok(key && key !== "undefined" && !key.includes("NaN"), "Invalid key " + key);
         assert.ok(Number.isFinite(Number(value)), "Invalid value " + value);
+        writes.push([group, key, Number(value)]);
         values.set(group+key, Number(value));
     };
     const native = {
@@ -53,7 +55,7 @@ function rig() {
         // Release velocity is legal and must never count as an extra tap.
         send("8" + midi.slice(1), 64);
     }
-    return {context, send, tap, set, get, messages,
+    return {context, send, tap, set, get, messages, writes,
         finishTimers() { for (const timer of timers) hooks.timer(timer); }};
 }
 
@@ -69,6 +71,78 @@ test("NS6II device covers every mapped input and all script rows resolve", () =>
     assert.ok(messages.some(m => m.join() === "240,0,32,127,3,1,247"));
     context.NS6II.shutdown();
     assert.ok(messages.every(msg => msg.slice(1).every(b => b >= 0 && (b < 128 || b === 247))));
+});
+
+test("NS6II VIEW, BROWSE, library focus and four LOAD buttons reach the tablet controls", () => {
+    const {send, tap, get, writes} = rig();
+    tap("9F 0E");
+    assert.equal(get("[Master]", "maximize_library"), 1);
+    tap("9F 0E");
+    assert.equal(get("[Master]", "maximize_library"), 0);
+    for (const [note, action] of [["06", "GoToItem"], ["11", "MoveFocusBackward"],
+        ["0F", "MoveFocusForward"], ["1B", "AutoDjAddBottom"]]) {
+        writes.length = 0;
+        tap("9F " + note);
+        assert.deepEqual(writes, [["[Library]", action, 1], ["[Library]", action, 0]]);
+    }
+    for (const [value, steps] of [[1, 1], [127, -1], [2, 2], [126, -2]]) {
+        send("BF 00", value);
+        assert.equal(get("[Library]", "MoveVertical"), steps);
+        send("BF 01", value);
+        assert.equal(get("[Library]", "MoveVertical"), 5 * steps);
+    }
+    for (let deck = 1; deck <= 4; deck++) {
+        writes.length = 0;
+        tap("9F 0" + (deck + 1));
+        // The real host counts positive LoadSelectedTrack writes and ignores releases.
+        assert.deepEqual(writes, [1, 0].map(value => ["[Channel" + deck + "]", "LoadSelectedTrack", value]));
+    }
+});
+
+test("NS6II Shift sorts use controller_column IDs and stay shifted until both keys are up", () => {
+    const {context, send, tap, get, writes, messages} = rig();
+    // View, Back, Area and L. Prep. The tablet maps these to columns 2, 0, 3, 1.
+    const sorts = [["13", "BPM", 15], ["12", "TITLE", 2], ["1E", "KEY", 20], ["14", "ARTIST", 1]];
+    const verifySorts = () => {
+        for (const [note, name, id] of sorts) {
+            assert.equal(context.script.LIBRARY_COLUMNS[name], id);
+            writes.length = 0;
+            tap("9F " + note);
+            assert.deepEqual(writes, [["[Library]", "sort_column_toggle", id]], name);
+        }
+    };
+    // Dedicated alternate notes can arrive before a Shift status dump.
+    verifySorts();
+    tap("9F 0E");
+    tap("9F 13");
+    assert.equal(get("[Master]", "maximize_library"), 1);
+    assert.deepEqual(messages.at(-1), [0x9F, 0x0E, 127], "VIEW stays lit after a BPM sort");
+    tap("9F 0E");
+    for (const side of [0, 1]) {
+        const other = 1 - side;
+        send("9" + side + " 20");
+        verifySorts();
+        send("9" + other + " 20");
+        send("8" + side + " 20", 64);
+        for (let d = 0; d < 4; d++) {
+            assert.equal(context.NS6II.decks[d].isShifted, d % 2 === other);
+        }
+        verifySorts();
+        for (let d = 0; d < 4; d++) {
+            writes.length = 0;
+            tap("9F 0" + (d + 2));
+            assert.deepEqual(writes, [1, 0].map(v => ["[Channel" + (d + 1) + "]", "eject", v]));
+        }
+        send("9" + other + " 20", 0);
+        assert.equal(context.NS6II.mixer.isShifted, false);
+        tap("9F 0E");
+        assert.equal(get("[Master]", "maximize_library"), 1);
+        tap("9F 0E");
+        assert.equal(get("[Master]", "maximize_library"), 0);
+        send("9F 02");
+        assert.equal(get("[Channel1]", "LoadSelectedTrack"), 1);
+        send("8F 02", 64);
+    }
 });
 
 test("NS6II shift, stutter, grid movement and protected strip search", () => {

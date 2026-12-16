@@ -1,12 +1,12 @@
-//! openDJ for tablets, iPad first: a very small DJ app on openDJ's engine.
+//! Standalone FR-OS tablet players on the openDJ engine.
 //!
 //! Four persistent decks with two independent layer selectors (the header with the
 //! phrase counter, hot cue pads in two banks, beat loops, beat jumps and
 //! loop rolls, the loop unit, the tempo fader with key lock and SYNC), the
-//! tracks in one folder, a crossfader and waveforms, in the desktop app's
-//! look; hot cues are kept between launches. Under the decks, panels for
+//! track browser, a crossfader and waveforms. Hot cues persist between
+//! launches. Other views include panels for
 //! the mixer, the effects, stems and the desktop's Automix. Bundled MIDI
-//! mappings include the DDJ-FLX10, DDJ-FLX4 and Xone:K2 (see
+//! mappings include the NS6II, DDJ-FLX10, DDJ-FLX4 and Xone:K2 (see
 //! `controllers.txt`), whose browse knobs and LOAD buttons pick and load
 //! tracks. The desktop app's other parts (plugin hosting, add-on programs,
 //! stems with Python, the library database, HID controllers) are left out.
@@ -32,6 +32,7 @@ mod feedback;
 mod folder;
 mod library;
 mod models;
+mod navigation;
 #[cfg(test)]
 mod numark_ns6ii;
 mod preferences;
@@ -136,24 +137,18 @@ fn folder_name(folder: &std::path::Path) -> String {
         .unwrap_or_else(|| "On My iPad".into())
 }
 
-/// Translate the controller host's library column numbers to the tablet list.
-fn controller_column(key: i32) -> Option<i32> {
-    match key {
-        1 => Some(1),
-        2 => Some(0),
-        15 => Some(2),
-        20 => Some(3),
-        _ => None,
-    }
-}
+use navigation::{controller_column, Browser, Target};
 
 /// Takes the presses or steps a controller has left on `c`.
 fn take(c: &ControlHandle) -> f64 {
+    // If another encoder step arrived in the meantime, leave the updated
+    // total alone and consume it on the next frame.
     let v = c.get();
-    if v != 0.0 {
-        c.set(0.0);
+    if v != 0.0 && c.set_if_unchanged(v, 0.0).is_some() {
+        v
+    } else {
+        0.0
     }
-    v
 }
 
 /// The controller files the app uses, one per line (see `controllers.txt`).
@@ -1124,6 +1119,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let layout = registry.free("[Skin]", "layout");
     let maximize = registry.toggle("[Master]", "maximize_library");
     let mut maximized = false;
+    let mut loads: [_; DECKS] = std::array::from_fn(|d| automix::Press::new(decks[d].load.clone()));
     let mut zoom_in = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_up"));
     let mut zoom_out = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_down"));
     let layers = Layers::new(&registry);
@@ -1348,9 +1344,9 @@ fn main() -> Result<(), slint::PlatformError> {
             };
             let mut s = state.borrow_mut();
             let s = &mut *s;
-            let before = s.listing.shown.get(w.get_selected() as usize).copied();
-            s.listing.sort(column, &s.folder, &s.tracks);
-            let row = before.and_then(|track| s.listing.shown.iter().position(|&i| i == track));
+            let row = s
+                .listing
+                .sort_selected(column, w.get_selected(), &s.folder, &s.tracks);
             w.set_selected(row.unwrap_or_default() as i32);
             show_library(&w, s);
             if let Some(i) = row {
@@ -1374,9 +1370,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let (state, weak) = (state.clone(), window.as_weak());
-        let focus = registry.free("[Library]", "focused_widget");
         window.on_category(move |category| {
-            focus.set(3.);
             let Some(w) = weak.upgrade() else {
                 return;
             };
@@ -1390,9 +1384,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let (state, window_weak) = (state.clone(), window.as_weak());
-        let focus = registry.free("[Library]", "focused_widget");
         window.on_select_folder(move |row| {
-            focus.set(3.);
             let Some(w) = window_weak.upgrade() else {
                 return;
             };
@@ -1613,24 +1605,24 @@ fn main() -> Result<(), slint::PlatformError> {
                     arrived(&w, &mut state.borrow_mut());
                 }
 
-                // Controller navigation uses the same callbacks as touch.
+                // The browser and the controller follow the same picker.
+                let mut nav = Browser {
+                    panel: w.get_panel(),
+                    folders: w.get_folders_focused(),
+                };
+                let view = maximize.get_bool();
+                let layout_step = take(&layout) as i32;
+                if view != maximized || layout_step == 1 {
+                    nav.view();
+                }
+                if layout_step == 2 {
+                    w.set_four_channels(true);
+                }
                 if back.pressed() {
-                    focus.set(2.);
-                    w.set_panel(0);
+                    nav.open(true);
                 }
                 if next.pressed() | enter.pressed() {
-                    focus.set(3.);
-                    w.set_panel(0);
-                }
-                w.set_folders_focused(focus.get() == 2.);
-                if maximize.get_bool() != maximized {
-                    maximized = !maximized;
-                    w.set_panel(if maximized { 0 } else { 3 });
-                }
-                match take(&layout) as i32 {
-                    2 => w.set_four_channels(true),
-                    1 => w.set_panel(if w.get_panel() == 0 { 3 } else { 0 }),
-                    _ => {}
+                    nav.open(false);
                 }
                 let zoom_step = i32::from(zoom_out.pressed()) - i32::from(zoom_in.pressed());
                 if zoom_step != 0 {
@@ -1640,31 +1632,42 @@ fn main() -> Result<(), slint::PlatformError> {
                     w.invoke_queue_add(w.get_selected());
                 }
                 if let Some(column) = controller_column(take(&sort) as i32) {
+                    nav.open(false);
+                    // A simultaneous encoder step starts from the highlighted
+                    // track's new position in the reordered list.
                     w.invoke_sort(column);
-                    w.set_panel(0);
                 }
-                // The browse knob and the LOAD buttons.
                 let steps: f64 = browse.iter().map(|(c, sign)| take(c) * sign).sum();
-                if steps != 0.0 && focus.get() == 2. {
-                    let last = w.get_folders().row_count().saturating_sub(1) as i32;
-                    w.invoke_select_folder(
-                        (w.get_current_folder() + steps.round() as i32).clamp(0, last),
-                    );
-                    w.set_panel(0);
-                } else if steps != 0.0 {
-                    w.set_panel(0);
-                    let s = state.borrow();
-                    if !s.listing.shown.is_empty() {
-                        let last = s.listing.shown.len() as i64 - 1;
-                        let at = w.get_selected().max(0) as i64 + steps.round() as i64;
-                        let at = at.clamp(0, last) as i32;
-                        w.set_selected(at);
-                        w.global::<LibraryEdit>().invoke_pick_rows(at, at, false);
-                        w.invoke_show_row(at);
-                    }
+                let target = nav.turn(
+                    steps.round() as i32,
+                    (w.get_current_folder(), w.get_folders().row_count()),
+                    (w.get_selected(), w.get_rows().row_count()),
+                );
+                if w.get_panel() != nav.panel {
+                    w.set_panel(nav.panel);
                 }
-                for (d, c) in decks.iter().enumerate() {
-                    if take(&c.load) != 0.0 {
+                if w.get_folders_focused() != nav.folders {
+                    w.set_folders_focused(nav.folders);
+                }
+                let widget = if nav.folders { 2. } else { 3. };
+                if focus.get() != widget {
+                    focus.set(widget);
+                }
+                maximized = nav.panel == 0;
+                if view != maximized {
+                    maximize.set_if_unchanged(f64::from(view), f64::from(maximized));
+                }
+                match target {
+                    Some(Target::Folder(i)) => w.invoke_select_folder(i),
+                    Some(Target::Track(i)) => {
+                        w.set_selected(i);
+                        w.global::<LibraryEdit>().invoke_pick_rows(i, i, false);
+                        w.invoke_show_row(i);
+                    }
+                    None => {}
+                }
+                for (d, button) in loads.iter_mut().enumerate() {
+                    if button.pressed() {
                         load(d);
                     }
                 }
