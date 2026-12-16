@@ -233,7 +233,7 @@ jobs:
       # The app's test binary needs more memory to compile than the runner
       # has (rustc ran out of memory there): a larger page file to overflow
       # into, and one crate at a time so nothing compiles beside it.
-      - uses: al-cheb/configure-pagefile-action@v1.4
+      - uses: al-cheb/configure-pagefile-action@v1.5
         with:
           minimum-size: 16GB
           maximum-size: 32GB
