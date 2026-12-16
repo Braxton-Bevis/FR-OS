@@ -8,6 +8,12 @@ routes still need an iPad test.
 
 ## What to try
 
+Open **INFO → CONTROLLER** on the waveform screen to check the MIDI
+mapping. Check **MENU → Audio Output** separately for available channels.
+With two tracks playing, engage SYNC on the second deck. Pause and resume
+that deck, then jog, release and listen for the return to the beat.
+Repeat with the master paused and resumed.
+
 Compare the [instruction manual](https://pioneer-support.zendesk.com/hc/en-us/articles/16716272919193-How-to-use-your-DDJ-FLX10-controller-Instruction-Manual)
 (pp. 15–20, 78–103), [control diagram](https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx10/ddj-flx10_hardwarediagram_rekordbox_e1.pdf#page=2)
 and [MIDI message list](https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx10/ddj-flx10_midi_message_list_e1.pdf#page=1).

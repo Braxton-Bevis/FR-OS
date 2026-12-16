@@ -2,7 +2,7 @@
 
 ## 2026-12-16 · 0.8.0 (3) iPad build
 
-The application source for this build is `509c87b`. The implementation
+The application source for this build is `c238b12`. The implementation
 uses the supplied references for the player and track browser, with
 additional touch transports, mixer, FX, source and audio settings.
 The renderings use practice audio, the actual engine and simulated iPad
@@ -54,6 +54,15 @@ displayed positions modulo one beat measured 0.0224 beats on start and
 resume in both runs, and 0.0224 and 0.0448 beats respectively after
 jog release. This corresponds to one or two 512-frame buffers, about
 11–21 ms. Physical audio alignment and jog response remain unmeasured.
+
+After the Simulator runs, the tablet began reading all playheads before
+drawing any waveform. Previously it read each position after drawing the
+previous deck. A focused macOS test using the engine's VisualPositions
+published another 512-frame buffer between the first and second draws.
+The staggered reads differed by 0.0224 beats. Reading all four positions
+first gave zero difference for that case. These independent reads can
+still straddle a publication. The final timing change has not been
+remeasured in the Simulator or on hardware.
 
 ### Regression checks
 

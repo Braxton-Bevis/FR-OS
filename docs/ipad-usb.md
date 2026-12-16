@@ -6,12 +6,18 @@ Connect the drive and look for it under Locations in Files. If **Drive connected
 - FR-OS tries to remember the most recent usable folder. A **Temporary access** notice means the current selection could not be saved for the next launch.
 - A missing source leaves the existing track list in place. Reconnect the drive and tap **Refresh** when the folder becomes available again. If access has expired, choose the folder again. The prompt and refresh do not load, stop or eject decks. Keep the drive connected while playing tracks that need it.
 
+## Loading a track
+
+1. Tap **PLAYLIST** and choose a list, or tap **BROWSE** and use **TRACK**, **ARTIST**, **ALBUM**, **KEY** or **FOLDER**. The two deck overviews stay at the bottom. Use **SEARCH** to filter the current selection.
+2. Tap a track. The blue row shows **LOAD** for the active left and right players. Check the numbers, pause the destination deck and tap its **LOAD** button. In 4 CH, tap the bottom deck number to change the destination on that side.
+3. Tap **WAVEFORM** at the top left to return to the players. Check the title and cue point before pressing Play. The [browser screenshot](screenshots/ipad/build-3/library.png) shows the practice source.
+
 ## Playlists
 
 - For a legacy rekordbox USB, choose the root containing **Contents** and **PIONEER**. The reader matches tracks to the legacy `PIONEER/rekordbox/export.pdb` database, including title, artist, tempo, key and nested playlists. It leaves the drive untouched.
 - Choosing only **Contents** limits the app to songs and playlist files within that folder. Use **Source → Choose folder** to grant access to the root later.
 - Local M3U and UTF-8 M3U8 playlists are matched to files found inside the selected folder. Paths outside the selection and network streams are skipped.
-- Folders and playlist names are sorted naturally, so Set 2 comes before Set 10. Playlist order and repeated tracks are retained. Tap a column three times to return to that order after sorting.
+- Folders and playlist names are sorted naturally, so Set 2 comes before Set 10. Playlist order and repeated tracks are retained. Tap **#** to restore the source order after sorting.
 - OneLibrary-only exports fall back to audio folders. The iPad reader does not yet extract Device Library Plus playlists, ANLZ cue points or beat grids.
 
 ## Device checks

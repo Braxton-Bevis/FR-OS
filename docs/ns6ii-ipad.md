@@ -5,7 +5,7 @@ The tablet includes the [MIDI mapping](../res/controllers/Numark%20NS6II.opendj-
 ## Connect and check
 
 1. Connect the powered controller to the iPad with a USB data cable or powered hub. Choose the corresponding USB port on the NS6II and select **PC** for the software channels. The [Numark guide, pp. 6–7 and 15–16](https://www.numark.com/images/product_downloads/NS6II-UserGuide-v1.1.pdf#page=6) explains the source selectors, MIDI behavior and dual-computer routing.
-2. Check the Controller menu for the NS6II. Check the audio route separately. If iPadOS exposes four outputs, start with master on 1–2 and headphones on 3–4, as in the [Mixxx NS6II audio notes](https://manual.mixxx.org/2.6/en/hardware/controllers/numark_ns6ii). Start at low level. With a channel fader down and PFL on, the cue should be audible only in the headphones. Check split cue and the hardware cue mix.
+2. On the waveform screen, open **INFO → CONTROLLER** and check for the NS6II. Check the audio route separately under **MENU → Audio Output**. If iPadOS exposes four outputs, start with master on 1–2 and headphones on 3–4, as in the [Mixxx NS6II audio notes](https://manual.mixxx.org/2.6/en/hardware/controllers/numark_ns6ii). Start at low level. With a channel fader down and PFL on, the cue should be audible only in the headphones. Check split cue and the hardware cue mix.
 3. Test all four layers, physical fader pickup, both Shift buttons, each pad mode, platter resolution, display updates and resets after switching USB sides. Recheck after disconnecting and reconnecting. Record the model, OS, firmware, actual port names and channel order.
 
 ## Mapping guide
