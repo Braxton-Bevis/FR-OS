@@ -1,5 +1,55 @@
 # FR-OS performance evidence
 
+## 2026-12-15 · Internal TestFlight 0.8.0 (1)
+
+Xcode uploaded the signed archive from `d38afa4` for internal testing.
+The arm64 iPad archive has the `FR-OS` bundle identifier, iOS 16.0
+minimum, iOS 26.5 SDK, compiled app icon, four practice WAVs with
+matching analyses and 117 controller device files. The build used
+opt-level 1 without debug symbols. The upload completed at 11:45 PM
+Central. By 11:51 PM, App Store Connect showed **Testing** for build 1
+in the internal group. This verifies availability for internal testing.
+Installation on a physical iPad remains unverified.
+
+The [landscape screenshots](docs/screenshots/ipad) show the corresponding
+Simulator UI from `1ccda90`, before the signing identifier change.
+On the same 13-inch iPad Pro Simulator as below, the practice decks were
+playable 3.924 s after the check started. The run used cached analysis,
+a requested 512-frame buffer and Core Audio, with MIDI and online model
+setup disabled. It switched between two and four channels, mixer, FX
+and library. Searching for Relay returned one match.
+
+| Elapsed | Advance per deck | UI updates | UI interval median / p95 | Engine overloads | Peak sampled RSS |
+|---|---:|---:|---:|---:|---:|
+| 18.015 s | 18.016 s | 920 | 17.56 / 22.91 ms | 0 | 370 MiB |
+
+Skia logged a shader compilation timeout during startup. No presentation
+intervals were recorded. The UI intervals measure the update timer.
+Physical iPad playback, sustained thermal load, controller response and
+independent headphone output still require hardware checks.
+
+The screenshots also show a layout issue in build 1. The right side of
+the waveform row extends under Beat FX. The follow-up source change
+anchors each row to the left, adjusts the Quantize button, restores
+numbered practice deck order and stores local cue keys relative to the
+app's music folders. It recognizes build 1's absolute paths for the app's
+Practice and Documents folders. These changes require another build.
+
+The follow-up checks on macOS passed 80 tablet tests and 67 engine tests
+filtered for tempo, range, crossfader and saved loops. The 16 Node tests
+exercised the FLX10 and NS6II scripts. The desktop controller test target
+pulled in Whisper and stopped because CMake was missing. To test the
+tablet configuration, `rustc --test` linked the same `mappings.rs` against
+the tablet build's controller, control and engine libraries with word
+timing disabled. All 85 mapping tests passed, including seven FLX10
+checks. The FLX10 test consumes relative beat jumps between simulated
+audio blocks and checks that opposite jumps within one block cancel.
+Two focused path tests passed after extracting the cue key helper and
+adding migration for the old absolute paths. Formatting and Clippy on
+all tablet targets passed with warnings denied. Cargo separately reported
+the existing future compatibility warning for `block 0.1.6`. No physical
+controllers were used for these tests.
+
 ## 2026-12-15 · iPad Pro 13-inch (M5) Simulator
 
 The starting checkout was `b731a3e5a774b66d6f98fe34d1583f556cfe291b`.
@@ -51,8 +101,8 @@ disabled. Its Mach-O build command reported platform iOS, arm64, minimum
 16.0 and SDK 26.5. Version 0.8.0 build 1 contained the four matching WAVs,
 compiled assets and the same controller set. It used opt-level 1 with
 debug symbols disabled to fit the build host. No physical iPad was connected.
-Apple provisioning returned a Program License Agreement update requirement.
-An unsigned archive cannot be installed via TestFlight.
+The first provisioning attempt required an updated Program License
+Agreement. The signed build above supersedes this unsigned archive.
 
 [Two decks](docs/screenshots/ipad/play.png) · [Four decks](docs/screenshots/ipad/four.png) · [Mixer](docs/screenshots/ipad/mixer.png) · [FX](docs/screenshots/ipad/fx.png) · [Library](docs/screenshots/ipad/library.png) · [Search](docs/screenshots/ipad/search.png)
 

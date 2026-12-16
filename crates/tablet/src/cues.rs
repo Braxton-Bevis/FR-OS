@@ -6,6 +6,9 @@
 //! The decks are watched as on the desktop (`Browser::keep`): once a track
 //! has loaded and its cues are set, any cue set, moved or cleared is saved.
 
+#[cfg(any(test, target_os = "ios"))]
+#[path = "cue_keys.rs"]
+mod cue_keys;
 #[path = "memory.rs"]
 mod memory;
 
@@ -84,6 +87,12 @@ impl CueStore {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        #[cfg(target_os = "ios")]
+        let tracks = {
+            let mut tracks = tracks;
+            cue_keys::migrate(&mut tracks);
+            tracks
+        };
         Self {
             file: Some(file),
             tracks,
@@ -95,6 +104,7 @@ impl CueStore {
     pub fn saved(&self, path: &Path) -> Option<Vec<Hotcue>> {
         self.tracks
             .get(&key(path))
+            .or_else(|| self.tracks.get(path.to_string_lossy().as_ref()))
             .map(|cues| cues.iter().map(Hotcue::from).collect())
     }
 
@@ -122,6 +132,19 @@ impl CueStore {
 }
 
 fn key(path: &Path) -> String {
+    // iPadOS may change the UUID in a bundle or data-container path
+    // during an update. Preserve the full relative path within each root.
+    #[cfg(target_os = "ios")]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(k) = cue_keys::scoped(path, &exe.with_file_name("Practice"), "practice") {
+                return k;
+            }
+        }
+        if let Some(k) = cue_keys::scoped(path, &crate::local_music_folder(), "documents") {
+            return k;
+        }
+    }
     path.to_string_lossy().into_owned()
 }
 

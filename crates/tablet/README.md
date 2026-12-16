@@ -11,6 +11,11 @@ a 512-frame buffer by default. Change it in **Settings**.
 
 ## First session on iPad
 
+For the internal demo, accept the TestFlight invitation on the iPad,
+open TestFlight and tap **Install** next to **FR-OS**. The demo runs
+with the iPad speakers and the bundled tracks. No computer, music
+folder or controller is required.
+
 The iPad starts on **Waveform**. The display follows the [XDJ-AZ
 playback workflow](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Part_names/Part_names.htm).
 Tap the time to change between elapsed and remaining. Tap a waveform to
@@ -197,6 +202,23 @@ From `crates/tablet/ios`, run `./internal-testflight.bash --archive` to
 produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
+
+Version 0.8.0 (1) was uploaded for internal testing. Use a new build
+number for later uploads. If automatic distribution is off, open the
+internal group's **Builds** tab and use **+** to assign the processed
+build. See [Apple's internal testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers).
+
+### First hardware checks
+
+1. Start with the speakers low, play all four practice tracks and switch
+   views. Check the edges of the waveforms and Quantize controls.
+2. Set a hot cue, relaunch and recall it. Load a local track, then check
+   that a playing deck rejects replacement.
+3. Connect one powered controller at a time. Check deck layers, jogs,
+   pads and LEDs. Verify master and headphone cue separately at low level
+   before connecting to a PA. Repeat after reconnecting the USB cable.
+4. Check the external music folder after a relaunch. Run a longer set
+   while watching for audio gaps, heat and interruptions.
 
 ## Music
 

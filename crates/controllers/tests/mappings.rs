@@ -4128,13 +4128,22 @@ fn ddj_flx10_memory_reverse_range_and_jump_pages() {
         assert_eq!(get(&reg, &group, "rateRange"), 0.16);
         c.receive(&[status, 0x61, 127]);
         assert_eq!(get(&reg, &group, "beatjump"), -16.);
+        c.receive(&[status, 0x61, 0]);
+        // Relative steps accumulate until the audio thread consumes them.
+        // This harness has no audio callback, so finish that block here.
+        reg.get(&group, "beatjump").unwrap().set(0.);
         c.receive(&[0xB0 + deck, 0x1F, 67]);
         assert!(get(&reg, &group, "jog_search") > 0.);
     }
     c.receive(&[0x90, 0x2E, 127]);
+    c.receive(&[0x90, 0x2E, 0]);
     c.receive(&[0x97, 0x21, 127]);
     c.receive(&[0x99, 0x21, 127]);
     assert_eq!(get(&reg, "[Channel1]", "beatjump"), 16.);
+    assert_eq!(get(&reg, "[Channel2]", "beatjump"), 1.);
+    // Two opposite pads within one block cancel, even on the second page.
+    c.receive(&[0x97, 0x20, 127]);
+    assert_eq!(get(&reg, "[Channel1]", "beatjump"), 0.);
     assert_eq!(get(&reg, "[Channel2]", "beatjump"), 1.);
     assert!(c.errors().is_empty(), "{:?}", c.errors());
     c.shutdown();

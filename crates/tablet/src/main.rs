@@ -820,10 +820,15 @@ fn scan(
                 })
             })
             .collect();
-        tracks.sort_by(|a, b| {
-            (a.artist.to_lowercase(), a.title.to_lowercase())
-                .cmp(&(b.artist.to_lowercase(), b.title.to_lowercase()))
-        });
+        if demo {
+            // Use the numbered original file names for the starting deck order.
+            tracks.sort_by(|a, b| path_of(a).cmp(&path_of(b)));
+        } else {
+            tracks.sort_by(|a, b| {
+                (a.artist.to_lowercase(), a.title.to_lowercase())
+                    .cmp(&(b.artist.to_lowercase(), b.title.to_lowercase()))
+            });
+        }
         let from_mac: HashSet<PathBuf> = found.keys().map(|&i| files[i].clone()).collect();
         let (lists, note) = match mac {
             Ok(Some(m)) => {
