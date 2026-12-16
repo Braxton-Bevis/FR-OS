@@ -7,8 +7,13 @@ strict code signature verification, bundle and version checks, iPad
 device family verification, controller file comparisons and the four
 practice audio checks. The build targets iPadOS 16 or later with the
 26.5 SDK, arm64, opt-level 1 and no debug symbols. The package includes
-117 controller device definitions. The archive alone does not establish
-TestFlight availability.
+117 controller device definitions.
+
+Xcode reported a successful internal-only upload at 8:53 AM Central.
+At 8:58 AM Central, App Store Connect showed **Testing** for build 2
+with the internal testers group assigned. Installation on a physical
+iPad was not checked. The upload included a non-blocking SDK warning.
+Apple will require iOS 27 SDK or newer for uploads starting in April 2027.
 
 The follow-up UTF-16 reader refactor uses paired bytes and checks for a
 trailing byte in the same operation. It retains the same decoding and

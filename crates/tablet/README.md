@@ -223,8 +223,10 @@ produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
 
-Version 0.8.0 (1) was uploaded for internal testing. Use a new build
-number for later uploads. If automatic distribution is off, open the
+Version 0.8.0 build 2 reached **Testing** in the internal group on
+December 16, 2026. In TestFlight, open **FR-OS** and tap **Update**
+if build 1 is installed. Use a new build number for later uploads.
+If automatic distribution is off, open the
 internal group's **Builds** tab and use **+** to assign the processed
 build. See [Apple's internal testing instructions](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers).
 
