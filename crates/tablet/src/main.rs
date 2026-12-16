@@ -1723,14 +1723,16 @@ fn main() -> Result<(), slint::PlatformError> {
                     as u32;
                 let overview_height = (36.0 * scale) as u32;
                 let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
+                // Read the playheads back-to-back. Rasterizing the first waveform
+                // can otherwise span another audio buffer before deck two is read.
+                let positions: [f64; DECKS] = std::array::from_fn(|d| visual.seconds(d, now));
                 let mut views = Vec::with_capacity(DECKS);
                 for (d, c) in decks.iter().enumerate() {
                     let Some(track) = &tracks[d] else {
                         views.push(DeckView::default());
                         continue;
                     };
-                    let (seconds, _) = visual.position(d, now);
-                    let seconds = seconds.clamp(0., track.duration.max(0.));
+                    let seconds = positions[d].clamp(0., track.duration.max(0.));
                     // Hidden tracks keep playing. Publish just the switcher's
                     // metadata, and skip both waveform rasterizers.
                     if (!four || w.get_panel() == 0) && !visible.contains(&d) {
@@ -1875,12 +1877,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 automix.borrow().show(&w, &tracks);
                 #[cfg(all(target_os = "ios", target_env = "sim"))]
                 if let Some(check) = preview.as_mut() {
-                    check.update(
-                        &w,
-                        &registry,
-                        std::array::from_fn(|d| visual.seconds(d, now)),
-                        dt,
-                    );
+                    check.update(&w, &registry, positions, dt);
                 }
                 // The list marks the tracks on the decks.
                 {
