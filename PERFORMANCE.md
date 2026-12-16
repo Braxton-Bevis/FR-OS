@@ -1,5 +1,78 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (3) iPad build
+
+The application source for this build is `509c87b`. The implementation
+uses the supplied references for the player and track browser, with
+additional touch transports, mixer, FX, source and audio settings.
+The renderings use practice audio, the actual engine and simulated iPad
+touch events. The artwork column shows a music note for files without
+cover art.
+
+[Waveforms](docs/screenshots/ipad/build-3/play.png) ·
+[SYNC](docs/screenshots/ipad/build-3/sync.png) ·
+[Loop and X-Pad](docs/screenshots/ipad/build-3/loop.png) ·
+[Four decks](docs/screenshots/ipad/build-3/four.png) ·
+[Browser](docs/screenshots/ipad/build-3/library.png) ·
+[Related keys](docs/screenshots/ipad/build-3/keys.png) ·
+[Search results](docs/screenshots/ipad/build-3/search.png) ·
+[Mixer](docs/screenshots/ipad/build-3/mixer.png) ·
+[FX](docs/screenshots/ipad/build-3/fx.png) ·
+[Menu](docs/screenshots/ipad/build-3/settings.png)
+
+### Simulator checks
+
+The Release Simulator build ran on a simulated iPad Pro 13-inch (M5)
+at 1376 × 1032 points. It used 48 kHz, 512 frames, no external MIDI and
+no network. The four-deck run starts all four practice tracks, changes
+the layout, opens the mixer and effects, searches for Relay, restores
+the list, then stops all four decks. Times below measure UI updates.
+They do not measure the display refresh rate or audible latency.
+
+| Run | Four decks ready | Advance on each deck | Updates | Median / p95 | Overloads | Peak callback |
+|---|---:|---:|---:|---:|---:|---:|
+| First launch after install | 1.354 s | 18.005 s | 868 | 18.64 / 29.99 ms | 0 | 26% |
+| Relaunch | 1.784 s | 18.016 s | 954 | 17.12 / 24.91 ms | 0 | 36% |
+
+An earlier development build reported three overloads on one cold run.
+Both runs of the revised build completed with none. Test a longer set
+on an actual iPad before relying on this live.
+
+The four-beat loop on deck 1 spanned 18.571–20.476 s. The X-Pad received
+a touch on its fifth cell and set Ping Pong to 0.75 beats. The FX dial
+showed 68%. Seeking outside the loop reached 60.4% of the track, left
+the loop and kept playback going. Dragging the detailed waveform then
+advanced about 7.7 s. The key rail reported 24 entries. The final device
+source updates the dial title from the DSP name Echo visible in the
+screenshot to the preset name Ping Pong.
+
+Deck 1 played Meridian at 126 BPM. Deck 2 followed with Night Relay
+(originally 128 BPM). After starting, pausing and restarting deck 2,
+and sending and releasing a jog, SYNC remained enabled. Deck 1 stayed
+the leader and both decks displayed 126.0 BPM. The distance between
+displayed positions modulo one beat measured 0.0224 beats on start and
+resume in both runs, and 0.0224 and 0.0448 beats respectively after
+jog release. This corresponds to one or two 512-frame buffers, about
+11–21 ms. Physical audio alignment and jog response remain unmeasured.
+
+### Regression checks
+
+- Eleven native engine tests passed for SYNC, master selection, drift,
+  scratching, pausing, live seeks and preserving desktop behaviour.
+  The unoptimized test binary used a 32 MiB test thread stack after
+  a default-stack run overflowed.
+- An isolated macOS harness ran 32 effects tests and six control tests.
+  The 3/4-beat Echo regression checked 18,000 samples at 120 BPM and
+  48 kHz, knob and step changes, Ping Pong and separate deck effects.
+  The harness excluded hardware synth and spectrum tests and used stand-ins
+  at unrelated FFT, resonator, hardware and plug-in boundaries.
+- Four listing tests and six portable playlist tests passed in isolation
+  with lightweight track and UI stand-ins. The full native tablet suite
+  and workspace Clippy were not run for build 3.
+- Real FLX10 and NS6II mapping coverage, USB drive reconnection, split cue
+  audio, overnight stability and rendering on smaller iPads remain device
+  checks. No external controller or speaker route was exercised.
+
 ## 2026-12-16 · 0.8.0 (2) iPad build
 
 Xcode archived `2f55d1c` for internal TestFlight. The signed app passed
