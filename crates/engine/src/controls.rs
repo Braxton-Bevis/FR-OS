@@ -150,6 +150,9 @@ pub(crate) struct DeckControls {
     /// `1 + rate * rateRange * rate_dir`. -1, the app's default, slows the
     /// deck down as the fader goes up, as on Pioneer players.
     pub(crate) rate_dir: ControlHandle,
+    /// Requested direction (-1 or +1) to apply before sync, moving the
+    /// fader to preserve speed. Zero means no pending change.
+    pub(crate) rate_dir_set: ControlHandle,
     /// `speed`: how fast the deck plays now, 1 at normal speed. Usually
     /// what the tempo fader says, but a synced deck can play faster or
     /// slower than its fader's range reaches, with the fader at its end.
@@ -482,6 +485,7 @@ impl DeckControls {
             rate_range: reg.create(g, "rateRange", 0.08, 0.01, 1.0, Behavior::Linear),
             rate_range_set: reg.create(g, "rate_range_set", 0.0, 0.0, 1.0, Behavior::Free),
             rate_dir: reg.create(g, "rate_dir", 1.0, -1.0, 1.0, Behavior::Free),
+            rate_dir_set: reg.create(g, "rate_dir_set", 0.0, -1.0, 1.0, Behavior::Free),
             speed: reg.create(g, "speed", 1.0, 0.0, 4.0, Behavior::Indicator),
             rate_reset: reg.toggle(g, "rate_reset"),
             rate_set_zero: reg.push(g, "rate_set_zero"),
@@ -685,8 +689,10 @@ pub(crate) enum Action {
     LoopIn,
     LoopOut,
     Reloop,
-    /// Loops the saved loop in `saved_loop` and plays it.
-    SavedLoop,
+    /// Set the loop bounds in seconds. Only activate starts playback.
+    SavedLoop {
+        activate: bool,
+    },
     /// A tap of the deck's tempo: taps in time set the track's BPM.
     BpmTap,
     BeatJump(f64),
@@ -725,7 +731,14 @@ pub(crate) fn deck_pushes(reg: &ControlRegistry, g: &str) -> Vec<Push> {
         ("loop_out".into(), Action::LoopOut),
         ("reloop_toggle".into(), Action::Reloop),
         // Not in Mixxx: loops saved_loop_start to saved_loop_end and plays.
-        ("saved_loop_activate".into(), Action::SavedLoop),
+        (
+            "saved_loop_activate".into(),
+            Action::SavedLoop { activate: true },
+        ),
+        (
+            "saved_loop_prepare".into(),
+            Action::SavedLoop { activate: false },
+        ),
         ("bpm_tap".into(), Action::BpmTap),
         ("rate_perm_up_small".into(), Action::RateStep(0.001)),
         ("rate_perm_down_small".into(), Action::RateStep(-0.001)),

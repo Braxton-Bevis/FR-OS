@@ -1,0 +1,39 @@
+# Numark NS6II on iPad
+
+The tablet includes the [MIDI mapping](../res/controllers/Numark%20NS6II.opendj-mapping), the [device definition](../res/controllers/devices/Numark%20NS6II.opendj-device) and its [QuickJS script](../res/controllers/Numark-NS6II-scripts.js). The same four engine channels drive the touch UI and controller. A physical NS6II on iPadOS remains unverified.
+
+## Connect and check
+
+1. Connect the powered controller to the iPad with a USB data cable or powered hub. Choose the corresponding USB port on the NS6II and select **PC** for the software channels. The [Numark guide, pp. 6–7 and 15–16](https://www.numark.com/images/product_downloads/NS6II-UserGuide-v1.1.pdf#page=6) explains the source selectors, MIDI behavior and dual-computer routing.
+2. Check the Controller menu for the NS6II. Check the audio route separately. If iPadOS exposes four outputs, start with master on 1–2 and headphones on 3–4, as in the [Mixxx NS6II audio notes](https://manual.mixxx.org/2.6/en/hardware/controllers/numark_ns6ii). Start at low level. With a channel fader down and PFL on, the cue should be audible only in the headphones. Check split cue and the hardware cue mix.
+3. Test all four layers, physical fader pickup, both Shift buttons, each pad mode, platter resolution, display updates and resets after switching USB sides. Recheck after disconnecting and reconnecting. Record the model, OS, firmware, actual port names and channel order.
+
+## Mapping guide
+
+The [NS6II User Guide, pp. 8–15](https://www.numark.com/images/product_downloads/NS6II-UserGuide-v1.1.pdf#page=8) and [Serato quickstart](https://support.serato.com/hc/en-us/articles/17935502952847-Numark-NS6II-Quickstart-Guide) inform the button behavior. MIDI addresses come from the repository’s Swiftb0y mapping. The following describes FR-OS behavior.
+
+| Area | Actions |
+| --- | --- |
+| Transport | Deck selects 1/3 or 2/4. Play, Cue, Sync, Bleep, Scratch and Slip have Shift actions for cue stutter, return to start, unsync, keylock, elapsed/remaining and quantize. Shift + jog searches. Slip + jog shifts an unlocked grid. Strip search requires Shift during playback. |
+| Tempo and mixer | Pitch uses 14-bit input and pickup arrows. Shift + bend changes range. Gain, three-band EQ, momentary touch kills, filter, channel level, A/thru/B assignment, crossfader and contour target the shared mixer. PFL selects one channel or several by holding buttons together. |
+| Library | Browse turns scroll. Shift accelerates. Back selects folders and Area or the encoder press selects tracks. Load targets the indicated deck. View changes the panel. L. Prep adds to Automix. Shift + View, Back, Area or L. Prep sorts by BPM, title, key or artist. |
+| Cues | Successive presses select cues 1–8, cue with auto-loop, then 9–16. Shift + pad clears. Parameter changes loop length and Shift + Parameter steps the key. |
+| Auto / Roll | Toggle loops, then hold for slip rolls. Parameter shifts the size range within 1/16 to 64 beats. Shift + Parameter moves a loop by its length. |
+| Loop | Top row saves or triggers four loops per bank, sharing cue slots 9–12 and 13–16. Ordinary cues in those slots are protected. Shift + pad clears a saved loop. Bottom row sets in/out, toggles and retriggers. A third page adjusts key. |
+| Slicer | Moving and looping slices use the engine’s four- or eight-beat domain. Parameter adjusts repeat length, Shift + Parameter adjusts domain. Additional pages provide beat jumps and beat-grid controls. |
+| Sampler | Eight built-in samples, fixed or velocity-sensitive. Shift + pad stops playback. Custom sample loading from Files is outside this mapping. |
+| FX | Two banks, channel assignments, three slots, touch activation, effect selection with Shift, tempo tap and hold for automatic tempo. Shift + Beat changes control focus between three slots and slot 1. Encoder changes time division and its press requests one beat. Filter Roll varies roll size. Filter FX changes parameter 1 on enabled, assigned effects. |
+| Displays | The script emits BPM, pitch, duration and time via SysEx, with short messages for keylock, pitch range, pickup, platter, meters and pad lights. Verify actual graphics, colors and timing on both jog displays. |
+
+FR-OS uses its own effects and ranges. Single FX focuses controls on slot 1 and leaves any active effects in other slots running. The hardware mixer handles analog sources, microphone, booth, headphone mix and USB handoff. The tablet does not provide Serato Flip, licensed expansion behavior or NS6II timecode calibration. The inherited split-cue inversion workaround and 1,000-tick jog estimate need firmware-specific testing. No physical compatibility or latency guarantee follows from message replay.
+
+## Regression checks
+
+Run from the repository root without opening controller ports.
+
+```sh
+node --test crates/controllers/tests/ns6ii.test.cjs
+cargo test --locked -p opendj-tablet numark_ns6ii
+```
+
+The script tests check device address coverage, handler lookup and simulated MIDI with the bundled prelude. The Rust tests use the controller runtime, engine registry and a short synthesized track in memory. Neither test measures CoreMIDI discovery, USB audio isolation or physical display behavior.

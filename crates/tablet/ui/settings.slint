@@ -1,0 +1,127 @@
+// All changes go through the same registry used by MIDI and the mixer.
+import { Theme } from "../../app/ui/theme.slint";
+import { Controls } from "../../app/ui/controls.slint";
+import { Segments } from "panels.slint";
+
+component Label inherits Text {
+    color: #bac4cf;
+    font-size: 13px;
+    font-weight: 600;
+    height: 19px;
+}
+
+export component Settings inherits Rectangle {
+    in property <string> device;
+    in property <string> status;
+    in property <int> channels;
+    in property <int> master;
+    in property <int> phones-pair;
+    in property <int> buffer;
+    callback pick(int, int, int);
+    callback set-crossfader-enabled(bool);
+    callback set-crossfader-curve(int);
+    callback set-crossfader-reverse(bool);
+    callback set-tempo-inverted(bool);
+    callback set-tempo-range(int);
+    callback close();
+    property <int> range: round(100 * Controls.value(Controls.resolve("[Channel1]", "rateRange"), Controls.tick));
+    property <bool> enabled: Controls.value(Controls.resolve("[Mixer]", "crossfader_enabled"), Controls.tick) > 0;
+    property <bool> reversed: Controls.value(Controls.resolve("[Mixer Profile]", "xFaderReverse"), Controls.tick) > 0;
+    property <bool> inverted: Controls.value(Controls.resolve("[Channel1]", "rate_dir"), Controls.tick) > 0;
+    property <int> shape: round(Controls.value(Controls.resolve("[Mixer Profile]", "xFaderShape"), Controls.tick));
+    property <int> pairs: max(1, floor(channels / 2));
+
+    width: 746px;
+    height: 476px;
+    background: #12161c;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #465365;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 42px;
+            Text { text: "SETTINGS"; color: #fff; font-weight: 700; font-size: 19px; vertical-alignment: center; }
+            Rectangle {
+                width: 88px;
+                background: done.pressed ? #174778 : #106bd0;
+                border-radius: 5px;
+                Text { text: "Done"; color: #fff; font-size: 15px; font-weight: 600; }
+                done := TouchArea { clicked => { root.close(); } }
+            }
+        }
+        Rectangle { height: 1px; background: #3a4350; }
+        HorizontalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                spacing: 7px;
+                width: 335px;
+                Label { text: "AUDIO OUTPUT"; }
+                Text {
+                    text: (root.device == "" ? "System output" : root.device) + "  ·  " + root.channels + " ch";
+                    color: #fff; font-size: 16px; font-weight: 600; overflow: elide;
+                }
+                Text { text: root.status; color: #a9b7c5; font-size: 12px; wrap: word-wrap; height: 48px; overflow: elide; }
+                Label { text: "MASTER"; }
+                Segments {
+                    choices: root.pairs >= 4 ? ["1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["1–2", "3–4", "5–6"] : root.pairs == 2 ? ["1–2", "3–4"] : ["1–2"];
+                    chosen: root.master;
+                    picked(i) => { root.pick(i, i == root.phones-pair ? -1 : root.phones-pair, root.buffer); }
+                }
+                Label { text: "HEADPHONES"; }
+                if root.pairs > 1: Segments {
+                    choices: root.pairs >= 4 ? ["Off", "1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["Off", "1–2", "3–4", "5–6"] : ["Off", "1–2", "3–4"];
+                    chosen: root.phones-pair + 1;
+                    picked(i) => { root.pick(i - 1 == root.master ? (root.master == 0 ? 1 : 0) : root.master, i - 1, root.buffer); }
+                }
+                if root.pairs <= 1: Text {
+                    text: "Connect a multichannel output for separate cue monitoring.";
+                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: 40px;
+                }
+                Label { text: "BUFFER  /  FRAMES"; }
+                Segments {
+                    choices: ["128", "256", "512"];
+                    chosen: root.buffer;
+                    picked(i) => { root.pick(root.master, root.phones-pair, i); }
+                }
+                Text { text: "Choose the audio device in iPad Control Center."; color: #92a6b9; font-size: 12px; wrap: word-wrap; }
+            }
+            Rectangle { width: 1px; background: #3a4350; }
+            VerticalLayout {
+                spacing: 7px;
+                Label { text: "CROSSFADER"; }
+                Segments {
+                    choices: ["On", "Disabled"];
+                    chosen: root.enabled ? 0 : 1;
+                    picked(i) => { root.set-crossfader-enabled(i == 0); }
+                }
+                Label { text: "CROSSFADER CURVE"; }
+                Segments {
+                    choices: ["Smooth", "Linear", "Scratch"];
+                    chosen: root.shape;
+                    picked(i) => { root.set-crossfader-curve(i); }
+                }
+                Label { text: "CROSSFADER DIRECTION"; }
+                Segments {
+                    choices: ["Normal", "Reverse"];
+                    chosen: root.reversed ? 1 : 0;
+                    picked(i) => { root.set-crossfader-reverse(i == 1); }
+                }
+                Label { text: "TEMPO SLIDER  /  ALL DECKS"; }
+                Segments {
+                    choices: ["Down faster", "Up faster"];
+                    chosen: root.inverted ? 1 : 0;
+                    picked(i) => { root.set-tempo-inverted(i == 1); }
+                }
+                Label { text: "TEMPO RANGE  /  ALL DECKS"; }
+                Segments {
+                    choices: ["±6%", "±10%", "±16%", "WIDE"];
+                    chosen: root.range == 6 ? 0 : root.range == 10 ? 1 : root.range == 16 ? 2 : root.range == 100 ? 3 : -1;
+                    picked(i) => { root.set-tempo-range(i); }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+}

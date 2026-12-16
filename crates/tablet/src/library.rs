@@ -19,11 +19,11 @@ use crate::{
 /// The track list's columns, as the desktop's defaults (kind: 1 the title,
 /// 0 text, 3 the key).
 const COLUMNS: [(&str, f32, bool, i32); 5] = [
-    ("Title", 190.0, false, 1),
-    ("Artist", 130.0, false, 0),
-    ("BPM", 56.0, true, 0),
-    ("Key", 48.0, false, 3),
-    ("Time", 56.0, true, 0),
+    ("Title", 176.0, false, 1),
+    ("Artist", 114.0, false, 0),
+    ("BPM", 68.0, true, 0),
+    ("Key", 55.0, false, 3),
+    ("Time", 65.0, true, 0),
 ];
 
 /// Sets up the desktop parts' shared state for the tablet: its columns,
@@ -139,7 +139,10 @@ pub struct Listing {
     pub current: i32,
     /// The listed tracks, as indices into the folder's tracks.
     pub shown: Vec<usize>,
-    query: String,
+    pub query: String,
+    pub sort_column: Option<i32>,
+    pub descending: bool,
+    direct_only: bool,
     /// The tree's rows, changed in place so the tree keeps its scroll.
     model: std::rc::Rc<VecModel<Folder>>,
 }
@@ -271,6 +274,20 @@ impl Listing {
         self.list(root, tracks);
     }
 
+    pub fn recursive(&mut self, on: bool, root: &Path, tracks: &[Arc<Track>]) {
+        self.direct_only = !on;
+        self.list(root, tracks);
+    }
+
+    pub fn sort(&mut self, column: i32, root: &Path, tracks: &[Arc<Track>]) {
+        if !(0..COLUMNS.len() as i32).contains(&column) {
+            return;
+        }
+        self.descending = self.sort_column == Some(column) && !self.descending;
+        self.sort_column = Some(column);
+        self.list(root, tracks);
+    }
+
     fn list(&mut self, root: &Path, tracks: &[Arc<Track>]) {
         let opens = self
             .nodes
@@ -282,7 +299,13 @@ impl Listing {
                 .filter(|&i| {
                     path_of(&tracks[i])
                         .and_then(|p| p.strip_prefix(root).ok())
-                        .is_some_and(|p| p.starts_with(&f))
+                        .is_some_and(|p| {
+                            if self.direct_only {
+                                p.parent() == Some(f.as_path())
+                            } else {
+                                p.starts_with(&f)
+                            }
+                        })
                 })
                 .collect(),
             Opens::Tracks(t) => t.into_iter().filter(|&i| i < tracks.len()).collect(),
@@ -294,6 +317,37 @@ impl Listing {
                     .iter()
                     .any(|field| field.to_lowercase().contains(&self.query))
             });
+        }
+        let Some(column) = self.sort_column else {
+            return;
+        };
+        if column == 2 || column == 4 {
+            let number = |i: usize| {
+                if column == 2 {
+                    tracks[i].bpm
+                } else {
+                    tracks[i].duration
+                }
+            };
+            self.shown.sort_by(|&a, &b| {
+                let order = number(a).total_cmp(&number(b));
+                if self.descending {
+                    order.reverse()
+                } else {
+                    order
+                }
+            });
+        } else {
+            let key = |&i: &usize| match column {
+                0 => tracks[i].title.to_lowercase(),
+                1 => tracks[i].artist.to_lowercase(),
+                _ => tracks[i].key.to_lowercase(),
+            };
+            if self.descending {
+                self.shown.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+            } else {
+                self.shown.sort_by_cached_key(key);
+            }
         }
     }
 
@@ -518,6 +572,33 @@ pub fn side_rows(queue: &[Arc<Track>]) -> (ModelRc<SideRow>, SharedString) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_folders_sort_numerically_and_keep_their_scope() {
+        let root = Path::new("/tracks");
+        let tracks: Vec<_> = [("A/a.wav", 128.), ("A/B/b.wav", 95.), ("C/c.wav", 80.)]
+            .iter()
+            .enumerate()
+            .map(|(i, (file, bpm))| {
+                let mut track = opendj_engine::scan::read_track(i, &root.join(file));
+                track.bpm = *bpm;
+                Arc::new(track)
+            })
+            .collect();
+        let mut listing = Listing::default();
+        listing.refresh(root, &tracks, None);
+        listing.open(1, root, &tracks);
+        listing.sort(2, root, &tracks);
+        assert_eq!(listing.shown, [1, 0]);
+        listing.recursive(false, root, &tracks);
+        assert_eq!(listing.shown, [0]);
+        listing.open(0, root, &tracks);
+        assert_eq!(listing.shown, [2, 1, 0]);
+        listing.sort(2, root, &tracks);
+        assert_eq!(listing.shown, [0, 1, 2]);
+        listing.search("b", root, &tracks);
+        assert_eq!(listing.shown, [1]);
+    }
 
     #[test]
     fn search_keeps_track_indices_and_folder_scope() {

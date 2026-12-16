@@ -347,7 +347,7 @@ component ColorFxRow inherits Rectangle {
 
 // The Beat FX as a card, its length beside its LEVEL to fit under the
 // mixer with the Color FX.
-component BeatFxCard inherits Rectangle {
+export component BeatFxCard inherits Rectangle {
     in property <[FxChoice]> choices;
     property <string> fx: "[EffectRack1_EffectUnit5_Effect1]";
     property <int> on-index: Controls.resolve(fx, "enabled");

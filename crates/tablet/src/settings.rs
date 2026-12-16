@@ -1,7 +1,5 @@
-//! The tablet's few settings, in `tablet-automix.json` in the app's config
-//! folder (named for the first ones): those the shared Automix keeps (its
-//! mix length, style and Repeat; the desktop's are in its settings file),
-//! and where the sound goes.
+//! The tablet keeps Automix, audio routing, deck and mixer preferences
+//! in its original `tablet-automix.json` config file.
 
 use std::path::PathBuf;
 
@@ -11,7 +9,7 @@ fn file() -> Option<PathBuf> {
     opendj_engine::paths::config_base().map(|d| d.join("tablet-automix.json"))
 }
 
-fn load() -> Value {
+pub(super) fn load() -> Value {
     file()
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -19,17 +17,24 @@ fn load() -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
-fn save(change: impl FnOnce(&mut Value)) {
+pub(super) fn save(change: impl FnOnce(&mut Value)) {
     let Some(file) = file() else {
         return;
     };
     let mut v = load();
     change(&mut v);
-    if let Some(dir) = file.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = std::fs::write(&file, v.to_string()) {
-        eprintln!("can't save the Automix settings: {e}");
+    let write = || -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        // Leave the previous settings intact if the app closes mid-write
+        // or the device runs out of storage.
+        let tmp = file.with_extension("json.tmp");
+        std::fs::write(&tmp, v.to_string())?;
+        std::fs::rename(&tmp, &file)
+    };
+    if let Err(e) = write() {
+        eprintln!("can't save tablet settings: {e}");
     }
 }
 

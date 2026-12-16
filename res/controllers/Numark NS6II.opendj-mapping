@@ -3,11 +3,19 @@
   "version": 2,
   "name": "Numark NS6II",
   "author": "Swiftb0y",
-  "description": "Mapping for the Numark NS6II controller. It is able to fully communicate with the integrated screens. You can manipulate the Beatgrid of the track via the slicer pad page (since mixxx doesn't have slicer capabilities)",
+  "description": "Four-deck NS6II MIDI mapping with platter display messages, loop and slicer pads, touch EQ, FX and browser controls.",
+  "device": "Numark NS6II",
   "controller": {
     "name": "Numark NS6II",
     "ports": [
-      "NS6"
+      "Numark NS6II",
+      "NS6II",
+      "Numark NS6 II",
+      "NS6 II",
+      "Numark NS6MK2",
+      "NS6MK2",
+      "Numark NS62",
+      "NS62"
     ],
     "category": "decks"
   },
@@ -27,7 +35,7 @@
     }
   ],
   "settings": {
-    "mixxx_xml": "<settings>\n        <option\n            variable=\"useButtonBacklight\"\n            type=\"boolean\"\n            default=\"true\"\n            label=\"Use Button backlight\"\n            >\n            <description>All buttons that have an LED will stay dimly lit even when turned off so they're easier to see in dark environments</description>\n        </option>\n        <option\n            variable=\"navEncoderAcceleration\"\n            type=\"integer\"\n            min=\"1\"\n            default=\"5\"\n            label=\"Move this many tracks at once when pressing :hwbtn:SHIFT and moving the Browse Encoder\">\n            <description>Amount of tracks moved in a single step when turning the BROWSE encoder while pressing SHIFT</description>\n        </option>\n        <option\n            variable=\"defaultLoopRootSize\"\n            type=\"enum\"\n            label=\"Loop size of the smallest Pad in Auto-Loop (and similar) Padmodes\">\n            <!-- values are actually exponents 2**n-->\n            <value label=\"1/32\">-5</value>\n            <value label=\"1/16\">-4</value>\n            <value label=\"1/8\">-3</value>\n            <value label=\"1/4\">-2</value>\n            <value label=\"1/2\">-1</value>\n            <value label=\"1\" default=\"true\">0</value>\n            <value label=\"2\">1</value>\n            <value label=\"4\">2</value>\n            <value label=\"8\">3</value>\n            <value label=\"16\">4</value>\n            <value label=\"32\">5</value>\n            <value label=\"64\">6</value>\n            <value label=\"128\">7</value>\n            <description>This specifies the smallest loop size, the larger loopsizes are automatically available on the other pads. This can also be changed on the fly using :hwbtn:SHIFT + \"parameter adjust\"</description>\n        </option>\n    </settings>"
+    "mixxx_xml": "<settings>\n        <option\n            variable=\"useButtonBacklight\"\n            type=\"boolean\"\n            default=\"true\"\n            label=\"Use Button backlight\"\n            >\n            <description>All buttons that have an LED will stay dimly lit even when turned off so they're easier to see in dark environments</description>\n        </option>\n        <option\n            variable=\"navEncoderAcceleration\"\n            type=\"integer\"\n            min=\"1\"\n            default=\"5\"\n            label=\"Move this many tracks at once when pressing :hwbtn:SHIFT and moving the Browse Encoder\">\n            <description>Amount of tracks moved in a single step when turning the BROWSE encoder while pressing SHIFT</description>\n        </option>\n        <option\n            variable=\"defaultLoopRootSize\"\n            type=\"enum\"\n            label=\"Loop size of the smallest Pad in Auto-Loop (and similar) Padmodes\">\n            <!-- values are actually exponents 2**n-->\n            <value label=\"1/16\">-4</value>\n            <value label=\"1/8\">-3</value>\n            <value label=\"1/4\">-2</value>\n            <value label=\"1/2\" default=\"true\">-1</value>\n            <description>The smallest Auto and Roll pad in beats. Parameter buttons change this during playback.</description>\n        </option>\n    </settings>"
   },
   "rows": [
     {

@@ -8,11 +8,28 @@ pub struct Preview {
     first: [f64; DECKS],
     stage: usize,
     initial_overloads: f64,
+    ready: bool,
+    rendered: Rc<RefCell<Vec<Instant>>>,
 }
 
 impl Preview {
-    pub fn enabled() -> Option<Self> {
-        std::env::var_os("FROS_SIM_CHECK").map(|_| Self {
+    pub fn enabled(window: &AppWindow) -> Option<Self> {
+        std::env::var_os("FROS_SIM_CHECK")?;
+        let rendered = Rc::new(RefCell::new(Vec::with_capacity(2500)));
+        let stamps = rendered.clone();
+        if let Err(err) = window.window().set_rendering_notifier(move |phase, _| {
+            if matches!(phase, slint::RenderingState::AfterRendering) {
+                let mut samples = stamps.borrow_mut();
+                if samples.len() < 2500 {
+                    samples.push(Instant::now());
+                }
+            }
+        }) {
+            eprintln!("FROS check: renderer timing unavailable {err:?}");
+        }
+        Some(Self {
+            ready: false,
+            rendered,
             start: Instant::now(),
             times: Vec::new(),
             first: [0.; DECKS],
@@ -33,17 +50,23 @@ impl Preview {
         if self.stage == 0 {
             // Never start user tracks. This run is only for the bundled set.
             let rows = w.get_decks();
-            if elapsed < 6.
-                || !(0..DECKS).all(|d| {
-                    rows.row_data(d)
-                        .is_some_and(|row| row.loaded && !row.playing)
-                })
-            {
+            if !(0..DECKS).all(|d| {
+                rows.row_data(d)
+                    .is_some_and(|row| row.loaded && !row.playing)
+            }) {
                 return;
             }
             if !w.get_status().starts_with("Practice tracks") {
                 return;
             }
+            if !self.ready {
+                eprintln!("FROS check: four decks playable after {elapsed:.3}s");
+                self.ready = true;
+            }
+            if elapsed < 6. {
+                return;
+            }
+            self.rendered.borrow_mut().clear();
             for d in 0..DECKS {
                 if let Some(level) = registry.get(&deck_group(d), "volume") {
                     level.set(0.06);
@@ -89,6 +112,21 @@ impl Preview {
                     if let Some(play) = registry.get(&deck_group(d), "play") {
                         play.set(0.);
                     }
+                }
+                let mut intervals: Vec<_> = self
+                    .rendered
+                    .borrow()
+                    .windows(2)
+                    .map(|p| (p[1] - p[0]).as_secs_f64() * 1000.)
+                    .collect();
+                intervals.sort_by(f64::total_cmp);
+                if !intervals.is_empty() {
+                    eprintln!(
+                        "FROS check: render intervals={} median_ms={:.2} p95_ms={:.2}",
+                        intervals.len(),
+                        intervals[intervals.len() / 2],
+                        intervals[intervals.len() * 95 / 100]
+                    );
                 }
                 let delta: [f64; DECKS] = std::array::from_fn(|d| positions[d] - self.first[d]);
                 self.times.sort_by(f64::total_cmp);

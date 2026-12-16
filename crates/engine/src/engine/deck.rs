@@ -328,22 +328,27 @@ impl Deck {
             .unwrap_or_else(|| 1.0 + self.c.rate.get() * self.c.rate_range.get() * self.rate_dir())
     }
 
-    /// Applies a `rate_range_set` request: the new range, with the fader
-    /// moved so the speed stays the same (or to the fader's end when it
-    /// doesn't fit). On the audio thread, so no buffer hears the new range
-    /// with the old fader position. Raw `rateRange` writes keep their
-    /// Mixxx meaning for existing controller scripts.
-    pub(super) fn change_rate_range(&mut self) {
+    /// Changing the direction or range moves the fader to keep its speed
+    /// (or to the end if it no longer fits). Apply both before sync in a
+    /// single callback, so no buffer hears the old position with the new
+    /// settings. Raw `rate_dir` and `rateRange` keep their Mixxx meanings.
+    pub(super) fn change_tempo_fader(&mut self) {
         let range = take_value(&self.c.rate_range_set);
-        if !range.is_finite()
-            || !(0.01..=1.0).contains(&range)
-            || self.c.rate.is_locked()
-            || self.c.rate_range.is_locked()
-        {
+        let dir = take_value(&self.c.rate_dir_set);
+        let change_range = (0.01..=1.0).contains(&range) && !self.c.rate_range.is_locked();
+        let change_dir = dir.abs() == 1.0 && dir != self.rate_dir() && !self.c.rate_dir.is_locked();
+        if !(change_range || change_dir) || self.c.rate.is_locked() {
             return;
         }
-        let position = (self.c.rate.get() * self.c.rate_range.get() / range).clamp(-1.0, 1.0);
-        self.c.rate_range.set(range);
+        let mut position = self.c.rate.get();
+        if change_range {
+            position = (position * self.c.rate_range.get() / range).clamp(-1.0, 1.0);
+            self.c.rate_range.set(range);
+        }
+        if change_dir {
+            position = -position;
+            self.c.rate_dir.set(dir);
+        }
         self.c.rate.set(position);
         // Rescaling a synced follower is not a manual tempo change: it
         // must not pull its leader along.
@@ -871,15 +876,17 @@ impl Deck {
                         self.c.loop_enabled.set_bool(true);
                     }
                 }
-                Action::SavedLoop => {
+                Action::SavedLoop { activate } => {
                     let [start, end] = self.c.saved_loop.each_ref().map(|c| c.get());
                     if start >= 0.0 && end > start {
                         self.loop_in_pending = false;
                         self.loop_start = start;
                         self.loop_end = end;
-                        self.c.loop_enabled.set_bool(true);
-                        self.set_seconds(start);
-                        self.c.play.set_bool(true);
+                        if activate {
+                            self.c.loop_enabled.set_bool(true);
+                            self.set_seconds(start);
+                            self.c.play.set_bool(true);
+                        }
                     }
                 }
                 Action::Reloop if enabled => self.c.loop_enabled.set_bool(false),

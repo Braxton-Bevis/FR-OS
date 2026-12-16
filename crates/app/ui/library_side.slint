@@ -13,6 +13,7 @@ import { DragGrip, SourceMenuTitle, Switch } from "library_rail.slint";
 import { Choice, KeepGoingUi, ListText, MatchUi, SideRow, SideTabs, SidelistUi, TrackDrag, UpNextUi } from "library_state.slint";
 
 export component SidePanel inherits Rectangle {
+    in property <string> queue-hint: "Empty. Drag tracks here, or right-click a track and choose Add to Queue.";
     in property <[SideRow]> rows;
     in property <string> total;
     // 0 Queue (Automix's list), 1 Lists showing Picks, 2 Match (tracks
@@ -786,7 +787,7 @@ export component SidePanel inherits Rectangle {
                 if rows.length == 0: Text {
                     x: 8px;
                     width: parent.width - 16px;
-                    text: tab == 0 ? "Empty. Drag tracks here, or right-click a track and choose Add to Queue."
+                    text: tab == 0 ? root.queue-hint
                         : tab == 1 ? "Empty. Drag tracks here or onto the Lists tab, or pick tracks and press S. Save keeps them as a playlist."
                         : tab == 7 ? (SidelistUi.shows-list ? "Empty. Drag tracks here or onto the Lists tab to add them to this playlist." : "Pick a playlist with the button above, or drag one here from the sidebar, to change it here.")
                         : tab == 11 ? "Nothing played yet in this session."

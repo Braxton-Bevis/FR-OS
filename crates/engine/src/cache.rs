@@ -394,6 +394,26 @@ fn decode_overview(data: &[u8]) -> Option<Vec<OverviewSlice>> {
     (tail.is_empty() && !slices.is_empty()).then(|| slices.to_vec())
 }
 
+/// Seed a missing cache entry with the app's own precomputed analysis.
+/// Only call for bundled files from the same build. Never read sidecars on
+/// user media. The normal decoder rejects stale formats and falls back to
+/// analyzing the audio if the format has changed.
+pub fn seed_bundled(path: &Path, source: &Path) -> std::io::Result<()> {
+    let Some(dest) = entry(path) else {
+        return Ok(());
+    };
+    if dest.exists() || !source.is_file() {
+        return Ok(());
+    }
+    let dir = dest.parent().unwrap();
+    fs::create_dir_all(dir)?;
+    let _lock = analysis_lock(dir)?;
+    if !dest.exists() {
+        replace_analysis(&dest, &fs::read(source)?)?;
+    }
+    Ok(())
+}
+
 /// The stored analysis of `path`, if it has one for the file as it is now.
 pub fn load(path: &Path) -> Option<Analysis> {
     read_analysis(fs::File::open(entry(path)?).ok()?)

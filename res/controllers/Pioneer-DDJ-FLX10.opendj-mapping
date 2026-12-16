@@ -20,6 +20,299 @@
   ],
   "rows": [
     {
+      "control": "browse.view.long_press",
+      "bind": "[Library],AutoDjAddBottom",
+      "options": [
+        "button"
+      ],
+      "description": "Hold VIEW to put the selected track at the end of the Automix queue"
+    },
+    {
+      "control": "mixer.sampler_vol",
+      "js": "PioneerDDJFLX10.samplerVolume",
+      "group": "[Master]"
+    },
+    {
+      "control": "deck1.call_l.shift",
+      "bind": "[Channel1],memory_set",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL left saves a memory cue or loop"
+    },
+    {
+      "control": "deck1.call_r.shift",
+      "bind": "[Channel1],memory_delete",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL right deletes a memory cue or loop"
+    },
+    {
+      "control": "deck1.slip.shift",
+      "bind": "[Channel1],vinyl_mode",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP toggles vinyl mode"
+    },
+    {
+      "control": "deck1.slip_rev.shift",
+      "bind": "[Channel1],reverse",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP REVERSE toggles continuous reverse"
+    },
+    {
+      "control": "deck1.jog.jump",
+      "js": "PioneerDDJFLX10.jogSearch",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.page_jump_prev",
+      "js": "PioneerDDJFLX10.decreaseBeatjumpSizes",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "deck1.page_jump_next",
+      "js": "PioneerDDJFLX10.increaseBeatjumpSizes",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "mixer.ch1.cue.shift",
+      "js": "PioneerDDJFLX10.togglePartIso",
+      "group": "[Channel1]"
+    },
+    {
+      "control": "mixer.ch1.hi",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel1]",
+      "if": "[Channel1],flx10_part_iso & [Channel1],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch1.mid",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel1]",
+      "if": "[Channel1],flx10_part_iso & [Channel1],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch1.low",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel1]",
+      "if": "[Channel1],flx10_part_iso & [Channel1],stem_count > 3"
+    },
+    {
+      "control": "deck2.call_l.shift",
+      "bind": "[Channel2],memory_set",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL left saves a memory cue or loop"
+    },
+    {
+      "control": "deck2.call_r.shift",
+      "bind": "[Channel2],memory_delete",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL right deletes a memory cue or loop"
+    },
+    {
+      "control": "deck2.slip.shift",
+      "bind": "[Channel2],vinyl_mode",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP toggles vinyl mode"
+    },
+    {
+      "control": "deck2.slip_rev.shift",
+      "bind": "[Channel2],reverse",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP REVERSE toggles continuous reverse"
+    },
+    {
+      "control": "deck2.jog.jump",
+      "js": "PioneerDDJFLX10.jogSearch",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.page_jump_prev",
+      "js": "PioneerDDJFLX10.decreaseBeatjumpSizes",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "deck2.page_jump_next",
+      "js": "PioneerDDJFLX10.increaseBeatjumpSizes",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "mixer.ch2.cue.shift",
+      "js": "PioneerDDJFLX10.togglePartIso",
+      "group": "[Channel2]"
+    },
+    {
+      "control": "mixer.ch2.hi",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel2]",
+      "if": "[Channel2],flx10_part_iso & [Channel2],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch2.mid",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel2]",
+      "if": "[Channel2],flx10_part_iso & [Channel2],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch2.low",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel2]",
+      "if": "[Channel2],flx10_part_iso & [Channel2],stem_count > 3"
+    },
+    {
+      "control": "deck1.call_l.deck_3_shift",
+      "bind": "[Channel3],memory_set",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL left saves a memory cue or loop"
+    },
+    {
+      "control": "deck1.call_r.deck_3_shift",
+      "bind": "[Channel3],memory_delete",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL right deletes a memory cue or loop"
+    },
+    {
+      "control": "deck1.slip.deck_3_shift",
+      "bind": "[Channel3],vinyl_mode",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP toggles vinyl mode"
+    },
+    {
+      "control": "deck1.slip_rev.deck_3_shift",
+      "bind": "[Channel3],reverse",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP REVERSE toggles continuous reverse"
+    },
+    {
+      "control": "deck1.jog.deck_3_jump",
+      "js": "PioneerDDJFLX10.jogSearch",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.page_jump_prev.deck_3",
+      "js": "PioneerDDJFLX10.decreaseBeatjumpSizes",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "deck1.page_jump_next.deck_3",
+      "js": "PioneerDDJFLX10.increaseBeatjumpSizes",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "mixer.ch3.cue.shift",
+      "js": "PioneerDDJFLX10.togglePartIso",
+      "group": "[Channel3]"
+    },
+    {
+      "control": "mixer.ch3.hi",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel3]",
+      "if": "[Channel3],flx10_part_iso & [Channel3],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch3.mid",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel3]",
+      "if": "[Channel3],flx10_part_iso & [Channel3],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch3.low",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel3]",
+      "if": "[Channel3],flx10_part_iso & [Channel3],stem_count > 3"
+    },
+    {
+      "control": "deck2.call_l.deck_4_shift",
+      "bind": "[Channel4],memory_set",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL left saves a memory cue or loop"
+    },
+    {
+      "control": "deck2.call_r.deck_4_shift",
+      "bind": "[Channel4],memory_delete",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + CALL right deletes a memory cue or loop"
+    },
+    {
+      "control": "deck2.slip.deck_4_shift",
+      "bind": "[Channel4],vinyl_mode",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP toggles vinyl mode"
+    },
+    {
+      "control": "deck2.slip_rev.deck_4_shift",
+      "bind": "[Channel4],reverse",
+      "options": [
+        "button"
+      ],
+      "description": "SHIFT + SLIP REVERSE toggles continuous reverse"
+    },
+    {
+      "control": "deck2.jog.deck_4_jump",
+      "js": "PioneerDDJFLX10.jogSearch",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.page_jump_prev.deck_4",
+      "js": "PioneerDDJFLX10.decreaseBeatjumpSizes",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "deck2.page_jump_next.deck_4",
+      "js": "PioneerDDJFLX10.increaseBeatjumpSizes",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "mixer.ch4.cue.shift",
+      "js": "PioneerDDJFLX10.togglePartIso",
+      "group": "[Channel4]"
+    },
+    {
+      "control": "mixer.ch4.hi",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel4]",
+      "if": "[Channel4],flx10_part_iso & [Channel4],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch4.mid",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel4]",
+      "if": "[Channel4],flx10_part_iso & [Channel4],stem_count > 3"
+    },
+    {
+      "control": "mixer.ch4.low",
+      "js": "PioneerDDJFLX10.partIsoKnob",
+      "group": "[Channel4]",
+      "if": "[Channel4],flx10_part_iso & [Channel4],stem_count > 3"
+    },
+    {
       "control": "deck1.page_hotcue_prev",
       "js": "PioneerDDJFLX10.page",
       "group": "[Channel1]"
@@ -277,6 +570,12 @@
       "description": "CROSSFADER - slider"
     },
     {
+      "control": "mixer.xfader",
+      "js": "PioneerDDJFLX10.crossfaderMoved",
+      "group": "[Master]",
+      "description": "SHIFT + crossfader starts the assigned deck from its muted edge"
+    },
+    {
       "control": "browse.knob",
       "bind": "[Library],MoveVertical",
       "options": [
@@ -372,8 +671,9 @@
     },
     {
       "control": "deck1.exit",
-      "bind": "[Channel1],beatloop_activate",
-      "description": "4 BEAT/EXIT (DECK1) - press - (loop off) openDJ: new beat loop of beatloop_size at the play position, (loop on) Loop exit"
+      "js": "PioneerDDJFLX10.fourBeatExit",
+      "group": "[Channel1]",
+      "description": "Start a four-beat loop or exit the active loop"
     },
     {
       "control": "deck1.exit.shift",
@@ -382,19 +682,19 @@
     },
     {
       "control": "deck1.call_l",
-      "bind": "[Channel1],loop_halve",
+      "bind": "[Channel1],memory_prev",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK1) - press - half active loop"
+      "description": "CUE/LOOP CALL previous memory cue or saved loop"
     },
     {
       "control": "deck1.call_r",
-      "bind": "[Channel1],loop_double",
+      "bind": "[Channel1],memory_next",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK1) - press - double active loop"
+      "description": "CUE/LOOP CALL next memory cue or saved loop"
     },
     {
       "control": "mixer.ch1.cue",
@@ -425,13 +725,13 @@
       "control": "deck1.jump_back.shift",
       "js": "PioneerDDJFLX10.quickJumpBack",
       "group": "[Channel1]",
-      "description": "CUE/LOOP CALL LEFT + SHIFT (DECK1) - press - quick jump back"
+      "description": "SHIFT + 4 BEAT JUMP moves back 16 beats"
     },
     {
       "control": "deck1.jump_fwd.shift",
       "js": "PioneerDDJFLX10.quickJumpForward",
       "group": "[Channel1]",
-      "description": "CUE/LOOP CALL RIGHT + SHIFT (DECK1) - press - quick jump forwards"
+      "description": "SHIFT + 4 BEAT JUMP moves forward 16 beats"
     },
     {
       "control": "deck1.jog.shift_touch",
@@ -626,8 +926,9 @@
     },
     {
       "control": "deck2.exit",
-      "bind": "[Channel2],beatloop_activate",
-      "description": "4 BEAT/EXIT (DECK2) - press - (loop off) openDJ: new beat loop of beatloop_size at the play position, (loop on) Loop exit"
+      "js": "PioneerDDJFLX10.fourBeatExit",
+      "group": "[Channel2]",
+      "description": "Start a four-beat loop or exit the active loop"
     },
     {
       "control": "deck2.exit.shift",
@@ -636,19 +937,19 @@
     },
     {
       "control": "deck2.call_l",
-      "bind": "[Channel2],loop_halve",
+      "bind": "[Channel2],memory_prev",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK2) - press - half active loop"
+      "description": "CUE/LOOP CALL previous memory cue or saved loop"
     },
     {
       "control": "deck2.call_r",
-      "bind": "[Channel2],loop_double",
+      "bind": "[Channel2],memory_next",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK2) - press - double active loop"
+      "description": "CUE/LOOP CALL next memory cue or saved loop"
     },
     {
       "control": "mixer.ch2.cue",
@@ -679,13 +980,13 @@
       "control": "deck2.jump_back.shift",
       "js": "PioneerDDJFLX10.quickJumpBack",
       "group": "[Channel2]",
-      "description": "CUE/LOOP CALL LEFT + SHIFT (DECK2) - press - quick jump back"
+      "description": "SHIFT + 4 BEAT JUMP moves back 16 beats"
     },
     {
       "control": "deck2.jump_fwd.shift",
       "js": "PioneerDDJFLX10.quickJumpForward",
       "group": "[Channel2]",
-      "description": "CUE/LOOP CALL RIGHT + SHIFT (DECK2) - press - quick jump forwards"
+      "description": "SHIFT + 4 BEAT JUMP moves forward 16 beats"
     },
     {
       "control": "deck2.jog.shift_touch",
@@ -880,8 +1181,9 @@
     },
     {
       "control": "deck1.exit.deck_3",
-      "bind": "[Channel3],beatloop_activate",
-      "description": "4 BEAT/EXIT (DECK3) - press - (loop off) openDJ: new beat loop of beatloop_size at the play position, (loop on) Loop exit"
+      "js": "PioneerDDJFLX10.fourBeatExit",
+      "group": "[Channel3]",
+      "description": "Start a four-beat loop or exit the active loop"
     },
     {
       "control": "deck1.exit.deck_3_shift",
@@ -890,19 +1192,19 @@
     },
     {
       "control": "deck1.call_l.deck_3",
-      "bind": "[Channel3],loop_halve",
+      "bind": "[Channel3],memory_prev",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK3) - press - half active loop"
+      "description": "CUE/LOOP CALL previous memory cue or saved loop"
     },
     {
       "control": "deck1.call_r.deck_3",
-      "bind": "[Channel3],loop_double",
+      "bind": "[Channel3],memory_next",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK3) - press - double active loop"
+      "description": "CUE/LOOP CALL next memory cue or saved loop"
     },
     {
       "control": "mixer.ch3.cue",
@@ -933,13 +1235,13 @@
       "control": "deck1.jump_back.deck_3_shift",
       "js": "PioneerDDJFLX10.quickJumpBack",
       "group": "[Channel3]",
-      "description": "CUE/LOOP CALL LEFT + SHIFT (DECK3) - press - quick jump back"
+      "description": "SHIFT + 4 BEAT JUMP moves back 16 beats"
     },
     {
       "control": "deck1.jump_fwd.deck_3_shift",
       "js": "PioneerDDJFLX10.quickJumpForward",
       "group": "[Channel3]",
-      "description": "CUE/LOOP CALL RIGHT + SHIFT (DECK3) - press - quick jump forwards"
+      "description": "SHIFT + 4 BEAT JUMP moves forward 16 beats"
     },
     {
       "control": "deck1.jog.deck_3_shift_touch",
@@ -1134,8 +1436,9 @@
     },
     {
       "control": "deck2.exit.deck_4",
-      "bind": "[Channel4],beatloop_activate",
-      "description": "4 BEAT/EXIT (DECK4) - press - (loop off) openDJ: new beat loop of beatloop_size at the play position, (loop on) Loop exit"
+      "js": "PioneerDDJFLX10.fourBeatExit",
+      "group": "[Channel4]",
+      "description": "Start a four-beat loop or exit the active loop"
     },
     {
       "control": "deck2.exit.deck_4_shift",
@@ -1144,19 +1447,19 @@
     },
     {
       "control": "deck2.call_l.deck_4",
-      "bind": "[Channel4],loop_halve",
+      "bind": "[Channel4],memory_prev",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK4) - press - half active loop"
+      "description": "CUE/LOOP CALL previous memory cue or saved loop"
     },
     {
       "control": "deck2.call_r.deck_4",
-      "bind": "[Channel4],loop_double",
+      "bind": "[Channel4],memory_next",
       "options": [
         "button"
       ],
-      "description": "CUE/LOOP CALL LEFT (DECK4) - press - double active loop"
+      "description": "CUE/LOOP CALL next memory cue or saved loop"
     },
     {
       "control": "mixer.ch4.cue",
@@ -1187,13 +1490,13 @@
       "control": "deck2.jump_back.deck_4_shift",
       "js": "PioneerDDJFLX10.quickJumpBack",
       "group": "[Channel4]",
-      "description": "CUE/LOOP CALL LEFT + SHIFT (DECK4) - press - quick jump back"
+      "description": "SHIFT + 4 BEAT JUMP moves back 16 beats"
     },
     {
       "control": "deck2.jump_fwd.deck_4_shift",
       "js": "PioneerDDJFLX10.quickJumpForward",
       "group": "[Channel4]",
-      "description": "CUE/LOOP CALL RIGHT + SHIFT (DECK4) - press - quick jump forwards"
+      "description": "SHIFT + 4 BEAT JUMP moves forward 16 beats"
     },
     {
       "control": "deck2.jog.deck_4_shift_touch",

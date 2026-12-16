@@ -2202,6 +2202,32 @@ fn a_hot_cue_on_a_synced_deck_lands_in_phase() {
 }
 
 #[test]
+fn tempo_direction_changes_keep_speed_and_respect_locks() {
+    let (reg, mut engine, _input) = setup();
+    let c = |key| reg.get("[Channel1]", key).unwrap();
+    c("rate").set(0.5);
+    for locked in ["rate", "rate_dir"] {
+        c(locked).lock(true);
+        c("rate_dir_set").set(-1.0);
+        engine.process(&mut [0.0; 128], 2);
+        assert_eq!(c("rate").get(), 0.5);
+        assert_eq!(c("rate_dir").get(), 1.0);
+        assert_eq!(c("rate_dir_set").get(), 0.0);
+        c(locked).lock(false);
+    }
+    for direction in [-1.0, -1.0, 1.0] {
+        c("rate_dir_set").set(direction);
+        c("rate_range_set").set(0.16);
+        engine.process(&mut [0.0; 128], 2);
+        assert_eq!(c("rate_dir").get(), direction);
+        assert_eq!(c("rate_dir_set").get(), 0.0);
+        assert_eq!(c("rate").get(), direction * 0.25);
+        assert!((c("speed").get() - 1.04).abs() < 1e-12);
+        assert_eq!(reg.get("[Channel2]", "rate_dir").unwrap().get(), 1.0);
+    }
+}
+
+#[test]
 fn tempo_range_requests_preserve_speed_and_only_change_the_selected_deck() {
     let (reg, mut engine, _input) = setup();
     let c = |k: &str| reg.get("[Channel1]", k).unwrap();
@@ -2263,9 +2289,12 @@ fn tempo_range_on_a_synced_follower_does_not_move_the_leader() {
     }
     run(&mut engine, 0.05);
     for range in [0.16, 0.04, 1.0, 0.08] {
+        let dir = -c("[Channel2]", "rate_dir").get();
+        c("[Channel2]", "rate_dir_set").set(dir);
         c("[Channel2]", "rate_range_set").set(range);
         run(&mut engine, 0.05);
         assert_eq!(c("[Channel2]", "rateRange").get(), range);
+        assert_eq!(c("[Channel2]", "rate_dir").get(), dir);
         for d in ["[Channel1]", "[Channel2]"] {
             assert!((c(d, "bpm").get() - 128.0).abs() < 0.01);
         }
@@ -2433,6 +2462,43 @@ fn a_nudge_on_a_synced_deck_is_kept() {
         (phase_gap(&engine) - nudged).abs() < 0.01,
         "{} vs {nudged}",
         phase_gap(&engine)
+    );
+}
+
+#[test]
+fn a_prepared_saved_loop_keeps_the_deck_paused_and_can_be_adjusted() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, short_track(120.0, 10.0));
+    run(&mut engine, 0.02);
+    let c = |k: &str| reg.get("[Channel1]", k).unwrap();
+    let prepare = |start: f64, end: f64| {
+        c("saved_loop_start").set(start);
+        c("saved_loop_end").set(end);
+        c("saved_loop_prepare").set_bool(true);
+        c("saved_loop_prepare").set_bool(false);
+    };
+    prepare(2., 4.);
+    run(&mut engine, 0.02);
+    assert!(!c("play").get_bool() && !c("loop_enabled").get_bool());
+    assert_eq!(
+        (c("loop_start_position").get(), c("loop_end_position").get()),
+        (2., 4.)
+    );
+    c("reloop_toggle").set_bool(true);
+    run(&mut engine, 0.02);
+    assert!(c("loop_enabled").get_bool());
+    prepare(2.1, 4.2);
+    run(&mut engine, 0.02);
+    assert!(c("loop_enabled").get_bool());
+    assert_eq!(
+        (engine.decks[0].loop_start, engine.decks[0].loop_end),
+        (2.1, 4.2)
+    );
+    prepare(5., 4.);
+    run(&mut engine, 0.02);
+    assert_eq!(
+        (engine.decks[0].loop_start, engine.decks[0].loop_end),
+        (2.1, 4.2)
     );
 }
 
@@ -3882,13 +3948,16 @@ fn decks_follow_their_crossfader_side() {
 
 #[test]
 fn disabled_crossfader_plays_every_deck() {
-    let loud = |enabled: bool, autodj: bool| {
+    let loud = |enabled: bool, autodj: bool, reverse: bool| {
         let (reg, mut engine, mut input) = setup();
         load(&mut input, 2, short_track(124.0, 4.0));
         reg.get("[Mixer]", "crossfader_enabled")
             .unwrap()
             .set_bool(enabled);
         reg.get("[AutoDJ]", "enabled").unwrap().set_bool(autodj);
+        reg.get("[Mixer Profile]", "xFaderReverse")
+            .unwrap()
+            .set_bool(reverse);
         // Deck 3 is on the left; the crossfader is all the way right.
         reg.get("[Master]", "crossfader").unwrap().set(1.0);
         run(&mut engine, 0.01);
@@ -3896,10 +3965,13 @@ fn disabled_crossfader_plays_every_deck() {
         let out = record(&mut engine, 0.5);
         out.iter().map(|x| x.abs()).fold(0.0, f32::max) > 0.01
     };
-    assert!(!loud(true, false));
-    assert!(loud(false, false));
-    // Automix needs the crossfader to mix, so it keeps working.
-    assert!(!loud(false, true));
+    assert!(!loud(true, false, false));
+    assert!(loud(true, false, true));
+    assert!(loud(false, false, false));
+    // Automix drives the fader in its usual direction, even when the
+    // manual crossfader is bypassed or reversed.
+    assert!(!loud(false, true, false));
+    assert!(!loud(false, true, true));
 }
 
 fn reg_default_orientation() -> [f64; 4] {

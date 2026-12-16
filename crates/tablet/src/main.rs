@@ -31,6 +31,9 @@ mod cues;
 mod folder;
 mod library;
 mod models;
+#[cfg(test)]
+mod numark_ns6ii;
+mod preferences;
 #[cfg(all(target_os = "ios", target_env = "sim"))]
 mod preview;
 mod session;
@@ -117,6 +120,11 @@ fn clock(seconds: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+fn detailed_clock(seconds: f64) -> String {
+    let ms = (seconds.max(0.) * 1000.).floor() as u64;
+    format!("{:02}:{:02}.{:03}", ms / 60000, ms / 1000 % 60, ms % 1000)
+}
+
 /// The folder's name, for the track list's heading.
 fn folder_name(folder: &std::path::Path) -> String {
     folder
@@ -124,6 +132,17 @@ fn folder_name(folder: &std::path::Path) -> String {
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| n != "Documents" || !cfg!(target_os = "ios"))
         .unwrap_or_else(|| "On My iPad".into())
+}
+
+/// Translate the controller host's library column numbers to the tablet list.
+fn controller_column(key: i32) -> Option<i32> {
+    match key {
+        1 => Some(1),
+        2 => Some(0),
+        15 => Some(2),
+        20 => Some(3),
+        _ => None,
+    }
 }
 
 /// Takes the presses or steps a controller has left on `c`.
@@ -594,8 +613,8 @@ impl automix::Host for AutomixHost<'_> {
 
 /// The track with the hot cues saved for it, if there are any.
 fn with_cues(track: &Arc<Track>, store: &cues::CueStore) -> Arc<Track> {
-    let saved = path_of(track).map(|p| store.get(p));
-    match saved.filter(|c| !c.is_empty()) {
+    let saved = path_of(track).and_then(|p| store.saved(p));
+    match saved {
         Some(hotcues) => {
             let mut t = (**track).clone();
             t.info.hotcues = hotcues;
@@ -666,6 +685,9 @@ impl State {
 
 /// Lists the open folder's tracks, and the tree beside them.
 fn show_library(w: &AppWindow, s: &State) {
+    w.set_searching(!s.listing.query.is_empty());
+    w.set_sort_column(s.listing.sort_column.unwrap_or(-1));
+    w.set_ascending(!s.listing.descending);
     w.set_folders(s.listing.tree());
     w.set_current_folder(s.listing.current);
     w.set_shared(s.lists.is_some());
@@ -674,7 +696,9 @@ fn show_library(w: &AppWindow, s: &State) {
     w.set_duration(s.listing.duration(&s.tracks));
     let n = s.listing.shown.len() as i32;
     let at = w.get_selected();
-    w.set_selected(if n == 0 { -1 } else { at.clamp(0, n - 1) });
+    let at = if n == 0 { -1 } else { at.clamp(0, n - 1) };
+    w.set_selected(at);
+    w.global::<LibraryEdit>().invoke_pick_rows(at, at, false);
 }
 
 /// What the status line says about the iCloud downloads, else where the
@@ -741,9 +765,15 @@ fn scan(
         // a picked drive or conceal an empty external library.
         let documents = local_music_folder();
         let demo = cfg!(target_os = "ios") && folder == documents && files.is_empty();
+        let mut practice: HashMap<String, (f64, String)> = HashMap::new();
         if demo {
             if let Ok(exe) = std::env::current_exe() {
-                files = folder::audio_files(&exe.with_file_name("Practice")).0;
+                let bundle = exe.with_file_name("Practice");
+                files = folder::audio_files(&bundle).0;
+                practice = std::fs::read(bundle.join("tracks.json"))
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                    .unwrap_or_default();
             }
         }
         // The Mac's library, from the newest backup in the music folder
@@ -757,6 +787,33 @@ fn scan(
             .iter()
             .enumerate()
             .map(|(i, p)| {
+                if let Some((bpm, key)) = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| practice.get(n))
+                {
+                    // These renders start exactly on beat one. Do not ask an
+                    // online model to refine a grid we already know.
+                    if let Err(err) =
+                        opendj_engine::cache::seed_bundled(p, &p.with_extension("analysis"))
+                    {
+                        eprintln!("practice waveform cache: {err}");
+                    }
+                    let mut t = opendj_engine::scan::read_track(i, p);
+                    t.title = t
+                        .title
+                        .split_once(" - ")
+                        .map(|(_, title)| title.to_string())
+                        .unwrap_or(t.title);
+                    t.artist = "FR-OS".to_string();
+                    t.bpm = *bpm;
+                    t.key.clone_from(key);
+                    t.first_beat = 0.;
+                    t.info.fixed_grid = true;
+                    t.info.grid_locked = true;
+                    t.info.key_detected = Some(false);
+                    return Arc::new(t);
+                }
                 Arc::new(match (&mac, found.get(&i)) {
                     (Ok(Some(m)), Some(&t)) => shared::on_ipad(&m.tracks[t], i, p),
                     _ => opendj_engine::scan::read_track(i, p),
@@ -815,13 +872,13 @@ fn scan(
             }
             w.set_status(if tracks.is_empty() {
                 if folder::CAN_PICK {
-                    "No tracks here: tap Folder to pick your music, or copy it into the FR-OS folder in the Files app"
+                    "No tracks here: tap SOURCE to pick your music, or copy it into the FR-OS folder in the Files app"
                         .into()
                 } else {
                     "No tracks yet: copy music into the folder, then Rescan".into()
                 }
             } else if demo {
-                "Practice tracks · Tap Play or choose Folder".into()
+                "Practice tracks   ·   Tap ▶ to play or SOURCE to choose music".into()
             } else {
                 status_text(cloud.len(), &note)
             });
@@ -924,6 +981,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let registry = ControlRegistry::new();
     let engine = Rc::new(start_engine(registry.clone(), audio_setup(channels)));
 
+    preferences::restore(&registry);
     // The browser's controls, before any controller mapping looks for them.
     let decks: [DeckControls; DECKS] = std::array::from_fn(|d| DeckControls::new(&registry, d));
     let decks = Rc::new(decks);
@@ -936,9 +994,18 @@ fn main() -> Result<(), slint::PlatformError> {
         (registry.free("[Playlist]", "SelectNextTrack"), 1.0),
         (registry.free("[Playlist]", "SelectPrevTrack"), -1.0),
     ];
-    // There is only a track list: LOAD buttons load rather than open a
-    // folder (the Xone:K2 mapping asks which pane has focus; 3 is tracks).
-    registry.free("[Library]", "focused_widget").set(3.0);
+    let focus = registry.free("[Library]", "focused_widget");
+    focus.set(3.);
+    let mut back = automix::Press::new(registry.free("[Library]", "MoveFocusBackward"));
+    let mut next = automix::Press::new(registry.free("[Library]", "MoveFocusForward"));
+    let mut enter = automix::Press::new(registry.free("[Library]", "GoToItem"));
+    let sort = registry.free("[Library]", "sort_column_toggle");
+    let mut enqueue = automix::Press::new(registry.free("[Library]", "AutoDjAddBottom"));
+    let layout = registry.free("[Skin]", "layout");
+    let maximize = registry.toggle("[Master]", "maximize_library");
+    let mut maximized = false;
+    let mut zoom_in = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_up"));
+    let mut zoom_out = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_down"));
     let layers = Layers::new(&registry);
 
     let mappings = std::env::var_os("FROS_TABLET_NO_MIDI")
@@ -960,6 +1027,9 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
+    // Desktop test rigs start with unloaded tracks and need the browser.
+    #[cfg(not(target_os = "ios"))]
+    window.set_panel(0);
     // Set this window's theme only. Keep lighter blue for small text on black.
     let theme = window.global::<Theme>();
     let blue = slint::Color::from_rgb_u8(0x11, 0x6d, 0xd9);
@@ -976,6 +1046,30 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let layers = layers.clone();
         window.on_select_layer(move |d| layers.select(d as usize));
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_crossfader_enabled(move |value| {
+            preferences::set_crossfader_enabled(&reg, value)
+        });
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_crossfader_reverse(move |value| {
+            preferences::set_crossfader_reverse(&reg, value)
+        });
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_crossfader_curve(move |value| preferences::set_crossfader_curve(&reg, value));
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_tempo_inverted(move |value| preferences::set_tempo_inverted(&reg, value));
+    }
+    {
+        let reg = registry.clone();
+        window.on_set_tempo_range(move |value| preferences::set_tempo_range(&reg, value));
     }
     library::setup(&window);
     let controls_version = bind_controls(&window, registry.clone());
@@ -1091,6 +1185,41 @@ fn main() -> Result<(), slint::PlatformError> {
                 engine.alert("Pause the deck before seeking".into());
             } else {
                 deck.position.set(at.clamp(0.0, 1.0) as f64);
+            }
+        });
+    }
+    window.global::<FilesUi>().set_recursive(true);
+    {
+        let (state, weak) = (state.clone(), window.as_weak());
+        window.global::<FilesUi>().on_set_recursive(move |on| {
+            let Some(w) = weak.upgrade() else {
+                return;
+            };
+            let mut s = state.borrow_mut();
+            let s = &mut *s;
+            s.listing.recursive(on, &s.folder, &s.tracks);
+            w.set_selected(0);
+            show_library(&w, s);
+            if !s.listing.shown.is_empty() {
+                w.invoke_show_row(0);
+            }
+        });
+    }
+    {
+        let (state, weak) = (state.clone(), window.as_weak());
+        window.on_sort(move |column| {
+            let Some(w) = weak.upgrade() else {
+                return;
+            };
+            let mut s = state.borrow_mut();
+            let s = &mut *s;
+            let before = s.listing.shown.get(w.get_selected() as usize).copied();
+            s.listing.sort(column, &s.folder, &s.tracks);
+            let row = before.and_then(|track| s.listing.shown.iter().position(|&i| i == track));
+            w.set_selected(row.unwrap_or_default() as i32);
+            show_library(&w, s);
+            if let Some(i) = row {
+                w.invoke_show_row(i as i32);
             }
         });
     }
@@ -1235,8 +1364,11 @@ fn main() -> Result<(), slint::PlatformError> {
         let mut frames = 0u32;
         let mut last_frame = Instant::now();
         let mut shown_queue = u64::MAX;
+        // The waveform of a parked deck only changes with the track, the
+        // analysis, the play position or the display settings.
+        let mut details = [const { None }; DECKS];
         #[cfg(all(target_os = "ios", target_env = "sim"))]
-        let mut preview = preview::Preview::enabled();
+        let mut preview = preview::Preview::enabled(&window);
         frame.start(
             slint::TimerMode::Repeated,
             Duration::from_millis(16),
@@ -1268,7 +1400,14 @@ fn main() -> Result<(), slint::PlatformError> {
                     let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
                     let mut store = cue_store.borrow_mut();
                     for (d, t) in tracks.iter().enumerate().take(DECKS) {
-                        cue_keeper.keep(&mut store, d, t.as_deref().and_then(path_of));
+                        cue_keeper.keep(
+                            &mut store,
+                            d,
+                            t.as_deref().and_then(path_of),
+                            t.as_deref()
+                                .map(|t| t.info.hotcues.as_slice())
+                                .unwrap_or_default(),
+                        );
                     }
                 }
                 // In the background (the music playing on), only follow
@@ -1302,15 +1441,53 @@ fn main() -> Result<(), slint::PlatformError> {
                     arrived(&w, &mut state.borrow_mut());
                 }
 
+                // Controller navigation uses the same callbacks as touch.
+                if back.pressed() {
+                    focus.set(2.);
+                    w.set_panel(0);
+                }
+                if next.pressed() | enter.pressed() {
+                    focus.set(3.);
+                    w.set_panel(0);
+                }
+                w.set_folders_focused(focus.get() == 2.);
+                if maximize.get_bool() != maximized {
+                    maximized = !maximized;
+                    w.set_panel(if maximized { 0 } else { 3 });
+                }
+                match take(&layout) as i32 {
+                    2 => w.set_four_channels(true),
+                    1 => w.set_panel(if w.get_panel() == 0 { 3 } else { 0 }),
+                    _ => {}
+                }
+                let zoom_step = i32::from(zoom_out.pressed()) - i32::from(zoom_in.pressed());
+                if zoom_step != 0 {
+                    w.set_zoom_index((w.get_zoom_index() + zoom_step).clamp(0, 4));
+                }
+                if enqueue.pressed() {
+                    w.invoke_queue_add(w.get_selected());
+                }
+                if let Some(column) = controller_column(take(&sort) as i32) {
+                    w.invoke_sort(column);
+                    w.set_panel(0);
+                }
                 // The browse knob and the LOAD buttons.
                 let steps: f64 = browse.iter().map(|(c, sign)| take(c) * sign).sum();
-                if steps != 0.0 {
+                if steps != 0.0 && focus.get() == 2. {
+                    let last = w.get_folders().row_count().saturating_sub(1) as i32;
+                    w.invoke_select_folder(
+                        (w.get_current_folder() + steps.round() as i32).clamp(0, last),
+                    );
+                    w.set_panel(0);
+                } else if steps != 0.0 {
+                    w.set_panel(0);
                     let s = state.borrow();
                     if !s.listing.shown.is_empty() {
                         let last = s.listing.shown.len() as i64 - 1;
                         let at = w.get_selected().max(0) as i64 + steps.round() as i64;
                         let at = at.clamp(0, last) as i32;
                         w.set_selected(at);
+                        w.global::<LibraryEdit>().invoke_pick_rows(at, at, false);
                         w.invoke_show_row(at);
                     }
                 }
@@ -1366,7 +1543,16 @@ fn main() -> Result<(), slint::PlatformError> {
                 // Limit the raster budget at Retina scale. The overview and
                 // controls occupy 84 logical pixels on the taller rows.
                 let row = w.get_channel_height();
-                let wave_height = ((row - if row >= 149.0 { 84.0 } else { 49.0 }) * scale)
+                let performance = w.get_panel() == 3;
+                let wave_height = ((row
+                    - if performance {
+                        2.
+                    } else if row >= 149.0 {
+                        84.0
+                    } else {
+                        49.0
+                    })
+                    * scale)
                     .clamp(20.0, if four { 110.0 } else { 180.0 })
                     as u32;
                 let overview_height = (36.0 * scale) as u32;
@@ -1426,6 +1612,30 @@ fn main() -> Result<(), slint::PlatformError> {
                     let playing = c.play.get_bool();
                     let count = beat_count(track, seconds, playing, phrases);
                     let bpm = c.bpm.get();
+                    let span = wave_span(zoom, track.bpm);
+                    // The detailed waveform rasterizer centers on its time
+                    // argument. In Waveform the cursor is a quarter across.
+                    let center = if performance {
+                        seconds + span * 0.25
+                    } else {
+                        seconds
+                    };
+                    let key = (id, finest, look.get(), center, span, width, wave_height);
+                    let detail_image = match &details[d] {
+                        Some((last, image)) if last == &key => Image::clone(image),
+                        _ => {
+                            let image = Image::from_rgba8(wave::detail(
+                                track,
+                                look.get(),
+                                center,
+                                span,
+                                width,
+                                wave_height,
+                            ));
+                            details[d] = Some((key, image.clone()));
+                            image
+                        }
+                    };
                     views.push(DeckView {
                         loaded: true,
                         title: track.title.clone().into(),
@@ -1437,6 +1647,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         },
                         key: track.key.clone().into(),
                         elapsed: clock(seconds).into(),
+                        time_detail: detailed_clock(seconds).into(),
+                        remain_detail: detailed_clock(track.duration - seconds).into(),
+                        seconds: seconds as f32,
+                        duration: track.duration as f32,
+                        span: span as f32,
                         remaining: format!("-{}", clock(track.duration - seconds)).into(),
                         playing,
                         tempo: c.tempo_text().into(),
@@ -1453,14 +1668,7 @@ fn main() -> Result<(), slint::PlatformError> {
                             0.0
                         },
                         info: stem_info(track),
-                        wave: Image::from_rgba8(wave::detail(
-                            track,
-                            look.get(),
-                            seconds,
-                            wave_span(zoom, track.bpm),
-                            width,
-                            wave_height,
-                        )),
+                        wave: detail_image,
                     });
                 }
                 w.set_decks(ModelRc::new(VecModel::from(views)));
@@ -1515,6 +1723,17 @@ mod tests {
         }
         assert_eq!(wave_span(2, 0.), 8.);
         assert_eq!(wave_span(2, f64::NAN), 8.);
+    }
+
+    #[test]
+    fn time_display_and_library_controller_ids() {
+        assert_eq!(detailed_clock(60.125), "01:00.125");
+        assert_eq!(detailed_clock(-0.1), "00:00.000");
+        assert_eq!(
+            [1, 2, 15, 20].map(controller_column),
+            [Some(1), Some(0), Some(2), Some(3)]
+        );
+        assert_eq!(controller_column(0), None);
     }
 
     #[test]
@@ -1590,6 +1809,9 @@ mod tests {
     #[test]
     fn only_the_supported_controllers() {
         let files: Vec<_> = controller_files().collect();
+        assert!(files.contains(&"Numark NS6II.opendj-mapping"));
+        assert!(files.contains(&"Numark-NS6II-scripts.js"));
+        assert!(files.contains(&"devices/Numark NS6II.opendj-device"));
         assert!(files.contains(&"Pioneer-DDJ-FLX10.opendj-mapping"));
         assert!(files.contains(&"Pioneer-DDJ-FLX10-script.js"));
         assert!(files.contains(&"devices/Pioneer DDJ-FLX10.opendj-device"));

@@ -561,6 +561,7 @@
 [Channel1],rateRange
 [Channel1],rateSearch
 [Channel1],rate_dir
+[Channel1],rate_dir_set
 [Channel1],rate_perm_down
 [Channel1],rate_perm_down_small
 [Channel1],rate_perm_up
@@ -582,6 +583,7 @@
 [Channel1],sampler_page
 [Channel1],saved_loop_activate
 [Channel1],saved_loop_end
+[Channel1],saved_loop_prepare
 [Channel1],saved_loop_start
 [Channel1],scratch2
 [Channel1],scratch2_enable
@@ -984,6 +986,7 @@
 [Channel2],rateRange
 [Channel2],rateSearch
 [Channel2],rate_dir
+[Channel2],rate_dir_set
 [Channel2],rate_perm_down
 [Channel2],rate_perm_down_small
 [Channel2],rate_perm_up
@@ -1005,6 +1008,7 @@
 [Channel2],sampler_page
 [Channel2],saved_loop_activate
 [Channel2],saved_loop_end
+[Channel2],saved_loop_prepare
 [Channel2],saved_loop_start
 [Channel2],scratch2
 [Channel2],scratch2_enable
@@ -1407,6 +1411,7 @@
 [Channel3],rateRange
 [Channel3],rateSearch
 [Channel3],rate_dir
+[Channel3],rate_dir_set
 [Channel3],rate_perm_down
 [Channel3],rate_perm_down_small
 [Channel3],rate_perm_up
@@ -1428,6 +1433,7 @@
 [Channel3],sampler_page
 [Channel3],saved_loop_activate
 [Channel3],saved_loop_end
+[Channel3],saved_loop_prepare
 [Channel3],saved_loop_start
 [Channel3],scratch2
 [Channel3],scratch2_enable
@@ -1830,6 +1836,7 @@
 [Channel4],rateRange
 [Channel4],rateSearch
 [Channel4],rate_dir
+[Channel4],rate_dir_set
 [Channel4],rate_perm_down
 [Channel4],rate_perm_down_small
 [Channel4],rate_perm_up
@@ -1851,6 +1858,7 @@
 [Channel4],sampler_page
 [Channel4],saved_loop_activate
 [Channel4],saved_loop_end
+[Channel4],saved_loop_prepare
 [Channel4],saved_loop_start
 [Channel4],scratch2
 [Channel4],scratch2_enable

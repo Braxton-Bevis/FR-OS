@@ -4,7 +4,6 @@
 // tracks in its folder (see `library.rs`).
 
 import { Theme } from "../../app/ui/theme.slint";
-import { SourceRail } from "../../app/ui/library_rail.slint";
 import { FolderTree } from "../../app/ui/library_tree.slint";
 import { TrackList } from "../../app/ui/library_tracks.slint";
 import { SidePanel } from "../../app/ui/library_side.slint";
@@ -26,6 +25,11 @@ export component TabletLibrary inherits Rectangle {
     in property <int> automix-length;
     in property <int> automix-style;
     in property <bool> automix-repeat;
+    in property <bool> searching;
+    in property <bool> folders-focused;
+    in property <int> sort-column;
+    in property <bool> ascending;
+    callback sort(int);
     callback search(string);
     callback select-folder(int);
     callback toggle-folder(int);
@@ -41,10 +45,6 @@ export component TabletLibrary inherits Rectangle {
     background: Theme.edge;
     HorizontalLayout {
         spacing: 1px;
-        SourceRail {
-            source: 0;
-            shown: [true];
-        }
         FolderTree {
             width: 200px;
             folders: root.folders;
@@ -64,10 +64,14 @@ export component TabletLibrary inherits Rectangle {
             horizontal-stretch: 1;
             rows: root.rows;
             current <=> root.selected;
+            focused: !root.folders-focused;
+            sort-column: root.sort-column;
+            ascending: root.ascending;
+            sort(i) => { root.sort(i); }
             folder-name: root.folder-name;
             duration: root.duration;
-            empty-title: root.rows.length == 0 ? "No tracks here" : "";
-            empty-text: "Tap Folder to pick your music, or copy it into the FR-OS folder in the Files app.";
+            empty-title: root.searching ? "No matches" : root.rows.length == 0 ? "No tracks here" : "";
+            empty-text: root.searching ? "Clear the search or try a different title, artist or key." : "Tap Source to pick your music, or copy it into the FR-OS folder in the Files app.";
             search(text) => { root.search(text); }
             activate(i) => {
                 root.activate(i);
@@ -76,6 +80,7 @@ export component TabletLibrary inherits Rectangle {
         SidePanel {
             width: 330px;
             panel-width: 330px;
+            queue-hint: "Select a track and tap + Automix to add it to the queue.";
             tab: 0;
             rows: root.side-rows;
             total: root.side-total;

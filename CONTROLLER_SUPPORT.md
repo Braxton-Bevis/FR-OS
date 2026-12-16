@@ -1,11 +1,15 @@
-# DDJ-FLX10 compatibility
+# Controller compatibility
+
+The iPad uses native CoreMIDI with the bundled mappings. The manual-based
+checks and remaining gaps are recorded separately for the
+[DDJ-FLX10](docs/flx10-ipad.md) and [NS6II](docs/ns6ii-ipad.md).
 
 Windows uses **FR-OS-FLX10.cmd** for short MIDI input and feedback.
 The Windows host does not transport HID pictures or SysEx. The separate
 **FR-OS-NS6II.cmd** opens Numark MIDI input only. The laptop session
 received physical NS6II input and loaded a USB track. Its master audio
 went to the Realtek route. Button coverage and timing still need testing.
-The iPad target bundles the FLX10 mapping for CoreMIDI testing on device.
+The iPad target bundles mappings for both controllers.
 
 **Physical FLX10 verification is outstanding.** The [upstream guide](https://opendj.app/docs/controllers/pioneer-ddj-flx10) and [mapping](res/controllers/Pioneer-DDJ-FLX10.opendj-mapping) designate this controller as beta. The following inventory covers openDJ commit `b55bc7db744ccd533a7cef9b8c9d5534cd45f127` and the FR-OS client. “Implemented but untested” means the mapping and engine control exist and physical tests are outstanding.
 
@@ -58,8 +62,9 @@ The [mapping tests](crates/controllers/tests/mappings.rs#L2298-L2558) inject mes
 | Browse encoder and load | Partially supported | One shared MoveVertical control, deck-specific LoadSelectedTrack on press. Validate focus when both browsers are open, including load protection. |
 | LEDs and jog illumination | Implemented but untested | Verify pad colours, FX state, rings, channel meters and reset on exit. |
 | Jog LCD displays | Partially supported | MIDI sends position, time, tempo and key. [Separate HID mapping](res/controllers/Pioneer-DDJ-FLX10-screens.opendj-mapping) needs hidraw access and waveform/cover providers. FR-OS has no verified physical image path. |
-| Channel fader start | Implemented but untested | Verify SHIFT and fader pickup. Crossfader start is unmapped. |
-| MIX POINT, CUE/LOOP MEMORY, INPUT SELECT, mic, sampler cue/volume | Unsupported | Listed as unmapped by the [script](res/controllers/Pioneer-DDJ-FLX10-script.js#L40-L44). Physical mixer functions may still operate locally. |
+| Channel fader start | Implemented but untested | Verify SHIFT and fader pickup. Verify crossfader start at both endpoints and guard against interrupting a running deck. |
+| CUE/LOOP MEMORY | Partially supported | iPad stores and recalls points and loops. Check call, overwrite, delete and persistence on the player. |
+| MIX POINT, INPUT SELECT, mic and sampler | Partial or unsupported | See the FLX10 matrix for mixer hardware controls, sample loading and the remaining gaps. |
 
 ## Bench mode
 

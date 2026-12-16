@@ -10,3 +10,6 @@ Pioneer-DDJ-FLX4.opendj-mapping
 Pioneer-DDJ-FLX4-script.js
 Allen and Heath Xone K2 - 2 Decks.opendj-mapping
 devices/Allen & Heath Xone K2.opendj-device
+Numark NS6II.opendj-mapping
+Numark-NS6II-scripts.js
+devices/Numark NS6II.opendj-device

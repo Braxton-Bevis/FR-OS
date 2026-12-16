@@ -7,21 +7,34 @@ Switching the view keeps all four transports running.
 
 See the [Simulator measurements](../../PERFORMANCE.md) and
 [landscape screenshots](../../docs/screenshots/ipad). iPad requests
-a 512-frame buffer by default. Change it in **Audio**.
+a 512-frame buffer by default. Change it in **Settings**.
 
 ## First session on iPad
+
+The iPad starts on **Waveform**. The display follows the [XDJ-AZ
+playback workflow](https://downloads.support.alphatheta.com/manuals/all-in-one-dj-systems/XDJ-AZ/html/en/000COV_en/Part_names/Part_names.htm).
+Tap the time to change between elapsed and remaining. Tap a waveform to
+select that deck for the lower player on its side. The white line is the
+playhead. Tap the overview to seek when paused. The arrows beside Jump
+move by the displayed number of beats. Tap the number to change the step.
+Use the two bank switches under Beat FX for hot cues A–H and I–P. The
+eight pads above each title follow that player's bank.
 
 With an empty FR-OS Documents folder and no selected music folder, the
 app opens with four original practice tracks loaded and paused. Start
 at low volume. Tap the first triangle, switch to **4 CH**, then try
-another track. Tap **Mixer** to adjust the levels. Return to **Library**
+another track. Tap **Mixer** to adjust the levels. Return to **Browse**
 to search by title, artist, album or key. Pause a deck before seeking on
 its overview or loading a replacement.
 
 The build synthesizes the practice WAVs from [fixtures.py](../../fros/fixtures.py).
-They live in the app bundle. No sample files go onto a selected drive.
+The app bundle includes tempo and key from the synthesizer. Each rendered
+WAV gets precomputed waveform data only when its SHA-256 matches the
+bundled analysis. A different render uses on-device analysis. The
+bundled set uses an exact grid starting at zero and skips network grid
+refinement. No sample files go onto a selected drive.
 **Rescan** refreshes the list without replacing the tracks on the decks.
-Use **Folder** to select your own local music instead. An empty external
+Use **Source** to select your own local music instead. An empty external
 folder stays empty.
 
 - Tap **1** or **3** for the first row and **2** or **4** for the second
@@ -30,9 +43,9 @@ folder stays empty.
 - Choose **1, 2, 4, 8 or 16** under **BARS** to resize the waveform view
   for every channel. Each bar uses four beats of the source track. Until
   tempo is available the display assumes 120 BPM. Zoom never seeks.
-- Use **Library** to select a track and **Load** for the desired channel.
+- Use **Browse** to select a track and **Load** for the desired channel.
   A double tap uses the first paused channel in view. Automix uses 1 and 2.
-- Tap **Expand** for taller waveforms. The whole-track strip appears when
+- Tap **Waveform** for the performance screen. The whole-track strip appears when
   space allows. Pause the deck and tap the strip to seek. Open **Mixer** or tap a row's channel
   number to see the pads, tempo faders, EQ and crossfader. **FX** opens
   the effects. Hot cue banks A and B follow the FLX10 PAGE control.
@@ -47,7 +60,7 @@ awake while the app is open, and the sound comes back after a call.
 The mixer shows all four channel faders, meters and headphone cue buttons
 in 3, 1, 2, 4 order. The outer gain, EQ and filter columns follow
 the selected left and right decks. The crossfader remains shared.
-The library includes the desktop's rail,
+The browser has sortable headers, an Include subfolders option in Files,
 a tree of All Tracks and the music folder's folders, the track list, and
 the side panel with Automix. A double tap loads a track on a deck that
 isn't playing; + Automix puts the picked track on Automix's list. FX has
@@ -63,10 +76,10 @@ Automix is the desktop's own (`crates/app/src/automix.rs`, shared as
 it is), in the side panel. It keeps mixing while the app is in the
 background.
 Waveforms default to **3-Band** with blue lows, orange mids and white
-highs. Open **Wave** to choose either RGB palette or Mono. The tablet
+highs. Open **Color** to choose either RGB palette or Mono. The tablet
 remembers the selection between launches.
 
-The AUDIO pill opens where the sound goes: the output iPadOS plays
+The Settings button opens where the sound goes: the output iPadOS plays
 through and its channels, the master's and the headphones' channel pairs
 (1-2 and 3-4 on a controller's own sound card, at first) and the buffer
 size. High-quality stems are made only when asked for (+ HQ), on the GPU
@@ -86,7 +99,8 @@ folder can be iCloud's `DB`. The library is read-only on the iPad; hot
 cues set there are kept in `tablet-cues.json` and win over the Mac's. The
 refresh button by Library reads the newest backup again (`src/shared.rs`).
 
-Bundled MIDI mappings cover the **Pioneer DDJ-FLX10**, **Pioneer DDJ-FLX4**
+Bundled MIDI mappings cover the **[Numark NS6II](../../docs/ns6ii-ipad.md)**,
+**[Pioneer DDJ-FLX10](../../docs/flx10-ipad.md)**, **Pioneer DDJ-FLX4**
 and **Allen & Heath Xone:K2**. The FLX10's layer buttons select the same
 channels as the touch selectors. Its MIDI mapping is experimental. The
 tablet build does not include jog LCD image output over HID. Physical
@@ -170,7 +184,7 @@ with `xcrun simctl install <iPad-UDID> <app-path>`. Launch with
 Use an empty preview container for the practice run. Prefix the launch
 command with `SIMCTL_CHILD_FROS_SIM_CHECK=1 SIMCTL_CHILD_FROS_TABLET_OFFLINE=1 SIMCTL_CHILD_FROS_TABLET_NO_MIDI=1`
 and add `--console` after `launch` to run the Simulator-only check. It
-starts the bundled tracks at low level and logs UI intervals, position
+starts the bundled tracks at low level and logs UI and render intervals, position
 changes, and engine overloads while switching panels.
 
 For the account owner's private TestFlight build, the iOS app record
@@ -186,7 +200,7 @@ tester access in App Store Connect. Neither command submits for review.
 
 ## Music
 
-Tap **Folder** and pick the folder your music is in: in iCloud Drive, On
+Tap **Source** and pick the folder your music is in: in iCloud Drive, On
 My iPad, or a USB drive. openDJ remembers it. Subfolders are read too.
 Tracks in iCloud Drive that aren't on the iPad yet show **iCloud** as their
 length and download in the background; they load once they're here. Pick
@@ -202,11 +216,11 @@ the iPad can't power it). It is class compliant: the iPad uses it as its
 sound card, and openDJ finds its MIDI within a few seconds. With its four
 output channels the master plays on 1-2 (the FLX4's master out) and the
 headphones on 3-4; openDJ follows when it is plugged in or out, and the
-AUDIO pill at the top shows the routing. Without it, only the master plays
+Settings button at the top shows the routing. Without it, only the master plays
 (on the iPad's speakers or whatever is connected).
 
-For the FLX10, connect power and USB, then check **CONTROLLER** for the
-mapping and **AUDIO** for the available outputs. Check the master and
+For the FLX10 or NS6II, connect power and USB, then check **CONTROLLER** for the
+mapping and **Settings** for the available outputs. Check the master and
 headphone pairs separately at low volume before mixing. MIDI detection
 alone does not confirm multichannel audio support.
 

@@ -61,11 +61,9 @@ cp -R "$SRCROOT/../../../res/controllers/devices/." "$MAPPINGS/devices/"
 FIXTURES="$SRCROOT/../../../fros"
 HASH=$(cat "$SRCROOT/practice.py" "$FIXTURES/fixtures.py" "$FIXTURES/practice.tsv" | shasum -a 256 | cut -d' ' -f1)
 PRACTICE="$CARGO_TARGET_DIR/practice-$HASH"
-python3 -B "$SRCROOT/practice.py" "$PRACTICE"
 DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Practice"
-mkdir -p "$DEST"
-cp "$PRACTICE/"*.wav "$DEST/"
-chmod 644 "$DEST/"*.wav
+python3 -B "$SRCROOT/practice.py" "$PRACTICE" "$DEST"
+chmod 644 "$DEST/"*
 
 if [[ -n "${DWARF_DSYM_FOLDER_PATH:-}" && -n "${DWARF_DSYM_FILE_NAME:-}" ]]; then
     dsymutil "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" -o "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME"

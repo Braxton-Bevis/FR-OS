@@ -359,6 +359,7 @@ fn deck_function(key: &str, target: &str) -> Function {
         "rate_range_set" => ("Tempo & sync", "Set tempo range, keeping tempo"),
         "rateRange" => ("Tempo & sync", "Tempo range"),
         "rate_dir" => ("Tempo & sync", "Tempo direction"),
+        "rate_dir_set" => ("Tempo & sync", "Set fader direction, keeping tempo"),
         "rate_set_default" => ("Tempo & sync", "Reset tempo"),
         "sync_enabled" => ("Tempo & sync", "Sync"),
         "beatsync" | "beatsync_tempo" => ("Tempo & sync", "Sync once"),

@@ -1,10 +1,13 @@
-//! Hot cues and saved loops kept between launches. The tablet has no
+//! Hot cues, memory cues and saved loops kept between launches. The tablet has no
 //! library database, so they go in one small JSON file in the app's config
 //! folder, by the track's path; the beat grids are kept with the analysis
 //! (see `opendj_engine::cache`).
 //!
 //! The decks are watched as on the desktop (`Browser::keep`): once a track
 //! has loaded and its cues are set, any cue set, moved or cleared is saved.
+
+#[path = "memory.rs"]
+mod memory;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -87,23 +90,19 @@ impl CueStore {
         }
     }
 
-    /// The cues saved for the track at `path`.
-    pub fn get(&self, path: &Path) -> Vec<Hotcue> {
+    /// An empty list means the last cue was deleted locally. None means
+    /// the track can still inherit the cues in a Mac library backup.
+    pub fn saved(&self, path: &Path) -> Option<Vec<Hotcue>> {
         self.tracks
             .get(&key(path))
             .map(|cues| cues.iter().map(Hotcue::from).collect())
-            .unwrap_or_default()
     }
 
     /// Keeps `cues` for the track at `path`, and writes the file.
     pub fn set(&mut self, path: &Path, cues: &[Hotcue]) {
         let k = key(path);
-        if cues.is_empty() {
-            self.tracks.remove(&k);
-        } else {
-            self.tracks
-                .insert(k, cues.iter().map(SavedCue::from).collect());
-        }
+        self.tracks
+            .insert(k, cues.iter().map(SavedCue::from).collect());
         let Some(file) = &self.file else {
             return;
         };
@@ -140,6 +139,7 @@ struct Watch {
 /// Saves the cues the DJ sets on the decks.
 pub struct CueKeeper {
     pads: Vec<Pads>,
+    memory: Vec<memory::Memory>,
     watch: Vec<Watch>,
 }
 
@@ -161,13 +161,22 @@ impl CueKeeper {
             .collect();
         Self {
             pads,
+            memory: (0..decks).map(|d| memory::Memory::new(reg, d)).collect(),
             watch: (0..decks).map(|_| Watch::default()).collect(),
         }
     }
 
     /// Looks at deck `d`, which has the track at `path` (none: no track,
     /// or not from a file), and saves its cues when they changed.
-    pub fn keep(&mut self, store: &mut CueStore, d: usize, path: Option<&Path>) {
+    pub fn keep(
+        &mut self,
+        store: &mut CueStore,
+        d: usize,
+        path: Option<&Path>,
+        imported: &[Hotcue],
+    ) {
+        // Consume events even during a load so they cannot spill into the next track.
+        let events = self.memory[d].presses();
         let Some(path) = path else {
             self.watch[d] = Watch::default();
             return;
@@ -176,7 +185,12 @@ impl CueKeeper {
         if w.track.as_ref().map(|(p, _)| p.as_path()) != Some(path) {
             *w = Watch {
                 track: Some((path.to_path_buf(), Instant::now())),
-                saved: store.get(path),
+                saved: store
+                    .saved(path)
+                    .unwrap_or_else(|| imported.to_vec())
+                    .into_iter()
+                    .filter(|c| c.number < self.pads[d].len())
+                    .collect(),
             };
         }
         // The engine sets the new track's cues as it loads; wait for that.
@@ -188,12 +202,21 @@ impl CueKeeper {
             return;
         }
         let pads = &self.pads[d];
-        let mut now = cues_now(pads, &w.saved);
-        // Cues without a pad here (memory cues) stay as they were.
-        now.extend(w.saved.iter().filter(|c| c.number >= pads.len()).cloned());
-        if now != w.saved {
-            store.set(path, &now);
+        let now = cues_now(pads, &w.saved);
+        let changed = now != w.saved;
+        if !changed && !events.contains(&true) {
+            return;
+        }
+        // A second deck can edit memory cues on the same track. Read the
+        // latest list only on an edit or CALL, keeping those changes intact.
+        let mut cues = store.saved(path).unwrap_or_else(|| imported.to_vec());
+        if changed {
+            cues.retain(|c| c.number >= pads.len());
+            cues.extend_from_slice(&now);
             w.saved = now;
+        }
+        if self.memory[d].apply(events, &mut cues) || changed {
+            store.set(path, &cues);
         }
     }
 }
@@ -245,8 +268,8 @@ mod tests {
         ];
         CueStore::at(file.clone()).set(track, &cues);
         let again = CueStore::at(file.clone());
-        assert_eq!(again.get(track), cues);
-        assert!(again.get(Path::new("/music/b.mp3")).is_empty());
+        assert_eq!(again.saved(track), Some(cues));
+        assert!(again.saved(Path::new("/music/b.mp3")).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -262,19 +285,53 @@ mod tests {
         let mut keeper = CueKeeper::new(&reg, 1);
         let mut store = CueStore::default();
         let track = Path::new("/music/a.mp3");
-        keeper.keep(&mut store, 0, Some(track));
+        keeper.keep(&mut store, 0, Some(track), &[]);
         reg.get(&g, "hotcue_3_position").unwrap().set(8.0);
         reg.get(&g, "hotcue_3_enabled").unwrap().set(1.0);
         // Not before the load has settled.
-        keeper.keep(&mut store, 0, Some(track));
-        assert!(store.get(track).is_empty());
+        keeper.keep(&mut store, 0, Some(track), &[]);
+        assert!(store.saved(track).is_none());
         keeper.watch[0].track.as_mut().unwrap().1 -= SETTLE * 2;
-        keeper.keep(&mut store, 0, Some(track));
-        let saved = store.get(track);
+        keeper.keep(&mut store, 0, Some(track), &[]);
+        let saved = store.saved(track).unwrap();
         assert_eq!(saved.len(), 1);
         assert_eq!(
             (saved[0].number, saved[0].seconds, saved[0].end),
             (2, 8.0, None)
         );
+    }
+
+    #[test]
+    fn deleting_the_last_imported_memory_cue_survives_reload() {
+        let reg = ControlRegistry::new();
+        let g = deck_group(0);
+        let mut keeper = CueKeeper::new(&reg, 1);
+        let mut store = CueStore::default();
+        let path = Path::new("/music/song.wav");
+        let imported = [Hotcue {
+            number: opendj_engine::MEMORY_CUE,
+            seconds: 15.0,
+            ..Default::default()
+        }];
+        reg.free(&g, "duration").set(60.0);
+        keeper.keep(&mut store, 0, Some(path), &imported);
+        keeper.watch[0].track.as_mut().unwrap().1 -= SETTLE * 2;
+        let call = reg.free(&g, "memory_next");
+        call.set(1.0);
+        call.set(0.0);
+        keeper.keep(&mut store, 0, Some(path), &imported);
+        assert_eq!(reg.free(&g, "cue_point").get(), 15.0);
+        assert_eq!(reg.free(&g, "playposition").get(), 0.25);
+        assert!(store.saved(path).is_none());
+        reg.free(&g, "memory_delete").set(1.0);
+        keeper.keep(&mut store, 0, Some(path), &imported);
+        assert_eq!(store.saved(path), Some(vec![]));
+        keeper.keep(&mut store, 0, None, &[]);
+        keeper.keep(&mut store, 0, Some(path), &imported);
+        keeper.watch[0].track.as_mut().unwrap().1 -= SETTLE * 2;
+        reg.free(&g, "playposition").set(0.0);
+        call.set(1.0);
+        keeper.keep(&mut store, 0, Some(path), &imported);
+        assert_eq!(reg.free(&g, "playposition").get(), 0.0);
     }
 }

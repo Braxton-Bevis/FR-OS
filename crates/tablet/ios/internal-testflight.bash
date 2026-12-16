@@ -34,6 +34,29 @@ APP="$ARCHIVE/Products/Applications/openDJ.app"
 codesign --verify --strict "$APP"
 [[ $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == com.fundravers.fros ]]
 [[ $(plutil -extract CFBundleVersion raw "$APP/Info.plist") == "$BUILD" ]]
+# Only deliver a complete standalone iPad bundle. A new controller must
+# ship its mapping, script and any referenced device definition together.
+[[ $(plutil -extract UIDeviceFamily json -o - "$APP/Info.plist") == '[2]' ]]
+[[ -s "$APP/Assets.car" && -s "$APP/Practice/tracks.json" ]]
+while IFS= read -r file; do
+    case "$file" in ""|"#"*) continue ;; esac
+    cmp "../../../res/controllers/$file" "$APP/controllers/$file"
+done < ../controllers.txt
+python3 - "$APP/Practice" <<'VERIFY'
+import json
+from pathlib import Path
+import sys
+import wave
+
+folder = Path(sys.argv[1])
+metadata = json.loads((folder / "tracks.json").read_text())
+if len(metadata) != 4:
+    raise SystemExit("Expected four practice tracks")
+for name, (tempo, key) in metadata.items():
+    with wave.open(str(folder / name)) as audio:
+        if not (audio.getnframes() and audio.getnchannels() == 2 and tempo > 0 and key):
+            raise SystemExit(f"Invalid practice track {name}")
+VERIFY
 echo "Signed archive at $ARCHIVE"
 [[ "$1" == --upload ]] || exit 0
 OPTIONS="$RUN/ExportOptions.plist"

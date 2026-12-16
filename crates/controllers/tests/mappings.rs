@@ -4098,3 +4098,91 @@ fn apc_mini_mk2_faders_and_grid() {
     assert_eq!(get(&reg, "[Instrument1]", "seq"), 1.0);
     assert_eq!(c.errors(), Vec::<String>::new());
 }
+
+#[test]
+fn ddj_flx10_memory_reverse_range_and_jump_pages() {
+    let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
+    for deck in 0..4 {
+        let status = 0x90 + deck;
+        let group = format!("[Channel{}]", deck + 1);
+        for (note, key) in [
+            (0x51, "memory_prev"),
+            (0x53, "memory_next"),
+            (0x3D, "memory_set"),
+            (0x3E, "memory_delete"),
+        ] {
+            c.receive(&[status, note, 127]);
+            assert_eq!(get(&reg, &group, key), 1.);
+            c.receive(&[status, note, 0]);
+            assert_eq!(get(&reg, &group, key), 0.);
+        }
+        for (note, key) in [(0x17, "vinyl_mode"), (0x38, "reverse")] {
+            let before = get(&reg, &group, key);
+            c.receive(&[status, note, 127]);
+            c.receive(&[status, note, 0]);
+            assert_ne!(get(&reg, &group, key), before);
+        }
+        reg.get(&group, "rateRange").unwrap().set(0.16);
+        c.receive(&[status, 0x60, 127]);
+        assert_eq!(get(&reg, &group, "rate_range_set"), 1.);
+        assert_eq!(get(&reg, &group, "rateRange"), 0.16);
+        c.receive(&[status, 0x61, 127]);
+        assert_eq!(get(&reg, &group, "beatjump"), -16.);
+        c.receive(&[0xB0 + deck, 0x1F, 67]);
+        assert!(get(&reg, &group, "jog_search") > 0.);
+    }
+    c.receive(&[0x90, 0x2E, 127]);
+    c.receive(&[0x97, 0x21, 127]);
+    c.receive(&[0x99, 0x21, 127]);
+    assert_eq!(get(&reg, "[Channel1]", "beatjump"), 16.);
+    assert_eq!(get(&reg, "[Channel2]", "beatjump"), 1.);
+    assert!(c.errors().is_empty(), "{:?}", c.errors());
+    c.shutdown();
+}
+
+#[test]
+fn ddj_flx10_part_iso_sampler_and_crossfader_start() {
+    let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
+    // Shifted channel CUE remaps the EQ controls on just that channel.
+    reg.get("[Channel3]", "stem_count").unwrap().set(5.);
+    c.receive(&[0x92, 0x39, 127]);
+    c.receive(&[0x92, 0x39, 0]);
+    let eq = "[EqualizerRack1_[Channel3]_Effect1]";
+    let before = get(&reg, eq, "parameter3");
+    c.receive(&[0xB2, 0x07, 32]);
+    c.receive(&[0xB2, 0x27, 0]);
+    assert_eq!(get(&reg, "[Channel3_Stem2]", "volume"), 0.5);
+    assert_eq!(get(&reg, "[Channel3_Stem3]", "volume"), 0.5);
+    assert_eq!(get(&reg, "[Channel3_Stem4]", "volume"), 1.);
+    assert_eq!(get(&reg, eq, "parameter3"), before);
+    c.receive(&[0x92, 0x39, 127]);
+    c.receive(&[0x92, 0x39, 0]);
+    sweep14(&mut c, 0xB2, 0x07, 0x27, 100);
+    assert_ne!(get(&reg, eq, "parameter3"), before);
+    assert_eq!(get(&reg, "[Channel3_Stem2]", "volume"), 0.5);
+
+    c.receive(&[0xB6, 0x03, 32]);
+    c.receive(&[0xB6, 0x23, 1]);
+    for slot in 1..=16 {
+        assert_eq!(
+            get(&reg, &format!("[Sampler{slot}]"), "volume"),
+            4097. / 16383.
+        );
+    }
+
+    // With the fader at A, SHIFT and move towards B. Only the paused
+    // deck assigned to B starts. Back to A sends it to its cue.
+    reg.get("[Channel2]", "track_loaded").unwrap().set(1.);
+    sweep14(&mut c, 0xB6, 0x1F, 0x3F, 0);
+    c.receive(&[0x91, 0x3F, 127]);
+    c.receive(&[0xB6, 0x1F, 64]);
+    c.receive(&[0xB6, 0x3F, 0]);
+    assert_eq!(get(&reg, "[Channel2]", "play"), 1.);
+    assert_eq!(get(&reg, "[Channel1]", "play"), 0.);
+    c.receive(&[0xB6, 0x1F, 0]);
+    c.receive(&[0xB6, 0x3F, 0]);
+    assert_eq!(get(&reg, "[Channel2]", "cue_gotoandstop"), 1.);
+    c.receive(&[0x91, 0x3F, 0]);
+    assert!(c.errors().is_empty(), "{:?}", c.errors());
+    c.shutdown();
+}

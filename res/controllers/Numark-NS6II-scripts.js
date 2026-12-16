@@ -77,37 +77,15 @@ NS6II.SERATO_SYX_PREFIX = [0x00, 0x20, 0x7f];
 
 components.Button.prototype.off = engine.getSetting("useButtonBacklight") ? 0x01 : 0x00;
 
-components.HotcueButton.prototype.off = NS6II.PAD_COLORS.OFF;
-components.HotcueButton.prototype.sendShifted = true;
-components.HotcueButton.prototype.shiftControl = true;
-components.HotcueButton.prototype.shiftOffset = 8;
-components.HotcueButton.prototype.outConnect = false;
-
-components.SamplerButton.prototype.sendShifted = true;
-components.SamplerButton.prototype.shiftControl = true;
-components.SamplerButton.prototype.shiftOffset = 8;
-components.HotcueButton.prototype.outConnect = false;
+// Note Off may carry nonzero release velocity; it is never a new press.
+components.Button.prototype.isPress = function(_channel, _control, value, status) {
+    return (status & 0xF0) !== 0x80 && value > 0;
+};
 
 NS6II.physicalSliderPositions = {
     left: 0.5,
     right: 0.5,
 };
-
-NS6II.mixxxColorToDeviceColorCode = colorObj =>  {
-    const red = (colorObj.red & 0xC0) >> 2;
-    const green = (colorObj.green & 0xC0) >> 4;
-    const blue = (colorObj.blue & 0xC0) >> 6;
-    return (red | green | blue);
-};
-
-NS6II.hardwareColorToHex = colorcode => {
-    const red = (colorcode & 0x30) << 18;
-    const green = (colorcode & 0x0C) << 12;
-    const blue = (colorcode & 0x03) << 6;
-    return (red | green | blue);
-};
-
-NS6II.padColorMapper = new ColorMapper(_.keyBy(_.range(0, 64), NS6II.hardwareColorToHex));
 
 NS6II.RingBufferView = class {
     constructor(indexable, startIndex = 0) {
@@ -179,19 +157,25 @@ NS6II.Deck = function(channelOffset) {
         }
     };
 
+    // A tap toggles Slip. While held, the platter slides the beat grid.
     this.slip = new components.Button({
-        midi: [0x90+channelOffset, 0x1F],
-        // shift: [0x90+channelOffset,0x04],
-        type: components.Button.prototype.types.toggle,
-        unshift: function() {
-            this.inKey = "slip_enabled";
-            this.outKey = this.inKey;
-        },
-        shift: function() {
-            // use repeat instead of quantize since that
-            // is already handled by the SyncButton
-            this.inKey = "repeat";
-            this.outKey = this.inKey;
+        midi: [0x90 + channelOffset, 0x1F],
+        outKey: "slip_enabled",
+        input: function(channel, control, value, status) {
+            const down = this.isPress(channel, control, value, status);
+            if (control === 0x04) {
+                if (down) {
+                    engine.setValue(theDeck.group, "quantize", !engine.getValue(theDeck.group, "quantize"));
+                }
+            } else if (down) {
+                this.held = true;
+                this.moved = false;
+            } else if (this.held) {
+                if (!this.moved) {
+                    engine.setValue(theDeck.group, "slip_enabled", !this.outGetValue());
+                }
+                this.held = false;
+            }
         },
     });
 
@@ -202,7 +186,7 @@ NS6II.Deck = function(channelOffset) {
         unshift: function() {
             this.inKey = "reverseroll";
             this.outKey = this.inKey;
-            this.type = components.Button.prototype.types.push;
+            this.type = components.Button.prototype.types.toggle;
         },
         shift: function() {
             this.inKey = "keylock";
@@ -297,7 +281,15 @@ NS6II.Deck = function(channelOffset) {
             theDeck.takeoverLeds.trigger();
         },
     });
-    const rates = new NS6II.RingBufferView(NS6II.RATE_RANGES);
+    // Start from the live range, which the screen can also change. Have the
+    // engine adjust the slider to preserve play speed across range changes.
+    const stepRange = direction => NS6II.makeButtonDownInputHandler(function() {
+        const current = engine.getValue(theDeck.group, "rate_range_set")
+            || engine.getValue(theDeck.group, "rateRange");
+        const choices = direction > 0 ? NS6II.RATE_RANGES : NS6II.RATE_RANGES.slice().reverse();
+        const next = choices.find(range => direction * (range - current) > 0.00001);
+        engine.setValue(theDeck.group, "rate_range_set", next || choices[0]);
+    });
     this.pitchBendPlus = new components.Button({
         midi: [0x90 + channelOffset, 0x0B],
         // shift: [0x90+channelOffset,0x2B]
@@ -306,10 +298,7 @@ NS6II.Deck = function(channelOffset) {
             this.input = components.Button.prototype.input;
         },
         shift: function() {
-            this.inKey = "rateRange";
-            this.input = NS6II.makeButtonDownInputHandler(function() {
-                this.inSetValue(rates.next());
-            });
+            this.input = stepRange(1);
         },
         outConnect: false,
     });
@@ -321,10 +310,7 @@ NS6II.Deck = function(channelOffset) {
             this.input = components.Button.prototype.input;
         },
         shift: function() {
-            this.inKey = "rateRange";
-            this.input = NS6II.makeButtonDownInputHandler(function() {
-                this.inSetValue(rates.previous());
-            });
+            this.input = stepRange(-1);
         },
         outConnect: false,
     });
@@ -343,14 +329,31 @@ NS6II.Deck = function(channelOffset) {
         },
     });
 
-    this.sync = new components.SyncButton({
+    this.sync = new components.Button({
         midi: [0x90 + channelOffset, 0x02],
-        // shift: [0x90+channelOffset,0x03]
+        outKey: "sync_enabled",
+        input: function(channel, control, value, status) {
+            if (!this.isPress(channel, control, value, status)) {
+                return;
+            }
+            const sync = control !== 0x03;
+            if (sync) {
+                engine.setValue(theDeck.group, "beatsync", 1);
+            }
+            engine.setValue(theDeck.group, "sync_enabled", sync);
+        },
     });
 
     this.play = new components.PlayButton({
         midi: [0x90 + channelOffset, 0x00],
-        // shift: [0x90+channelOffset,0x04]
+        unshift: function() {
+            this.type = this.types.toggle;
+            this.inKey = "play";
+        },
+        shift: function() {
+            this.type = this.types.push;
+            this.inKey = "cue_gotoandplay";
+        },
     });
     this.cue = new components.CueButton({
         midi: [0x90 + channelOffset, 0x01],
@@ -360,14 +363,36 @@ NS6II.Deck = function(channelOffset) {
     // midi: [0xB0 + channelOffset, 0x06],
     this.jog = new components.JogWheelBasic({
         deck: deckNumber,
-        wheelResolution: 1000, // measurement (1000) wasn't producing accurate results (alt: 1073)
+        wheelResolution: 1000, // inherited estimate, needs calibration on the controller
+        isPress: components.Button.prototype.isPress,
         alpha: NS6II.SCRATCH_SETTINGS.alpha,
         beta: NS6II.SCRATCH_SETTINGS.beta,
+        inputTouch: function(channel, control, value, status, group) {
+            if ((theDeck.slip.held || theDeck.isShifted) && this.isPress(channel, control, value, status)) {
+                return;
+            }
+            components.JogWheelBasic.prototype.inputTouch.call(this, channel, control, value, status, group);
+        },
+        inputWheel: function(channel, control, value, status, group) {
+            const steps = this.inValueScale(value);
+            if (theDeck.slip.held) {
+                theDeck.slip.moved = true;
+                if (!engine.getValue(theDeck.group, "bpmlock")) {
+                    // Accumulate high-rate ticks until the next engine buffer.
+                    const pending = engine.getValue(theDeck.group, "beats_translate_by");
+                    engine.setValue(theDeck.group, "beats_translate_by", pending + steps * 1.8 / this.wheelResolution);
+                }
+            } else if (theDeck.isShifted) {
+                engine.setValue(theDeck.group, "jog_search", steps);
+            } else {
+                components.JogWheelBasic.prototype.inputWheel.call(this, channel, control, value, status, group);
+            }
+        },
     });
 
     this.stripSearch = new components.Pot({
-        midi: [0xB0 + channelOffset, 0x4D], // no feedback
-        // input MSB: [0xB0+deck,0x2F] LSB
+        midi: [0xB0 + channelOffset, 0x2B], // input LSB at 0x4B
+        softTakeover: false, // A touch strip has no physical fader to pick up.
         group: theDeck.group,
         inKey: "playposition",
         shift: function() {
@@ -387,10 +412,10 @@ NS6II.Deck = function(channelOffset) {
         // shift: [0x90+channelOffset,0x46]
         timerMode: false,
         unshift: function() {
-            this.input = NS6II.makeButtonDownInputHandler;
             this.input = function(channelmidi, control, value, status, _group) {
                 if (this.isPress(channelmidi, control, value, status)) {
                     theDeck.jog.vinylMode = !theDeck.jog.vinylMode;
+                    engine.setValue(theDeck.group, "vinyl_mode", theDeck.jog.vinylMode);
                     this.output(theDeck.jog.vinylMode);
                 }
             };
@@ -421,19 +446,6 @@ NS6II.Deck = function(channelOffset) {
 NS6II.Deck.prototype = Object.create(components.Deck.prototype);
 NS6II.Deck.prototype.constructor = NS6II.Deck;
 
-// JS implementation of engine/enginexfader.cpp:getPowerCalibration  (8005e8cc81f7da91310bfc9088802bf5228a2d43)
-NS6II.getPowerCalibration = function(transform) {
-    return Math.pow(0.5, 1.0/transform);
-};
-
-// JS implementation of util/rescaler.h:linearToOneByX (a939d976b12b4261f8ba14f7ba5e1f2ce9664342)
-NS6II.linearToOneByX = function(input, inMin, inMax, outMax) {
-    const outRange = outMax - 1;
-    const inRange = inMax - inMin;
-    return outMax / (((inMax - input) / inRange * outRange) + 1);
-};
-
-
 NS6II.MixerContainer = function() {
     this.channels = [];
     for (let i = 0; i < 4; i++) {
@@ -445,13 +457,8 @@ NS6II.MixerContainer = function() {
         inKey: "crossfader",
     });
     this.splitCue = new components.Button({
-        // There is a bug in Firmware v1.0.4 which causes the headsplit
-        // control to be sent inverted when the controller status is sent
-        // (either on PC1/PC2 switch or when requested via sysex).
-        // Numark is aware of the issue but they don't seem to be interested
-        // in fixing it, so this implements a workaround.
-        // `invertNext` should be called whenever the controller dumps the status
-        // of its physical controls to mixxx.
+        // Keep the upstream workaround for inverted split-cue reports
+        // during the firmware 1.0.4 status dump after a PC1/PC2 handoff.
         invertNext: function() {
             this._invertNext = true;
             this._timerHandle = engine.beginTimer(200, () => {
@@ -464,17 +471,20 @@ NS6II.MixerContainer = function() {
         inKey: "headSplit",
         isPress: function(channelmidi, control, value, status) {
             const pressed = components.Button.prototype.isPress.call(this, channelmidi, control, value, status);
-            return this._invertNext ? !pressed : pressed;
+            const inverted = this._invertNext;
+            this._invertNext = false;
+            return inverted ? !pressed : pressed;
         }
     });
     this.crossfaderContour = new components.Pot({
         midi: [0xBF, 0x09],
         input: function(_channelMidi, _control, value, _status, _group) {
-            // mimic preferences/dialog/dlgprefcrossfader.cpp:slotUpdateXFader
-            const transform = NS6II.linearToOneByX(value, 0, 0x7F, 999.6);
-            engine.setValue("[Mixer Profile]", "xFaderCurve", transform);
-            const calibration = NS6II.getPowerCalibration(transform);
-            engine.setValue("[Mixer Profile]", "xFaderCalibration", calibration);
+            // Smooth, linear, then progressively shorter scratch cut-in.
+            const shape = value < 43 ? 0 : value < 85 ? 1 : 2;
+            if (shape === 2) {
+                engine.setValue("[Mixer Profile]", "xFaderCutIn", 0.001 + (127 - value) * 0.003);
+            }
+            engine.setValue("[Mixer Profile]", "xFaderShape", shape);
         },
     });
     this.extInputChannel3 = new components.Button({
@@ -561,7 +571,8 @@ NS6II.Display = function(channelOffset) {
     };
 
     const vinylControlSpeedTypeConnection = engine.makeConnection(deck, "vinylcontrol_speed_type", function(value) {
-        deckInfoCache.vinylControlSpeedTypeRatio = value/60;
+        // The engine has no vinylcontrol_speed_type. Default to 33 1/3 RPM.
+        deckInfoCache.vinylControlSpeedTypeRatio = (value || 100/3)/60;
     });
     vinylControlSpeedTypeConnection.trigger();
 
@@ -713,58 +724,57 @@ NS6II.Pad.prototype = new components.Button({
 
 NS6II.PadModeContainers = {};
 
-NS6II.PadModeContainers.HotcuesRegular = function(channelOffset, hotCueOffset) {
-
+NS6II.PadModeContainers.Hotcues = function(channelOffset, group, bank, autoLoop) {
     NS6II.PadMode.call(this, channelOffset);
-
-    this.constructPads(i =>
-        new components.HotcueButton({
+    this.enter = () => engine.setValue(group, "hotcue_page", bank);
+    this.constructPads(i => {
+        const cue = "hotcue_" + (1 + i + 8 * bank);
+        return new NS6II.Pad({
             midi: [0x90 + channelOffset, 0x14 + i],
-            // shift: [0x94+channelOffset,0x1b+i],
-            number: i + 1 + hotCueOffset,
-            colorMapper: NS6II.padColorMapper,
-            // sendRGB: function(colorObj) {
-            //     this.send(NS6II.mixxxColorToDeviceColorCode(colorObj));
-            // },
+            outKey: cue + "_status",
+            // A missing hotcue_N_color reads as black. Keep set cues visible.
+            on: autoLoop ? NS6II.PAD_COLORS.ORANGE.FULL : NS6II.PAD_COLORS.RED.FULL,
             off: NS6II.PAD_COLORS.OFF,
-        })
-    );
-    this.parameterLeft = new components.Button({
-        midi: [0x90, 0x28],
-        unshift: function() {
-            // TODO change hotcue page
-            this.inKey = undefined;
-            this.input = () => {};
-        },
-        shift: function() {
-            this.inKey = "hotcue_focus_color_prev";
-            this.input = components.Button.prototype.input;
-        }
+            input: function(channel, control, value, status) {
+                if (!this.isPress(channel, control, value, status)) {
+                    if (this.held) {
+                        engine.setValue(group, this.held, 0);
+                        this.held = undefined;
+                    }
+                    return;
+                }
+                const clear = control >= 0x1C;
+                const set = engine.getValue(group, cue + "_enabled");
+                this.held = cue + (clear ? "_clear" : autoLoop && set ? "_gotoandplay" : "_activate");
+                engine.setValue(group, this.held, 1);
+                if (autoLoop && !clear) {
+                    // Cue handling runs before loop actions in a buffer. A
+                    // gotoandplay seek is immediate even with sync enabled.
+                    engine.setValue(group, "loop_enabled", 0);
+                    engine.setValue(group, "beatloop_activate", 1);
+                }
+            },
+        });
     });
-    this.parameterRight = new components.Button({
-        midi: [0x90, 0x29],
-        unshift: function() {
-            // TODO change hotcue page
-            this.inKey = undefined;
-            this.input = () => {};
-        },
-        shift: function() {
-            this.inKey = "hotcue_focus_color_next";
-            this.input = components.Button.prototype.input;
-        }
+    this.leave = () => this.pads.forEach(pad => pad.input(0, 0, 0, 0x80));
+    this.assignParameterPressHandlerLeft(() => {
+        engine.setValue(group, this.isShifted ? "pitch_down" : "loop_halve", 1);
+    });
+    this.assignParameterPressHandlerRight(() => {
+        engine.setValue(group, this.isShifted ? "pitch_up" : "loop_double", 1);
     });
 };
-NS6II.PadModeContainers.HotcuesRegular.prototype = new NS6II.PadMode();
+NS6II.PadModeContainers.Hotcues.prototype = new NS6II.PadMode();
 
 NS6II.PadModeContainers.LoopAuto = function(channelOffset) {
 
     NS6II.PadMode.call(this, channelOffset);
 
     const theContainer = this;
-    this.currentBaseLoopSize = engine.getSetting("defaultLoopRootSize");
+    this.currentBaseLoopSize = Number(engine.getSetting("defaultLoopRootSize")) || 0;
 
     const changeLoopSize = loopSize => {
-        theContainer.currentBaseLoopSize = _.clamp(loopSize, -5, 7);
+        theContainer.currentBaseLoopSize = _.clamp(loopSize, -4, -1);
         theContainer.pads.forEach((c, i) => {
             if (c instanceof components.Component) {
                 c.disconnect();
@@ -786,9 +796,16 @@ NS6II.PadModeContainers.LoopAuto = function(channelOffset) {
         })
     );
 
-    this.assignParameterPressHandlerLeft(() => changeLoopSize(theContainer.currentBaseLoopSize - 1));
-    this.assignParameterPressHandlerRight(() => changeLoopSize(theContainer.currentBaseLoopSize + 1));
-    changeLoopSize(engine.getSetting("defaultLoopRootSize"));
+    const adjust = direction => {
+        if (this.isShifted) {
+            engine.setValue(this.pads[0].group, "loop_move_loops", direction);
+        } else {
+            changeLoopSize(theContainer.currentBaseLoopSize + direction);
+        }
+    };
+    this.assignParameterPressHandlerLeft(() => adjust(-1));
+    this.assignParameterPressHandlerRight(() => adjust(1));
+    changeLoopSize(Number(engine.getSetting("defaultLoopRootSize")) || 0);
 };
 
 NS6II.PadModeContainers.LoopAuto.prototype = new NS6II.PadMode();
@@ -799,10 +816,10 @@ NS6II.PadModeContainers.BeatJump = function(channelOffset) {
     NS6II.PadMode.call(this, channelOffset);
 
     const theContainer = this;
-    this.currentBaseJumpExponent = engine.getSetting("defaultLoopRootSize");
+    this.currentBaseJumpExponent = Number(engine.getSetting("defaultLoopRootSize")) || 0;
 
     const changeLoopSize = function(loopSize) {
-        theContainer.currentBaseJumpExponent = _.clamp(loopSize, -5, 2);
+        theContainer.currentBaseJumpExponent = _.clamp(loopSize, 0, 2);
 
         const applyToComponent = function(component, key) {
             if (!(component instanceof components.Component)) {
@@ -832,7 +849,7 @@ NS6II.PadModeContainers.BeatJump = function(channelOffset) {
 
     this.assignParameterPressHandlerLeft(() => changeLoopSize(theContainer.currentBaseJumpExponent - 1));
     this.assignParameterPressHandlerRight(() => changeLoopSize(theContainer.currentBaseJumpExponent + 1));
-    changeLoopSize(engine.getSetting("defaultLoopRootSize"));
+    changeLoopSize(Number(engine.getSetting("defaultLoopRootSize")) || 0);
 };
 
 NS6II.PadModeContainers.BeatJump.prototype = new NS6II.PadMode();
@@ -840,11 +857,16 @@ NS6II.PadModeContainers.BeatJump.prototype = new NS6II.PadMode();
 NS6II.PadModeContainers.LoopRoll = function(channelOffset) {
     NS6II.PadMode.call(this, channelOffset);
     const theContainer = this;
-    this.currentBaseLoopSize = engine.getSetting("defaultLoopRootSize");
+    this.currentBaseLoopSize = Number(engine.getSetting("defaultLoopRootSize")) || 0;
 
     const changeLoopSize = function(loopSize) {
-        // clamp loopSize to [-5;7]
-        theContainer.currentBaseLoopSize = Math.min(Math.max(-5, loopSize), 7);
+        // Keep all eight pads within the engine's 1/16–64 beat range.
+        theContainer.pads.forEach(pad => {
+            if (pad.inKey && pad.group) {
+                pad.inSetValue(0);
+            }
+        });
+        theContainer.currentBaseLoopSize = _.clamp(loopSize, -4, -1);
         let i = 0;
         theContainer.pads.forEach(c => {
             if (c instanceof components.Component) {
@@ -862,69 +884,135 @@ NS6II.PadModeContainers.LoopRoll = function(channelOffset) {
             midi: [0x90 + channelOffset, 0x14 + i],
             on: NS6II.PAD_COLORS.GREEN.FULL,
             off: NS6II.PAD_COLORS.GREEN.DIMM,
-            type: components.Button.prototype.types.toggle,
+            type: components.Button.prototype.types.push,
             // key is set by changeLoopSize()
         })
     );
 
-    this.assignParameterPressHandlerLeft(() => changeLoopSize(theContainer.currentBaseLoopSize - 1));
-    this.assignParameterPressHandlerRight(() => changeLoopSize(theContainer.currentBaseLoopSize + 1));
-    changeLoopSize(engine.getSetting("defaultLoopRootSize"));
+    const adjust = direction => {
+        if (this.isShifted) {
+            engine.setValue(this.pads[0].group, "loop_move_loops", direction);
+        } else {
+            changeLoopSize(theContainer.currentBaseLoopSize + direction);
+        }
+    };
+    this.assignParameterPressHandlerLeft(() => adjust(-1));
+    this.assignParameterPressHandlerRight(() => adjust(1));
+    this.leave = () => this.pads.forEach(pad => pad.inSetValue(0));
+    changeLoopSize(Number(engine.getSetting("defaultLoopRootSize")) || 0);
 };
 
 NS6II.PadModeContainers.LoopRoll.prototype = new NS6II.PadMode();
 
-NS6II.PadModeContainers.LoopControl = function(channelOffset) {
+// Moving slicer and Slicer Loop share the engine's beat grid, transport
+// and LEDs. Disengage the held slice when switching pad pages.
+NS6II.PadModeContainers.Slicer = function(channelOffset, group, looping) {
     NS6II.PadMode.call(this, channelOffset);
-    this.pads[0] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x14],
-        key: "loop_in",
-        on: NS6II.PAD_COLORS.BLUE.FULL,
-        off: NS6II.PAD_COLORS.BLUE.DIMM,
+    this.constructPads(i => new NS6II.Pad({
+        midi: [0x90 + channelOffset, 0x14 + i],
+        inKey: "slicer_" + (i + 1) + "_activate",
+        outKey: "slicer_" + (i + 1) + "_status",
+        on: NS6II.PAD_COLORS.WHITE.FULL,
+        off: looping ? NS6II.PAD_COLORS.PURPLE.DIMM : NS6II.PAD_COLORS.CELESTE.DIMM,
+    }));
+    this.enter = () => {
+        engine.setValue(group, "slicer_loop", looping);
+        engine.setValue(group, "slicer_enabled", 1);
+    };
+    this.leave = () => {
+        this.pads.forEach(pad => pad.inSetValue(0));
+        engine.setValue(group, "slicer_enabled", 0);
+    };
+    const adjust = direction => {
+        if (this.isShifted) {
+            engine.setValue(group, "slicer_beats", direction > 0 ? 8 : 4);
+        } else {
+            const size = engine.getValue(group, "slicer_repeat");
+            engine.setValue(group, "slicer_repeat", _.clamp(size * Math.pow(2, direction), 0.125, 1));
+        }
+    };
+    this.assignParameterPressHandlerLeft(() => adjust(-1));
+    this.assignParameterPressHandlerRight(() => adjust(1));
+};
+NS6II.PadModeContainers.Slicer.prototype = new NS6II.PadMode();
+
+// Slots 9–16 are shared with the second hot cue bank so the existing cue
+// store persists saved loops. Never clear or overwrite an ordinary cue here.
+NS6II.PadModeContainers.SavedLoops = function(channelOffset, group, bank) {
+    NS6II.PadMode.call(this, channelOffset);
+    this.constructPads(i => {
+        const midi = [0x90 + channelOffset, 0x14 + i];
+        if (i >= 4) {
+            return new NS6II.Pad({
+                midi: midi,
+                inKey: ["loop_in", "loop_out", "reloop_toggle", "saved_loop_activate"][i - 4],
+                outKey: i === 4 ? "loop_in_pending" : "loop_enabled",
+                on: NS6II.PAD_COLORS.GREEN.FULL,
+                off: NS6II.PAD_COLORS.GREEN.DIMM,
+                input: function(channel, control, value, status) {
+                    if (i === 7 && this.isPress(channel, control, value, status)) {
+                        const start = engine.getValue(group, "loop_start_position");
+                        const end = engine.getValue(group, "loop_end_position");
+                        if (start < 0 || end <= start) {
+                            return;
+                        }
+                        engine.setValue(group, "saved_loop_start", start);
+                        engine.setValue(group, "saved_loop_end", end);
+                    }
+                    components.Button.prototype.input.call(this, channel, control, value, status);
+                },
+            });
+        }
+        const prefix = "hotcue_" + (9 + bank * 4 + i);
+        return new NS6II.Pad({
+            midi: midi,
+            outKey: prefix + "_status",
+            on: NS6II.PAD_COLORS.BLUE.FULL,
+            off: NS6II.PAD_COLORS.BLUE.DIMM,
+            input: function(channel, control, value, status) {
+                if (!this.isPress(channel, control, value, status)) {
+                    if (this.held) {
+                        engine.setValue(group, this.held, 0);
+                        this.held = undefined;
+                    }
+                    return;
+                }
+                const used = engine.getValue(group, prefix + "_enabled");
+                const clear = control >= 0x1C;
+                if (used && engine.getValue(group, prefix + "_endposition") <= 0) {
+                    return;
+                }
+                if (!used && (clear || !engine.getValue(group, "loop_enabled"))) {
+                    return;
+                }
+                if (!used) {
+                    // The engine would otherwise place a plain cue if the
+                    // same loop was already saved in another slot.
+                    const start = engine.getValue(group, "loop_start_position");
+                    const end = engine.getValue(group, "loop_end_position");
+                    for (let slot = 1; slot <= 16; slot++) {
+                        const key = "hotcue_" + slot;
+                        if (engine.getValue(group, key + "_enabled") &&
+                            Math.abs(engine.getValue(group, key + "_position") - start) < 0.001 &&
+                            Math.abs(engine.getValue(group, key + "_endposition") - end) < 0.001) {
+                            return;
+                        }
+                    }
+                }
+                this.held = prefix + (clear ? "_clear" : "_activate");
+                engine.setValue(group, this.held, 1);
+            },
+        });
     });
-    this.pads[1] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x15],
-        key: "loop_out",
-        on: NS6II.PAD_COLORS.BLUE.FULL,
-        off: NS6II.PAD_COLORS.BLUE.DIMM
+    this.leave = () => this.pads.forEach(pad => pad.input(0, 0, 0, 0x80));
+    this.assignParameterPressHandlerLeft(() => {
+        engine.setValue(group, this.isShifted ? "loop_move_loops" : "loop_halve", this.isShifted ? -1 : 1);
     });
-    this.pads[2] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x16],
-        key: "beatloop_activate",
-        on: NS6II.PAD_COLORS.GREEN.FULL,
-        off: NS6II.PAD_COLORS.GREEN.DIMM,
-    });
-    this.pads[3] = new components.LoopToggleButton({
-        midi: [0x90 + channelOffset, 0x17],
-        on: NS6II.PAD_COLORS.GREEN.FULL,
-        off: NS6II.PAD_COLORS.GREEN.DIMM,
-    });
-    this.pads[4] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x19],
-        key: "beatjump_backward",
-        on: NS6II.PAD_COLORS.ORANGE.FULL,
-        off: NS6II.PAD_COLORS.ORANGE.DIMM,
-    });
-    this.pads[5] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x18],
-        key: "beatjump_forward",
-        on: NS6II.PAD_COLORS.ORANGE.FULL,
-        off: NS6II.PAD_COLORS.ORANGE.DIMM,
-    });
-    this.pads[6] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x1A],
-        key: "loop_halve",
-        on: NS6II.PAD_COLORS.RED.FULL,
-        off: NS6II.PAD_COLORS.RED.DIMM,
-    });
-    this.pads[7] = new NS6II.Pad({
-        midi: [0x90 + channelOffset, 0x1B],
-        key: "loop_double",
-        on: NS6II.PAD_COLORS.RED.FULL,
-        off: NS6II.PAD_COLORS.RED.DIMM,
+    this.assignParameterPressHandlerRight(() => {
+        engine.setValue(group, this.isShifted ? "loop_move_loops" : "loop_double", 1);
     });
 };
-NS6II.PadModeContainers.LoopControl.prototype = new NS6II.PadMode();
+NS6II.PadModeContainers.SavedLoops.prototype = new NS6II.PadMode();
 
 NS6II.PadModeContainers.KeyControl = function(channelOffset) {
     NS6II.PadMode.call(this, channelOffset);
@@ -959,13 +1047,16 @@ NS6II.PadModeContainers.KeyControl = function(channelOffset) {
         on: NS6II.PAD_COLORS.RED.FULL,
         off: NS6II.PAD_COLORS.RED.DIMM,
     });
-    // TODO lower 4 pads; What should I map them to, maybe going by circle of fifths?
     for (let i = 4; i < this.pads.length; i++) {
-        // Dummy pads for now.
+        const target = [-2, -1, 1, 2][i - 4];
         this.pads[i] = new NS6II.Pad({
             midi: [0x90 + channelOffset, 0x14 + i],
-            trigger: function() {
-                this.send(this.off);
+            key: "pitch",
+            input: NS6II.makeButtonDownInputHandler(function() {
+                this.inSetValue(target);
+            }),
+            outValueScale: function(value) {
+                return value === target ? NS6II.PAD_COLORS.BLUE.FULL : NS6II.PAD_COLORS.BLUE.DIMM;
             },
         });
     }
@@ -973,37 +1064,30 @@ NS6II.PadModeContainers.KeyControl = function(channelOffset) {
 
 NS6II.PadModeContainers.KeyControl.prototype = new NS6II.PadMode();
 
-NS6II.PadModeContainers.SamplerNormal = function(channelOffset) {
+NS6II.PadModeContainers.Sampler = function(channelOffset, velocity) {
     NS6II.PadMode.call(this, channelOffset);
-    this.constructPads(i =>
-        new components.SamplerButton({
-            midi: [0x90 + channelOffset, 0x14 + i],
-            number: i + 1,
-            empty: NS6II.PAD_COLORS.OFF,
-            playing: NS6II.PAD_COLORS.WHITE.FULL,
-            loaded: NS6II.PAD_COLORS.WHITE.DIMM,
-        })
-    );
+    const color = velocity ? NS6II.PAD_COLORS.PINK : NS6II.PAD_COLORS.WHITE;
+    this.constructPads(i => new NS6II.Pad({
+        midi: [0x90 + channelOffset, 0x14 + i],
+        group: "[Sampler" + (i + 1) + "]",
+        outKey: "play_indicator",
+        on: color.FULL,
+        off: color.DIMM,
+        input: function(channel, control, value, status) {
+            const pressed = this.isPress(channel, control, value, status);
+            if (!pressed) {
+                engine.setValue(this.group, "cue_gotoandplay", 0);
+            } else if (control >= 0x1C) {
+                engine.setValue(this.group, "cue_gotoandstop", 1);
+            } else {
+                engine.setParameter(this.group, "volume", velocity ? value / 127 : 1);
+                engine.setValue(this.group, "cue_gotoandplay", 1);
+            }
+        },
+    }));
+    this.leave = () => this.pads.forEach(pad => engine.setValue(pad.group, "cue_gotoandplay", 0));
 };
-NS6II.PadModeContainers.SamplerNormal.prototype = new NS6II.PadMode();
-
-NS6II.PadModeContainers.SamplerVelocity = function(channelOffset) {
-    NS6II.PadMode.call(this, channelOffset);
-
-    this.constructPads(i =>
-        new components.SamplerButton({
-            midi: [0x90 + channelOffset, 0x14 + i],
-            number: i + 1,
-            empty: NS6II.PAD_COLORS.OFF,
-            playing: NS6II.PAD_COLORS.PINK.FULL,
-            loaded: NS6II.PAD_COLORS.PINK.DIMM,
-            volumeByVelocity: true,
-        })
-    );
-};
-
-NS6II.PadModeContainers.SamplerVelocity.prototype = new NS6II.PadMode();
-
+NS6II.PadModeContainers.Sampler.prototype = new NS6II.PadMode();
 
 NS6II.PadModeContainers.BeatgridSettings = function(channelOffset) {
 
@@ -1032,7 +1116,7 @@ NS6II.PadModeContainers.BeatgridSettings = function(channelOffset) {
     });
     this.pads[3] = new NS6II.Pad({
         midi: [0x90 + channelOffset, 0x17],
-        key: "shift_cues_later",
+        key: "beats_downbeat_here",
         on: NS6II.PAD_COLORS.BLUE.FULL,
         off: NS6II.PAD_COLORS.BLUE.DIMM,
     });
@@ -1056,7 +1140,7 @@ NS6II.PadModeContainers.BeatgridSettings = function(channelOffset) {
     });
     this.pads[7] = new NS6II.Pad({
         midi: [0x90 + channelOffset, 0x1B],
-        key: "shift_cues_earlier",
+        key: "beats_undo_adjustment",
         on: NS6II.PAD_COLORS.BLUE.FULL,
         off: NS6II.PAD_COLORS.BLUE.DIMM,
     });
@@ -1064,37 +1148,6 @@ NS6II.PadModeContainers.BeatgridSettings = function(channelOffset) {
 
 NS6II.PadModeContainers.BeatgridSettings.prototype = new NS6II.PadMode();
 
-
-NS6II.PadModeContainers.IntroOutroMarkers = function(channelOffset) {
-    NS6II.PadMode.call(this, channelOffset);
-    const keyPrefix = ["intro_start", "intro_end", "outro_start", "outro_end"];
-    for (let i = 0; i < keyPrefix.length; ++i) {
-        this.pads[i] = new NS6II.Pad({
-            midi: [0x90 + channelOffset, 0x14 + i],
-            outKey: `${keyPrefix[i]}_enabled`,
-            unshift: function() {
-                this.inKey = `${keyPrefix[i]}_activate`;
-            },
-            shift: function() {
-                this.inKey = `${keyPrefix[i]}_clear`;
-            },
-            on: NS6II.PAD_COLORS.BLUE.FULL,
-            off: NS6II.PAD_COLORS.BLUE.DIMM,
-        });
-    }
-    // TODO lower 4 pads; What should I map them to?
-    for (let i = 4; i < this.pads.length; i++) {
-        // Dummy pads for now.
-        this.pads[i] = new NS6II.Pad({
-            midi: [0x90 + channelOffset, 0x14 + i],
-            trigger: function() {
-                this.send(this.off);
-            },
-        });
-    }
-};
-
-NS6II.PadModeContainers.IntroOutroMarkers.prototype = new NS6II.PadMode();
 
 NS6II.PadModeContainers.ModeSelector = function(channelOffset, group) {
     const theSelector = this;
@@ -1107,10 +1160,21 @@ NS6II.PadModeContainers.ModeSelector = function(channelOffset, group) {
         if (padInstance === theSelector.padsContainer) {
             return;
         }
+        if (theSelector.padsContainer.leave) {
+            theSelector.padsContainer.leave();
+        }
         theSelector.padsContainer.forEachComponent(function(component) {
             component.disconnect();
         });
         theSelector.padsContainer = padInstance;
+        if (theSelector.isShifted) {
+            padInstance.shift();
+        } else {
+            padInstance.unshift();
+        }
+        if (padInstance.enter) {
+            padInstance.enter();
+        }
         updateSelectorLeds();
         theSelector.padsContainer.reconnectComponents(function(c) {
             if (c.group === undefined) {
@@ -1142,7 +1206,7 @@ NS6II.PadModeContainers.ModeSelector = function(channelOffset, group) {
                 case 0: return 0x04; // solid on
                 case 1: return 0x02; // blink on/off
                 case 2: return 0x03; // blink 3x
-                default: return this.off;
+                default: return 0x04;
                 }
             },
             trigger: function() {
@@ -1150,14 +1214,33 @@ NS6II.PadModeContainers.ModeSelector = function(channelOffset, group) {
             },
         });
 
-    const startupModeInstance = new NS6II.PadModeContainers.HotcuesRegular(channelOffset, 0);
-
+    const modes = NS6II.PadModeContainers;
+    const startupModeInstance = new modes.Hotcues(channelOffset, group, 0, false);
     this.modeSelectors = new components.ComponentContainer({
-        cues: makeModeSelectorInputHandler(0x00 /*shift: 0x02*/, [startupModeInstance, new NS6II.PadModeContainers.HotcuesRegular(channelOffset, 8)]),
-        auto: makeModeSelectorInputHandler(0x10, [new NS6II.PadModeContainers.LoopAuto(channelOffset), new NS6II.PadModeContainers.LoopRoll(channelOffset)]),
-        loop: makeModeSelectorInputHandler(0x0E, [new NS6II.PadModeContainers.LoopControl(channelOffset), new NS6II.PadModeContainers.KeyControl(channelOffset)]),
-        sampler: makeModeSelectorInputHandler(0x0B /*shift: 0x0F*/, [new NS6II.PadModeContainers.SamplerNormal(channelOffset), new NS6II.PadModeContainers.SamplerVelocity(channelOffset)]),
-        slider: makeModeSelectorInputHandler(0x09, [new NS6II.PadModeContainers.BeatJump(channelOffset), new NS6II.PadModeContainers.IntroOutroMarkers(channelOffset), new NS6II.PadModeContainers.BeatgridSettings(channelOffset)]),
+        cues: makeModeSelectorInputHandler(0x00, [
+            startupModeInstance,
+            new modes.Hotcues(channelOffset, group, 0, true),
+            new modes.Hotcues(channelOffset, group, 1, false),
+        ]),
+        auto: makeModeSelectorInputHandler(0x10, [
+            new modes.LoopAuto(channelOffset),
+            new modes.LoopRoll(channelOffset),
+        ]),
+        loop: makeModeSelectorInputHandler(0x0E, [
+            new modes.SavedLoops(channelOffset, group, 0),
+            new modes.SavedLoops(channelOffset, group, 1),
+            new modes.KeyControl(channelOffset),
+        ]),
+        sampler: makeModeSelectorInputHandler(0x0B, [
+            new modes.Sampler(channelOffset, false),
+            new modes.Sampler(channelOffset, true),
+        ]),
+        slider: makeModeSelectorInputHandler(0x09, [
+            new modes.Slicer(channelOffset, group, false),
+            new modes.Slicer(channelOffset, group, true),
+            new modes.BeatJump(channelOffset),
+            new modes.BeatgridSettings(channelOffset),
+        ]),
     });
 
     this.padsContainer = new NS6II.PadMode(channelOffset);
@@ -1167,6 +1250,7 @@ NS6II.PadModeContainers.ModeSelector = function(channelOffset, group) {
 NS6II.PadModeContainers.ModeSelector.prototype = new components.ComponentContainer();
 
 NS6II.Channel = function(channelOffset) {
+    const theChannel = this;
     const deck = `[Channel${channelOffset+1}]`;
     this.loadTrackIntoDeck = new components.Button({
         midi: [0x9F, 0x02 + channelOffset],
@@ -1204,30 +1288,63 @@ NS6II.Channel = function(channelOffset) {
         group: deck,
         inKey: "pregain"
     });
-    const eqIndicies = [0, 1, 2];
-    this.eqKnobs = eqIndicies.map(i =>
+    const eqIndices = [0, 1, 2];
+    this.eqKnobs = eqIndices.map(i =>
         new components.Pot({
-            midi: [0xB0 + channelOffset, 0x16 + i],
+            midi: [0xB0 + channelOffset, 0x17 + i],
             softTakeover: false,
             group: `[EqualizerRack1_${deck}_Effect1]`,
             inKey: `parameter${3-i}`,
         })
     );
-    this.eqCaps = eqIndicies.map(i =>
-        new components.Button({
-            midi: [0x90 + channelOffset, 0x16 + i],
-            group: `[EqualizerRack1_${deck}_Effect1]`,
-            inKey: `button_parameter${3-i}`,
-            isPress: function(_midiChannel, _control, value, _status) {
-                return NS6II.knobCapBehavior.state > 1 && value > 0;
-            }
-        })
+    this.eqCaps = eqIndices.map(i =>
+        NS6II.Touch([0x90 + channelOffset, 0x17 + i], "[EqualizerRack1_" + deck + "_Effect1]",
+            "button_parameter" + (3 - i), () => NS6II.knobCapBehavior.state > 1)
     );
+    // Roll length contracts symmetrically toward either filter extreme.
+    // Use the specific roll pushes, so this does not change beatloop_size.
+    let filterRoll;
+    this.stopFilterRoll = () => {
+        if (filterRoll) {
+            engine.setValue(deck, filterRoll, 0);
+            filterRoll = undefined;
+        }
+    };
     this.filter = new components.Pot({
         midi: [0xB0 + channelOffset, 0x1A],
         softTakeover: false,
         group: `[QuickEffectRack1_${deck}]`,
         inKey: "super1",
+        inSetParameter: function(value) {
+            components.Pot.prototype.inSetParameter.call(this, value);
+            const distance = Math.abs(2 * value - 1);
+            const mode = NS6II.filterKnobBehavior.state;
+            if (mode === 1 && distance > 0.03) {
+                const beats = Math.pow(2, 2 - Math.min(6, Math.floor(distance * 7)));
+                const key = "beatlooproll_" + beats + "_activate";
+                if (filterRoll !== key) {
+                    theChannel.stopFilterRoll();
+                    engine.setValue(deck, key, 1);
+                    filterRoll = key;
+                }
+            } else {
+                theChannel.stopFilterRoll();
+            }
+            if (mode === 2) {
+                // Only drive effects assigned to this channel and switched on.
+                for (let unit = 1; unit <= 2; unit++) {
+                    const rack = "[EffectRack1_EffectUnit" + unit;
+                    if (engine.getValue(rack + "]", "group_" + deck + "_enable")) {
+                        for (let slot = 1; slot <= 3; slot++) {
+                            const fx = rack + "_Effect" + slot + "]";
+                            if (engine.getValue(fx, "enabled")) {
+                                engine.setParameter(fx, "parameter1", distance);
+                            }
+                        }
+                    }
+                }
+            }
+        },
     });
 
     // Unused ATM
@@ -1242,6 +1359,22 @@ NS6II.Channel = function(channelOffset) {
         midi: [0x90 + channelOffset, 0x1B],
         group: deck,
         key: "pfl",
+        input: function(channel, control, value, status) {
+            this.held = this.isPress(channel, control, value, status);
+            if (!this.held) {
+                return;
+            }
+            const others = NS6II.mixer.channels.filter(ch => ch !== theChannel);
+            const exclusive = !others.some(ch => ch.pfl.held);
+            if (exclusive && this.inGetValue() && !others.some(ch => ch.pfl.inGetValue())) {
+                this.inSetValue(0);
+                return;
+            }
+            if (exclusive) {
+                others.forEach(ch => ch.pfl.inSetValue(0));
+            }
+            this.inSetValue(1);
+        },
         // override off as pfl buttons are always backlit (never completely off)
         // and only turn dim with 0x00
         off: 0x00,
@@ -1277,14 +1410,10 @@ NS6II.BrowseSection = function() {
             midi: [0xBF, 0x00], // shift: [0xBF,0x01]
             group: "[Library]",
             inKey: "MoveVertical",
-            shift: function() {
-                this.stepsize = engine.getSetting("navEncoderAcceleration");
-            },
-            unshift: function() {
-                this.stepsize = 1;
-            },
-            input: function(_midiChannel, _control, value, _status, _group) {
-                this.inSetValue(value === 0x01 ? this.stepsize : -this.stepsize);
+            input: function(_midiChannel, control, value, _status, _group) {
+                const scale = control === 0x01 ? Number(engine.getSetting("navEncoderAcceleration")) || 5 : 1;
+                const steps = value < 64 ? value : value - 128;
+                this.inSetValue(steps * scale);
             },
         }),
         press: new components.Button({
@@ -1349,8 +1478,8 @@ NS6II.BrowseSection = function() {
     this.lprep = new components.Button({
         midi: [0x9F, 0x1B], // shift: [0x9F, 0x14]
         unshift: function() {
-            this.group = "[PreviewDeck1]";
-            this.inKey = "LoadSelectedTrack";
+            this.group = "[Library]";
+            this.inKey = "AutoDjAddBottom";
             this.outKey = this.inKey;
             this.input = components.Button.prototype.input;
             this.type = components.Button.prototype.types.push;
@@ -1367,23 +1496,32 @@ NS6II.knobCapBehavior = new components.Button({
     input: function(_midiChannel, _control, value, _status, _group) {
         // map 0, 64, 127 to 0, 1, 2 respectively
         this.state = Math.round(value/64);
+        if (this.state < 2) {
+            NS6II.mixer.channels.forEach(ch => ch.eqCaps.forEach(cap => cap.release()));
+        }
+        if (this.state === 0) {
+            NS6II.EffectUnits.forEach(unit => unit.fxCaps.forEach(cap => cap.release()));
+        }
     },
 });
 
 
 // FilterRoll / FilterFX
-// Unused ATM
 NS6II.filterKnobBehavior = new components.Button({
     midi: [0x9F, 0x5A],
     state: 0,
     input: function(_channel, _control, value, _status, _group) {
         // map 0, 64, 127 to 0, 1, 2 respectively
         this.state = Math.round(value/64);
+        if (this.state !== 1) {
+            NS6II.mixer.channels.forEach(ch => ch.stopFilterRoll());
+        }
     },
 });
 
 NS6II.deckWatcherInput = function(midichannel, _control, _value, _status, _group) {
     const deck = midichannel;
+    engine.setValue("[Controller]", deck % 2 ? "deck4" : "deck3", deck >= 2);
     const toDeck = NS6II.decks[deck];
     const fromDeck = NS6II.decks[(deck + 2) % 4];
     fromDeck.pitch.disconnect();
@@ -1397,53 +1535,157 @@ NS6II.PCSelectorInput = function(_midichannel, _control, value, _status, _group)
     }
 };
 
+// Momentary capacitive controls remember their starting state and release
+// even when the user changes Touch mode while still holding the knob.
+NS6II.Touch = function(midi, group, key, active) {
+    return new components.Button({
+        midi: midi,
+        group: group,
+        inKey: key,
+        release: function() {
+            if (this.held) {
+                this.inSetValue(this.previous);
+                this.held = false;
+            }
+        },
+        input: function(channel, control, value, status) {
+            if (!this.isPress(channel, control, value, status) || !active()) {
+                this.release();
+            } else if (!this.held) {
+                this.previous = this.inGetValue();
+                this.held = true;
+                this.inSetValue(1);
+            }
+        },
+        shutdown: function() {
+            this.release();
+        },
+    });
+};
+
+// The two NS6II FX banks each have three slots. Single FX uses slot 1
+// and its first two parameter controls. Multi FX gives each slot one knob.
+NS6II.FxBank = function(bank) {
+    const unit = this;
+    const note = 0x97 + bank;
+    const cc = 0xB7 + bank;
+    const rack = "[EffectRack1_EffectUnit" + bank;
+    const group = rack + "]";
+    const slot = n => rack + "_Effect" + n + "]";
+    this.single = false;
+    this.knobs = [];
+    this.enableButtons = [];
+    this.fxCaps = [];
+    this.enableOnChannelButtons = new components.ComponentContainer();
+    for (let channel = 1; channel <= 4; channel++) {
+        const key = "Channel" + channel;
+        this.enableOnChannelButtons[key] = new components.Button({
+            midi: [note, 0x04 + channel],
+            type: components.Button.prototype.types.toggle,
+            group: group,
+            key: "group_[" + key + "]_enable",
+        });
+    }
+    for (let n = 1; n <= 3; n++) {
+        this.fxCaps[n] = NS6II.Touch([note, 0x1F + n], slot(n), "enabled",
+            () => NS6II.knobCapBehavior.state > 0 && !unit.isShifted && (!unit.single || n === 1));
+        this.enableButtons[n] = new components.Button({
+            midi: [note, n - 1],
+            group: slot(n),
+            key: "enabled",
+            input: function(channel, control, value, status) {
+                if (this.isPress(channel, control, value, status)) {
+                    if (control >= 0x0B) {
+                        engine.setValue(this.group, "next_effect", 1);
+                    } else {
+                        this.inToggle();
+                    }
+                }
+            },
+        });
+        this.knobs[n] = new components.Component({
+            midi: [cc, n - 1],
+            input: function(_channel, _control, value) {
+                const target = unit.single ? slot(1) : slot(n);
+                if (unit.isShifted) {
+                    // Relative selection from an absolute knob. Ignore jitter.
+                    if (this.last === undefined || Math.abs(value - this.last) >= 5) {
+                        if (this.last !== undefined) {
+                            engine.setValue(target, value > this.last ? "next_effect" : "prev_effect", 1);
+                        }
+                        this.last = value;
+                    }
+                } else {
+                    this.last = value;
+                    const key = unit.single && n > 1 ? "parameter" + (n - 1) : "meta";
+                    engine.setParameter(target, key, this.inValueScale(value));
+                }
+            },
+        });
+    }
+    const setSingle = single => {
+        unit.single = single;
+        engine.setValue(group, "show_parameters", single);
+        engine.setValue(group, "focused_effect", single ? 1 : 0);
+        unit.effectFocusButton.output(single);
+        for (let n = 2; n <= 3; n++) {
+            unit.fxCaps[n].release();
+            const button = unit.enableButtons[n];
+            button.disconnect();
+            button.group = single ? slot(1) : slot(n);
+            button.inKey = single ? "button_parameter" + (n - 1) : "enabled";
+            button.outKey = button.inKey;
+            button.connect();
+            button.trigger();
+        }
+    };
+    this.effectFocusButton = new components.Button({
+        midi: [note, 0x04],
+        input: function(channel, control, value, status) {
+            if (!this.isPress(channel, control, value, status)) {
+                if (this.timer) {
+                    engine.stopTimer(this.timer);
+                    this.timer = undefined;
+                }
+            } else if (unit.isShifted) {
+                setSingle(!unit.single);
+            } else {
+                engine.setValue(group, "bpm_tap", 1);
+                this.timer = engine.beginTimer(500, () => {
+                    engine.setValue(group, "bpm_auto", 1);
+                    this.timer = undefined;
+                }, true);
+            }
+        },
+    });
+    const division = (key, value) => {
+        for (let n = 1; n <= (unit.single ? 1 : 3); n++) {
+            engine.setValue(slot(n), key, value);
+        }
+    };
+    this.dryWetKnob = new components.Encoder({
+        midi: [cc, 0x03],
+        input: function(_channel, _control, value) {
+            if (value !== 0) {
+                division(value < 64 ? "beats_double" : "beats_halve", 1);
+            }
+        },
+    });
+    this.mixMode = new components.Button({
+        midi: [note, 0x41],
+        input: function(channel, control, value, status) {
+            if (this.isPress(channel, control, value, status)) {
+                division("beats", 1);
+            }
+        },
+    });
+};
+NS6II.FxBank.prototype = new components.ComponentContainer();
+
 NS6II.createEffectUnits = function() {
     NS6II.EffectUnits = [];
-    for (let i = 1; i <= 2; i++) {
-        NS6II.EffectUnits[i] = new components.EffectUnit(i);
-        NS6II.EffectUnits[i].fxCaps = [];
-        for (let ii = 0; ii < 3; ii++) {
-            NS6II.EffectUnits[i].enableButtons[ii + 1].midi = [0x97 + i, ii]; // shift: [0x97+i,0x0B+ii]
-            NS6II.EffectUnits[i].fxCaps[ii + 1] = new components.Button({
-                midi: [0x97 + i, 0x21 + ii],
-                group: `[EffectRack1_EffectUnit${NS6II.EffectUnits[i].currentUnitNumber}_Effect${ii+1}]`,
-                inKey: "enabled",
-                shifted: false, // used to disable fx input while selecting
-                input: function(midichannel, control, value, status, _group) {
-                    if (NS6II.knobCapBehavior.state > 0) {
-                        this.inSetParameter(this.isPress(midichannel, control, value, status) && !this.shifted);
-                    }
-                },
-                unshift: function() {
-                    this.shifted = false;
-                },
-                shift: function() {
-                    this.shifted = true;
-                },
-            });
-            NS6II.EffectUnits[i].knobs[ii + 1].midi = [0xB7 + i, ii];
-        }
-        NS6II.EffectUnits[i].effectFocusButton.midi = [0x97 + i, 0x04];
-        NS6II.EffectUnits[i].dryWetKnob.midi = [0xB7 + i, 0x03];
-        NS6II.EffectUnits[i].dryWetKnob.input = function(_midichannel, _control, value, _status, _group) {
-            if (value === 1) {
-                this.inSetParameter(this.inGetParameter() + 0.04);
-            } else if (value === 127) {
-                this.inSetParameter(this.inGetParameter() - 0.04);
-            }
-        };
-        NS6II.EffectUnits[i].mixMode = new components.Button({
-            midi: [0xB7 + i, 0x41],
-            type: components.Button.prototype.types.toggle,
-            inKey: "mix_mode",
-            group: NS6II.EffectUnits[i].group,
-        });
-        for (let ii = 0; ii < 4; ii++) {
-            const channel = `Channel${ii + 1}`;
-            NS6II.EffectUnits[i].enableOnChannelButtons.addButton(channel);
-            NS6II.EffectUnits[i].enableOnChannelButtons[channel].midi = [0x97 + i, 0x05 + ii];
-        }
-        NS6II.EffectUnits[i].init();
+    for (let bank = 1; bank <= 2; bank++) {
+        NS6II.EffectUnits[bank] = new NS6II.FxBank(bank);
     }
 };
 
@@ -1470,6 +1712,13 @@ NS6II.init = function() {
 };
 
 NS6II.shutdown = function() {
+    NS6II.mixer.channels.forEach(ch => ch.stopFilterRoll());
+    for (let i = 0; i < 4; i++) {
+        const mode = NS6II.decks[i].padUnit.padsContainer;
+        if (mode.leave) {
+            mode.leave();
+        }
+    }
     NS6II.mixer.shutdown();
     NS6II.decks.shutdown();
     NS6II.EffectUnits.forEach(unit => unit.shutdown());

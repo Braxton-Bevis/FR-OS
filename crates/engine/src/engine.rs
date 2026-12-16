@@ -2358,7 +2358,7 @@ impl Engine {
         }
         self.remix_decks();
         for d in &mut self.decks {
-            d.change_rate_range();
+            d.change_tempo_fader();
         }
         let link = self.link.begin(frames, self.sample_rate);
         self.sync(link);
@@ -2538,8 +2538,11 @@ impl Engine {
         }
         let duck = self.ducker.settings();
 
+        // Automix drives its locked fader assuming deck 1 is on the left
+        // and deck 2 on the right, independent of manual fader preferences.
+        let automix = self.master.autodj_enabled.get_bool();
         let mut x = self.master.crossfader.get() as f32;
-        if self.master.xfader_reverse.get_bool() {
+        if !automix && self.master.xfader_reverse.get_bool() {
             x = -x;
         }
         let sides = xfader_gains(
@@ -2549,8 +2552,7 @@ impl Engine {
         );
         // Each deck follows the side it is assigned to; thru decks skip the
         // crossfader, and so does every deck while it is switched off.
-        let xfader_on =
-            self.master.xfader_enabled.get_bool() || self.master.autodj_enabled.get_bool();
+        let xfader_on = self.master.xfader_enabled.get_bool() || automix;
         // A hardware mixer does the mixing: each deck goes out on its own at
         // full level, and openDJ's mixer (EQ, filter, faders, crossfader,
         // cue, master effects and limiter) stands aside.
