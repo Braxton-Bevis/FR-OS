@@ -13,7 +13,7 @@ targets:
     type: application
     platform: iOS
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: com.fundravers.fros
+      PRODUCT_BUNDLE_IDENTIFIER: FR-OS
       TARGETED_DEVICE_FAMILY: "2"
       CURRENT_PROJECT_VERSION: 1
       SUPPORTS_MACCATALYST: NO

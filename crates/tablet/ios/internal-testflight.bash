@@ -23,7 +23,7 @@ RUN=$(mktemp -d "$OUT/TestFlight-$BUILD.XXXXXX")
 ARCHIVE="$RUN/FR-OS.xcarchive"
 xcodegen generate
 xcodebuild -project openDJ.xcodeproj -scheme openDJ -configuration Release \
-    -destination 'generic/platform=iOS' -derivedDataPath "$OUT/Device" \
+    -destination 'generic/platform=iOS' -derivedDataPath "$OUT/Delivery" \
     -archivePath "$ARCHIVE" "${AUTH[@]}" DEVELOPMENT_TEAM="$TEAM_ID" \
     CURRENT_PROJECT_VERSION="$BUILD" FROS_CARGO_DIR="$OUT/cargo" \
     CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" CARGO_INCREMENTAL=0 \
@@ -32,7 +32,7 @@ xcodebuild -project openDJ.xcodeproj -scheme openDJ -configuration Release \
     CARGO_PROFILE_RELEASE_DEBUG="${CARGO_PROFILE_RELEASE_DEBUG:-1}" archive
 APP="$ARCHIVE/Products/Applications/openDJ.app"
 codesign --verify --strict "$APP"
-[[ $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == com.fundravers.fros ]]
+[[ $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == FR-OS ]]
 [[ $(plutil -extract CFBundleVersion raw "$APP/Info.plist") == "$BUILD" ]]
 # Only deliver a complete standalone iPad bundle. A new controller must
 # ship its mapping, script and any referenced device definition together.

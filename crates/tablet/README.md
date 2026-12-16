@@ -188,7 +188,7 @@ starts the bundled tracks at low level and logs UI and render intervals, positio
 changes, and engine overloads while switching panels.
 
 For the account owner's private TestFlight build, the iOS app record
-must match `com.fundravers.fros`. Sign in to Xcode and supply
+uses the explicit Apple bundle identifier `FR-OS`. Sign in to Xcode and supply
 `TEAM_ID` and a fresh numeric `BUILD_NUMBER` in the local environment.
 For API authentication also set `ASC_KEY_ID` and `ASC_ISSUER_ID`.
 Keep the API key outside this checkout in
