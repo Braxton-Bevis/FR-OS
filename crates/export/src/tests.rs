@@ -144,6 +144,16 @@ fn an_export_reads_back_in_both_formats() {
     })
     .unwrap();
     assert_eq!(report.tracks, 3);
+    // The portable manifest must line up with the tracks that actually
+    // reached the player. A duplicate and a missing input take no slots.
+    assert_eq!(
+        report.audio_paths,
+        [
+            "Contents/Ana/Clicks/One.wav",
+            "Contents/Ben/Clicks/Two.wav",
+            "Contents/Ana/Clicks/Three.wav",
+        ]
+    );
     assert_eq!(report.copied, 3);
     assert_eq!(report.lists, 2);
     assert_eq!(report.skipped.len(), 1, "{:?}", report.skipped);
@@ -317,6 +327,10 @@ fn an_engine_dj_export_reads_back() {
     };
     let report = export(&tracks, &lists, &options, &mut |_| true).unwrap();
     assert_eq!((report.tracks, report.lists), (2, 2));
+    assert_eq!(
+        report.audio_paths,
+        ["Contents/Ana/Clicks/Two.wav", "Contents/Ana/Clicks/One.wav"]
+    );
     assert!(!stick.path().join("PIONEER").exists(), "no Pioneer files");
 
     let db = Connection::open(stick.path().join("Engine Library/Database2/m.db")).unwrap();

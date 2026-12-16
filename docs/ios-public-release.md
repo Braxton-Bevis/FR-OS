@@ -1,12 +1,13 @@
 # FR-OS public release assessment
 
-Build 8 is for internal testing only. Leave the current beta private. [Apple’s upload options](https://developer.apple.com/tutorials/develop-in-swift/test-your-beta-app) require a separate App Store Connect distribution build for public review.
+Builds 8 and 9 are for internal testing only. Leave the current beta private. [Apple’s upload options](https://developer.apple.com/tutorials/develop-in-swift/test-your-beta-app) require a separate App Store Connect distribution build for public review.
 
 ## What the owner would need to supply
 
 - Confirm a public release separately, including the tentative free, US-only plan. Provide an App Review contact name, phone and email, a support contact and the approved host for public support and privacy pages.
 - Confirm rights to the app name, icon, fonts, demo music, recordings used in screenshots and any third-party content. Approve the privacy disclosures, age-rating answers and applicable export compliance answers for the final binary.
 - Choose how to satisfy the code licenses. The [project notice](../NOTICE) conditions its store permission on keeping corresponding source available under GPL-2.0-or-later. A public build needs a source distribution plan or alternative permission. The [bundled controller mappings](../crates/tablet/controllers.txt) include [Mixxx material](../res/controllers/README.md) outside that permission. Obtain permission, replace with independently licensed implementations or exclude them. Verify Slint eligibility, credit requirements and all other shipped dependencies with the rights holders or counsel.
+- Review the DJ USB dependencies added to the mobile target in build 9, including the [modified rbox-core package](../third_party/rbox-core/FR-OS.md) under GPL-3.0-only. Include the corresponding modifications and required notices in any approved source distribution.
 - Supply written authorization from the relevant providers before adding catalog-to-deck playback, conversion, downloading or stream analysis. Keep a copy for App Review. A listener subscription alone is insufficient evidence of developer rights.
 
 ## What to prepare before submission

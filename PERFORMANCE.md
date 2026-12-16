@@ -1,5 +1,34 @@
 # FR-OS performance evidence
 
+## 2026-12-16 · 0.8.0 (9) DJ USB and landscape phone layout
+
+Commit `1d6dfd5` adds [DJ USB](docs/dj-usb.md), Library Link preparation
+preferences, portable metadata and an explicit native landscape orientation.
+The arm64 archive passed signature verification. The bundle targets device
+families 1 and 2, declares both landscape directions and contains no practice
+audio or Simulator test hook. All 33 NS6II and FLX10 script checks passed
+against the archived mappings. The distribution configuration restricts
+this build to internal TestFlight.
+
+- A disposable iPhone 15 Pro Max Simulator on iOS 26.5 opened a Release
+  build. The export check used a generated 48-second WAV with a Unicode
+  name. Both Legacy and OneLibrary reopened with one track, one playlist,
+  analysis and a waveform. Portable reimport, ZIP structure, stale previews
+  and destination collisions were checked.
+- Final [layout previews](docs/screenshots/ipad/build-9) were rendered after
+  the Simulator run. On a 932 × 430 canvas the layout uses 418 points of
+  height. Previous portrait top and bottom insets had taken 93 points.
+  Compact phone and tablet layouts were also rendered.
+- All 32 macOS export tests passed, including independent readback,
+  damaged libraries, Engine DJ, and regression checks for volume-relative
+  track paths in first playlist order with missing and duplicate entries.
+- After the Simulator run, three isolated host tests checked replacement
+  of a same-size input, safe cleanup of a swapped staging directory,
+  and portable cue and playlist ordering. Formatting passed.
+- Test both rotations and return from Files on real hardware. Check
+  external storage, Library Link transfers, controller input, audio and
+  playback on the intended standalone equipment before a live set.
+
 ## 2026-12-16 · 0.8.0 (8) iPhone and iPad
 
 Commit `33d1cf1` adds a landscape phone layout and paired LAN Library Link.

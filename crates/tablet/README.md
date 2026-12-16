@@ -5,9 +5,13 @@ after installation. It opens in **2 CH** with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
 
-See the [performance notes](../../PERFORMANCE.md), [build 8 layout previews](../../docs/screenshots/ipad/build-8) and
+See the [performance notes](../../PERFORMANCE.md), [build 9 layout previews](../../docs/screenshots/ipad/build-9) and
 [build 3 Simulator screenshots](../../docs/screenshots/ipad/build-3). iPad requests
 a 512-frame buffer by default. Change it in **MENU → Audio Output**.
+
+For USB preparation, open **SOURCE → DJ USB**. The [DJ USB guide](../../docs/dj-usb.md)
+covers local analysis, preparing copied songs automatically, choosing a destination,
+and verifying a backup or export before taking it to the booth.
 
 ## First session
 
