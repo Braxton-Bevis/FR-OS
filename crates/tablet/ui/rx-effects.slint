@@ -267,7 +267,7 @@ export component RxBeatFx inherits Rectangle {
         VerticalLayout {
             padding: 5px; spacing: 3px;
             for target[i] in Fx.targets: Field {
-                height: 41px; lit: Fx.route == i;
+                height: root.height < 260px ? 30px : 41px; lit: Fx.route == i;
                 label: i > 0 && i < 6 ? "CH " + target : target;
                 activate => {
                     Controls.set-value(Fx.dest, i);
@@ -277,8 +277,8 @@ export component RxBeatFx inherits Rectangle {
         }
     }
     effects := PopupWindow {
-        x: -590px; y: body.y;
-        width: 584px;
+        x: root.height < 260px ? -500px : -590px; y: root.height < 260px ? 0px : body.y;
+        width: root.height < 260px ? 496px : 584px;
         close-policy: close-on-click-outside;
         Rectangle { background: #191919; border-width: 1px; border-color: #656565; }
         VerticalLayout {
@@ -288,7 +288,7 @@ export component RxBeatFx inherits Rectangle {
                 for c in 4: Field {
                     property <int> at: r * 4 + c - 1;
                     property <int> id: at == -1 ? -1 : at < root.choices.length ? root.choices[at].number : 0;
-                    horizontal-stretch: 1; height: 38px;
+                    horizontal-stretch: 1; height: root.height < 260px ? 25px : 38px;
                     size: 13px; label: id == 0 ? "" : Fx.title(id);
                     lit: id != 0 && Fx.preset == id; available: id != 0;
                     activate => {
@@ -350,7 +350,7 @@ component XPad inherits Rectangle {
             background: root.tracking && root.at == i ? Fx.blue : selected ? #dbdbdb : #343434;
             FxText {
                 text: Fx.fraction(parent.length);
-                font-size: 17px;
+                font-size: root.width < 380px ? 12px : 17px;
                 color: !Fx.ready ? #737373 : parent.selected && !root.tracking ? #080808 : #fff;
             }
         }
@@ -414,9 +414,9 @@ export component RxFxBar inherits Rectangle {
                     border-color: root.clearing && entry != 0 ? Fx.orange : current ? #fff : #787878;
                     horizontal-stretch: 1;
                     FxText {
-                        text: entry == 0 ? "+" : Fx.title(entry);
+                        text: entry == 0 ? "+" : root.width < 800px && entry == -1 ? "PING" : root.width < 800px && entry == 10 ? "BRAKE" : Fx.title(entry);
                         color: entry == 0 ? #939393 : #fff;
-                        font-size: entry == 0 ? 24px : root.width < 1150px ? 13px : 15px;
+                        width: parent.width - 2px; font-size: entry == 0 ? 24px : root.width < 800px ? 10px : root.width < 1150px ? 13px : 15px;
                     }
                     key := TouchArea {
                         clicked => {

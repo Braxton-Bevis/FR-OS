@@ -199,7 +199,7 @@ export component PlayerPads inherits Rectangle {
     in property <bool> loaded;
     property <bool> stems: StemUi.player[channel];
     property <string> group: "[Channel" + (channel + 1) + "]";
-    property <length> key: min(76px, root.width * 0.118);
+    property <length> key: clamp(root.width * 0.118, 47px, 76px);
     StemKey {
         x: 0; width: root.key;
         label: root.stems ? "CUES" : "STEMS";

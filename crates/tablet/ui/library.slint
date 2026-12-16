@@ -63,15 +63,18 @@ export component TabletLibrary inherits Rectangle {
     // highlighted folder without closing this pane.
     in-out property <bool> browsing;
     property <bool> key-panel: browsing && section == 3;
+    property <bool> phone: root.height < 340px;
+    property <bool> split: root.show-queue && root.width < 900px;
+    property <length> rail-w: split ? 0px : 88px;
     property <length> row-h: max(42px, min(54px, round(root.width / 26px) * 1px));
     property <length> head-h: 42px;
-    property <length> browser-w: root.width - 88px - (show-queue ? 331px : 0px);
+    property <length> browser-w: root.width - rail-w - (show-queue ? 331px : 0px);
     property <length> available-h: root.height - head-h - (status == "" ? 0px : 27px);
-    property <length> preview: min(246px, round(browser-w * 0.188 / 1px) * 1px);
+    property <length> preview: split ? 0px : phone ? 94px : min(246px, round(browser-w * 0.188 / 1px) * 1px);
     property <length> art: row-h;
-    property <length> num: 46px;
+    property <length> num: split ? 0px : phone ? 39px : 46px;
     property <length> title-x: preview + art + num;
-    property <length> title-w: round(browser-w * 0.25 / 1px) * 1px;
+    property <length> title-w: split ? browser-w - title-x : round(browser-w * 0.25 / 1px) * 1px;
     property <length> artist-x: title-x + title-w;
     property <[string]> sorts: ["TRACK", "ARTIST", "BPM", "KEY", "TIME", "ORIGINAL ORDER"];
     property <length> detail-w: sort-column >= 2 && sort-column <= 4 && browser-w >= 740px ? 92px : 0px;
@@ -168,14 +171,38 @@ export component TabletLibrary inherits Rectangle {
     // result is touched. The same search remains visible until cleared.
     keyboard := FocusScope { x: 0px; y: 0px; width: 1px; height: 1px; }
 
-    CategoryRail {
+    // Six full-height hit targets share the phone rail. The desktop-size
+    // icon stack would put the final two categories below the transport.
+    if root.phone && !root.split: Rectangle {
+        x: 0px; y: 0px; width: root.rail-w; height: parent.height;
+        background: #0a0b0c;
+        Rectangle {
+            y: 0px; height: root.head-h; background: #151719;
+            Rectangle { y: 0px; height: 3px; background: #1edce3; }
+            Text {
+                x: 4px; width: parent.width - 8px;
+                text: root.source-name; font-size: 12px; font-weight: 700; color: #fcfcfc;
+                wrap: word-wrap; overflow: elide; horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        for name[i] in root.names: Rectangle {
+            y: root.head-h + i * self.height;
+            height: (parent.height - root.head-h) / 6;
+            background: hit.pressed ? #1675ab : root.section == i ? #025d84 : #151719;
+            if root.section == i: Rectangle { x: 0px; width: 3px; background: white; }
+            Rectangle { y: parent.height - 1px; height: 1px; background: #373737; }
+            Text { text: name; color: #fff; font-size: 13px; font-weight: 600; }
+            hit := TouchArea { clicked => { root.open-category(i); } }
+        }
+    }
+    if !root.phone && !root.split: CategoryRail {
         x: 0px; y: 0px; height: parent.height;
         source-name: root.source-name;
         active: root.section;
         choose(i) => { root.open-category(i); }
     }
     sort-menu := PopupWindow {
-        x: 88px + root.browser-w - 284px; y: root.head-h;
+        x: root.rail-w + root.browser-w - 284px; y: root.head-h;
         width: 206px; height: min(344px, root.height - root.head-h);
         close-policy: close-on-click-outside;
         Rectangle {
@@ -196,7 +223,7 @@ export component TabletLibrary inherits Rectangle {
         }
     }
     body := Rectangle {
-        x: 88px; y: 0px; width: root.browser-w; height: root.height;
+        x: root.rail-w; y: 0px; width: root.browser-w; height: root.height;
         clip: true;
         header := Rectangle {
             x: 0px; y: 0px; height: root.head-h; width: parent.width;
@@ -205,7 +232,7 @@ export component TabletLibrary inherits Rectangle {
             property <bool> folder: root.browsing && (root.section == 5 || root.section == 0);
             // Anchor the switcher to SORT, RESCAN or DONE. Keep enough
             // space for the query on the narrowest view with TAG LIST open.
-            property <length> actions: root.search-open ? (root.browsing ? 65px : 247px)
+            property <length> actions: root.search-open ? (root.browsing || root.split ? 65px : 247px)
                 : !root.browsing ? 284px : folder ? 256px : root.section == 4 ? 96px : 0px;
             property <bool> usb: root.can-switch-source && self.width >= 505px
                 && (!root.search-open || self.width - actions >= 398px);
@@ -227,12 +254,12 @@ export component TabletLibrary inherits Rectangle {
                 x: 0px; width: 48px; height: parent.height; text: "◀";
                 tap => { root.browsing = true; }
             }
-            if !root.search-open: RowText {
+            if !root.search-open && header.options-x > (header.back ? 96px : 56px): RowText {
                 x: header.back ? 60px : 13px;
                 width: max(0px, header.options-x - self.x - (header.totals ? 173px : 9px));
                 text: (header.folder || root.announce-source) && root.source-name != "" ? root.source-name : root.browsing ? root.names[root.section] : root.folder-name;
                 color: root.announce-source ? #68dfff : #fafafa;
-                font-size: 20px; font-weight: 600;
+                font-size: root.phone ? 15px : 20px; font-weight: 600;
             }
             if header.totals: RowText {
                 x: header.options-x - 164px; width: 152px; font-size: 14px; color: #bec5ca;
@@ -242,7 +269,7 @@ export component TabletLibrary inherits Rectangle {
             if !root.browsing && !root.search-open: BrowserButton {
                 x: parent.width - 284px; width: 102px; height: parent.height;
                 active: root.sort-column >= 0;
-                text: root.sort-column < 0 ? "SORT" : root.sorts[root.sort-column] + (root.ascending ? " ▲" : " ▼");
+                text: root.sort-column < 0 ? "SORT" : (root.sort-column == 5 ? "ORDER" : root.sorts[root.sort-column]) + (root.ascending ? " ▲" : " ▼");
                 tap => { sort-menu.show(); }
             }
             search-box := LineEdit {
@@ -262,12 +289,12 @@ export component TabletLibrary inherits Rectangle {
                     root.close-search();
                 }
             }
-            if !root.browsing: BrowserButton {
+            if !root.browsing && !(root.search-open && root.split): BrowserButton {
                 x: parent.width - 179px; width: 92px; height: parent.height;
                 enabled: root.valid; text: "+ TAG";
                 tap => { root.tag(root.selected); }
             }
-            if !root.browsing: BrowserButton {
+            if !root.browsing && !(root.search-open && root.split): BrowserButton {
                 x: parent.width - 84px; width: 84px; height: parent.height;
                 active: root.show-info; text: "INFO";
                 tap => { root.show-info = !root.show-info; root.show-row(root.selected); }
@@ -296,9 +323,9 @@ export component TabletLibrary inherits Rectangle {
             property <length> info-h: root.show-info && root.valid ? 54px : 0px;
             columns := Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: root.head-h;
-                ColumnTitle { x: 0px; width: root.preview; label: "PREVIEW"; centered: true; }
+                if !root.split: ColumnTitle { x: 0px; width: root.preview; label: "PREVIEW"; centered: true; }
                 ColumnTitle { x: root.preview; width: root.art; label: ""; }
-                ColumnTitle {
+                if !root.split: ColumnTitle {
                     x: root.preview + root.art; width: root.num; label: "#"; centered: true;
                     sort: 5; choose(i) => { root.sort(i); }
                 }
@@ -307,7 +334,7 @@ export component TabletLibrary inherits Rectangle {
                     current: root.sort-column; ascending: root.ascending;
                     choose(i) => { root.sort(i); }
                 }
-                ColumnTitle {
+                if !root.split: ColumnTitle {
                     x: root.artist-x; width: parent.width - root.artist-x - root.detail-w; label: "ARTIST"; sort: 1;
                     current: root.sort-column; ascending: root.ascending;
                     choose(i) => { root.sort(i); }
@@ -330,11 +357,11 @@ export component TabletLibrary inherits Rectangle {
                         x: root.preview + root.art; width: parent.width - self.x;
                         background: #007cd4;
                     }
-                    if r.has-wave: Image {
+                    if !root.split && r.has-wave: Image {
                         x: 6px; y: 3px; width: root.preview - 12px; height: parent.height - 6px;
                         source: r.wave; image-fit: fill;
                     }
-                    if !r.has-wave: Rectangle {
+                    if !root.split && !r.has-wave: Rectangle {
                         x: 8px; width: root.preview - 16px; height: 1px; background: #45474a;
                     }
                     art := Rectangle {
@@ -352,16 +379,21 @@ export component TabletLibrary inherits Rectangle {
                             }
                         }
                     }
-                    RowText {
+                    if !root.split: RowText {
                         x: root.preview + root.art + 1px; width: root.num - 2px;
-                        text: (i < 9 ? "00" : i < 99 ? "0" : "") + (i + 1); font-size: i > 998 ? 14px : 18px; horizontal-alignment: center;
+                        text: (i < 9 ? "00" : i < 99 ? "0" : "") + (i + 1); font-size: root.phone ? (i > 998 ? 12px : 15px) : i > 998 ? 14px : 18px; horizontal-alignment: center;
                     }
                     RowText {
-                        x: root.title-x + 10px; width: root.title-w - 16px;
+                        x: root.title-x + 10px; width: max(0px, root.title-w - 16px - (root.split && line.chosen ? root.load-w + 8px : 0px));
+                        y: 0px; height: root.split ? 22px : parent.height;
+                        font-size: root.phone ? 15px : 19px;
                         text: r.title; color: r.available ? white : #babec5;
                     }
                     RowText {
-                        x: root.artist-x + 10px;
+                        x: (root.split ? root.title-x : root.artist-x) + 10px;
+                        y: root.split ? 22px : 0px; height: parent.height - self.y;
+                        font-size: root.split ? 13px : root.phone ? 15px : 19px;
+                        color: root.split ? #c8e0eb : #fafafa;
                         width: max(0px, parent.width - self.x - root.detail-w - (line.chosen ? root.load-w + 18px : 12px));
                         text: r.artist;
                     }
@@ -384,6 +416,7 @@ export component TabletLibrary inherits Rectangle {
             }
             if root.rows.length == 0: RowText {
                 x: 12px; width: parent.width - 24px;
+                font-size: root.phone ? 15px : 19px; wrap: word-wrap;
                 text: root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : "No tracks here. Select a source or choose another folder.";
                 horizontal-alignment: center; color: #c9ccce;
             }
@@ -406,7 +439,7 @@ export component TabletLibrary inherits Rectangle {
                 for folder[i] in root.folders: item := Rectangle {
                     width: tree.visible-width; height: root.row-h;
                     property <bool> selected: root.current-folder == i;
-                    property <length> indent: min(128px, folder.depth * 20px);
+                    property <length> indent: min(root.phone ? 54px : 128px, folder.depth * 20px);
                     background: item.selected ? #007cd4 : mod(i, 2) == 0 ? #000000 : #282828;
                     if folder.children != 0: RowText {
                         x: item.indent; width: 46px; font-size: 15px;
@@ -414,14 +447,14 @@ export component TabletLibrary inherits Rectangle {
                     }
                     RowText {
                         x: item.indent + (folder.children != 0 ? 48px : 14px);
-                        width: parent.width - self.x - 102px;
-                        text: folder.name; font-weight: folder.kind == 24 ? 700 : 400;
+                        width: parent.width - self.x - (root.split ? 74px : 102px);
+                        text: folder.name; font-size: root.phone ? 15px : 19px; font-weight: folder.kind == 24 ? 700 : 400;
                         color: root.key-panel && folder.count == 0 && !item.selected ? #a0a0a0 : #fafafa;
                     }
                     RowText {
-                        x: parent.width - 98px; width: 66px; horizontal-alignment: right;
+                        x: parent.width - self.width - 32px; width: root.split ? 42px : 66px; horizontal-alignment: right;
                         text: folder.count < 0 ? "" : "" + folder.count;
-                        color: item.selected ? white : #bfc5cb; font-size: 16px;
+                        color: item.selected ? white : #bfc5cb; font-size: root.split ? 13px : 16px;
                     }
                     RowText {
                         x: parent.width - 30px; width: 27px; horizontal-alignment: center;
@@ -462,22 +495,22 @@ export component TabletLibrary inherits Rectangle {
                     mod(root.key-at + 2, 24)
                 ]: Rectangle {
                     visible: k >= 0 && k < root.folders.length && (i == 0 || root.current-folder < 24);
-                    x: 1px; y: root.head-h + i * root.row-h;
-                    width: parent.width - 1px; height: root.row-h;
+                    x: 1px; y: root.head-h + i * self.height;
+                    width: parent.width - 1px; height: min(root.row-h, (parent.height - root.head-h) / 4);
                     background: choose.pressed ? #007cd4 : mod(i, 2) == 0 ? #000000 : #282828;
                     RowText {
-                        x: 14px; width: parent.width * 0.38;
+                        x: root.split ? 5px : 14px; width: parent.width * 0.33; font-size: root.split ? 12px : 17px;
                         text: k >= 0 && k < root.folders.length ? root.folders[k].name : "";
                     }
                     RowText {
-                        x: parent.width * 0.42; width: parent.width * 0.34;
-                        text: ["Same key", "Relative", "−1", "+1"][i];
-                        font-size: 16px; color: #bac5cd;
+                        x: parent.width * 0.38; width: parent.width * 0.34;
+                        text: [root.split ? "Same" : "Same key", root.split ? "Rel." : "Relative", "−1", "+1"][i];
+                        font-size: root.split ? 12px : 16px; color: #bac5cd;
                     }
                     RowText {
-                        x: parent.width - 80px; width: 69px; horizontal-alignment: right;
+                        x: parent.width * 0.72; width: parent.width - self.x - 6px; horizontal-alignment: right;
                         text: k >= 0 && k < root.folders.length ? root.folders[k].count + "  ›" : "";
-                        font-size: 16px;
+                        font-size: root.split ? 12px : 16px;
                     }
                     choose := TouchArea { clicked => { root.open-folder(k); } }
                 }

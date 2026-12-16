@@ -141,7 +141,7 @@ pub struct Output {
 impl Output {
     pub fn speaker_notice(&self) -> &'static str {
         if self.speaker_override && !self.speaker {
-            "iPadOS is using another output. Tap iPad Speakers to retry."
+            "Another output is active. Tap the speaker option to retry."
         } else if self.speaker {
             "Speakers play the master mix only."
         } else if self.channels == 0 {
@@ -176,7 +176,7 @@ pub fn output() -> Output {
         Output {
             channels: if speaker { channels.min(2) } else { channels },
             name: if speaker {
-                "iPad Speakers".to_string()
+                "Built-in speakers".to_string()
             } else {
                 port.as_ref()
                     .map(|p| p.portName().to_string())

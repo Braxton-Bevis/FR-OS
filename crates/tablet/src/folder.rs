@@ -1,4 +1,4 @@
-//! Two music sources and a separate Files grant for the FRipper queue.
+//! Two independent Files grants, one active library and its iCloud tracks.
 //!
 //! An iPadOS app sees only its own Documents folder, unless the user picks
 //! another with the system's folder picker. The pick grants access to the
@@ -93,6 +93,7 @@ pub fn take_picked() -> Option<PathBuf> {
 /// `OPENDJ_MUSIC`).
 pub const CAN_PICK: bool = cfg!(target_os = "ios");
 
+/// Slot zero keeps the original single-source bookmark across updates.
 #[cfg(target_os = "ios")]
 fn config_file(name: &str) -> Option<PathBuf> {
     Some(
@@ -102,61 +103,13 @@ fn config_file(name: &str) -> Option<PathBuf> {
     )
 }
 
-#[cfg(any(target_os = "ios", test))]
-#[derive(Clone, Copy)]
-enum Grant {
-    Library(usize),
-    Fripper,
-}
-
-#[cfg(any(target_os = "ios", test))]
-impl Grant {
-    // Slot zero retains the original single-source bookmark across updates.
-    fn filename(self) -> &'static str {
-        match self {
-            Self::Library(0) => "tablet-folder.bookmark",
-            Self::Library(_) => "tablet-folder-2.bookmark",
-            Self::Fripper => "tablet-fripper.bookmark",
-        }
-    }
-
-    #[cfg(target_os = "ios")]
-    fn file(self) -> Option<PathBuf> {
-        config_file(self.filename())
-    }
-}
-
-// Only the queue worker owns its scope. Forget invalidates a pending restore
-// or delayed Files callback even if the provider hasn't responded yet.
-#[cfg(any(target_os = "ios", test))]
-#[derive(Default)]
-struct FripperState {
-    path: Option<PathBuf>,
-    notice: Option<String>,
-    generation: u64,
-}
-
-#[cfg(any(target_os = "ios", test))]
-impl FripperState {
-    fn forget(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-        self.path = None;
-        self.notice = None;
-    }
-
-    fn finish(&mut self, generation: u64, result: Result<PathBuf, &str>) -> bool {
-        if generation != self.generation {
-            return false;
-        }
-        match result {
-            Ok(path) => {
-                self.path = Some(path);
-                self.notice = None;
-            }
-            Err(message) => self.notice = Some(message.to_string()),
-        }
-        true
-    }
+#[cfg(target_os = "ios")]
+fn bookmark_file(slot: usize) -> Option<PathBuf> {
+    config_file(if slot == 0 {
+        "tablet-folder.bookmark"
+    } else {
+        "tablet-folder-2.bookmark"
+    })
 }
 
 /// An iCloud Drive placeholder's track: `.Song.mp3.icloud` stands for
@@ -234,17 +187,14 @@ pub fn is_here(path: &Path) -> bool {
 mod drive;
 
 #[cfg(target_os = "ios")]
-pub use ios::{
-    download, forget_fripper, fripper_folder, fripper_notice, monitor, pick_fripper, restore,
-};
+pub use ios::{download, monitor, restore};
 
 #[cfg(target_os = "ios")]
 mod ios {
     use super::drive::{Change, Volumes, Watch};
-    use super::{FripperState, Grant, Slot, Slots, SLOTS};
+    use super::{Slot, Slots, SLOTS};
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
-    use std::sync::{mpsc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
     use objc2::rc::Retained;
@@ -275,27 +225,17 @@ mod ios {
 
         unsafe impl UIDocumentPickerDelegate for Delegate {
             #[unsafe(method(documentPicker:didPickDocumentsAtURLs:))]
-            fn did_pick(&self, picker: &UIDocumentPickerViewController, urls: &NSArray<NSURL>) {
-                if !take_picker(picker) {
-                    return;
-                }
-                match PICK_TARGET.get() {
-                    Grant::Library(slot) => REQUEST.set(Some(Request::Pick(
-                        slot,
-                        urls.firstObject().and_then(Access::open),
-                    ))),
-                    Grant::Fripper => queue_request(QueueRequest::Pick(
-                        PICK_GENERATION.get(),
-                        urls.firstObject(),
-                    )),
-                }
+            fn did_pick(&self, _picker: &UIDocumentPickerViewController, urls: &NSArray<NSURL>) {
+                PICKER.set(None);
+                REQUEST.set(Some(Request::Pick(
+                    PICK_SLOT.get(),
+                    urls.firstObject().and_then(Access::open),
+                )));
             }
 
             #[unsafe(method(documentPickerWasCancelled:))]
-            fn cancelled(&self, picker: &UIDocumentPickerViewController) {
-                if take_picker(picker) {
-                    picker_cancelled();
-                }
+            fn cancelled(&self, _picker: &UIDocumentPickerViewController) {
+                PICKER.set(None);
             }
         }
     );
@@ -304,39 +244,24 @@ mod ios {
         /// The picker holds its delegate weakly. UIKit callbacks and the Slint
         /// timer both run on the main thread.
         static DELEGATE: RefCell<Option<Retained<Delegate>>> = const { RefCell::new(None) };
-        static PICK_TARGET: Cell<Grant> = const { Cell::new(Grant::Library(0)) };
-        static PICK_GENERATION: Cell<u64> = const { Cell::new(0) };
+        static PICK_SLOT: Cell<usize> = const { Cell::new(0) };
         static STARTUP: RefCell<Option<Sources>> = const { RefCell::new(None) };
         static REQUEST: RefCell<Option<Request>> = const { RefCell::new(None) };
         static PICKER: RefCell<Option<Retained<UIDocumentPickerViewController>>> = const { RefCell::new(None) };
     }
 
-    fn take_picker(picker: &UIDocumentPickerViewController) -> bool {
-        if PICKER.with_borrow(|p| p.as_deref().is_some_and(|v| std::ptr::eq(v, picker))) {
-            PICKER.set(None);
-            return true;
-        }
-        false
-    }
-
-    fn picker_cancelled() {
-        if matches!(PICK_TARGET.get(), Grant::Fripper) {
-            queue_error(PICK_GENERATION.get(), "FRipper folder selection cancelled.");
-        }
-    }
-
-    /// Detect interactive dismissal too. Do not hold a RefCell borrow across UIKit.
+    /// Also detect an interactive sheet dismissal if UIKit did not send a
+    /// cancellation callback. Never leave the drive monitor paused.
     fn picking() -> bool {
-        let Some(picker) = PICKER.with_borrow(Clone::clone) else {
-            return false;
-        };
-        if picker.presentingViewController().is_some() {
-            return true;
-        }
-        if take_picker(&picker) {
-            picker_cancelled();
-        }
-        false
+        PICKER.with_borrow_mut(|slot| {
+            if slot
+                .as_ref()
+                .is_some_and(|p| p.presentingViewController().is_none())
+            {
+                *slot = None;
+            }
+            slot.is_some()
+        })
     }
 
     fn path_of(url: &NSURL) -> Option<PathBuf> {
@@ -396,8 +321,8 @@ mod ios {
             std::fs::read_dir(&self.path).is_ok()
         }
 
-        fn save(&self, grant: Grant) -> bool {
-            let Some(file) = grant.file() else {
+        fn save(&self, slot: usize) -> bool {
+            let Some(file) = super::bookmark_file(slot) else {
                 return false;
             };
             let Ok(data) = self
@@ -415,8 +340,8 @@ mod ios {
                 && data.writeToFile_atomically(&path, true)
         }
 
-        fn resolve(grant: Grant) -> Option<Self> {
-            let bytes = std::fs::read(grant.file()?).ok()?;
+        fn resolve(slot: usize) -> Option<Self> {
+            let bytes = std::fs::read(super::bookmark_file(slot)?).ok()?;
             let data = NSData::with_bytes(&bytes);
             let mut stale = Bool::NO;
             // SAFETY: the stale out-parameter lives until the method returns.
@@ -436,126 +361,9 @@ mod ios {
                 return None;
             }
             if stale.as_bool() {
-                access.save(grant);
+                access.save(slot);
             }
             Some(access)
-        }
-    }
-
-    enum QueueRequest {
-        Pick(u64, Option<Retained<NSURL>>),
-        Forget,
-    }
-
-    fn queue_state() -> std::sync::MutexGuard<'static, FripperState> {
-        static STATE: OnceLock<Mutex<FripperState>> = OnceLock::new();
-        STATE
-            .get_or_init(Default::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn queue_error(generation: u64, message: &str) {
-        queue_state().finish(generation, Err(message));
-    }
-
-    // One serial worker so provider delays cannot block playback, USB monitoring
-    // or the UI. Never hold the state lock across a provider or filesystem call.
-    fn queue_worker() -> &'static mpsc::Sender<QueueRequest> {
-        static WORKER: OnceLock<mpsc::Sender<QueueRequest>> = OnceLock::new();
-        WORKER.get_or_init(|| {
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let mut current = objc2::rc::autoreleasepool(|_| {
-                    let generation = queue_state().generation;
-                    if generation != 0 || !Grant::Fripper.file()?.is_file() {
-                        return None;
-                    }
-                    let Some(access) = Access::resolve(Grant::Fripper) else {
-                        queue_error(0, "Reconnect FRipper in Files and choose the folder again.");
-                        return None;
-                    };
-                    let accepted = queue_state().finish(0, Ok(access.path.clone()));
-                    accepted.then_some(access)
-                });
-                while let Ok(request) = rx.recv() {
-                    objc2::rc::autoreleasepool(|_| match request {
-                        QueueRequest::Forget => {
-                            current = None;
-                            if let Some(file) = Grant::Fripper.file() {
-                                if let Err(e) = std::fs::remove_file(file) {
-                                    if e.kind() != std::io::ErrorKind::NotFound {
-                                        queue_state().notice = Some(
-                                            "Could not forget the saved FRipper folder.".into(),
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        QueueRequest::Pick(generation, url) => {
-                            if queue_state().generation != generation {
-                                return;
-                            }
-                            let Some(access) = url.and_then(Access::open).filter(Access::readable)
-                            else {
-                                queue_error(
-                                    generation,
-                                    "Cannot open the FRipper folder. Check access in Files.",
-                                );
-                                return;
-                            };
-                            // Only replace an existing selection after the new
-                            // grant has been persisted successfully.
-                            if !access.save(Grant::Fripper) {
-                                queue_error(
-                                    generation,
-                                    "Cannot save access to this FRipper folder.",
-                                );
-                                return;
-                            }
-                            let accepted =
-                                queue_state().finish(generation, Ok(access.path.clone()));
-                            if accepted {
-                                current = Some(access);
-                            }
-                        }
-                    });
-                }
-            });
-            tx
-        })
-    }
-
-    fn queue_request(request: QueueRequest) {
-        if queue_worker().send(request).is_err() {
-            queue_state().notice = Some("FRipper folder access stopped. Restart FR-OS.".into());
-        }
-    }
-
-    /// First read starts a single background restore. Subsequent reads only
-    /// copy the cached path, including when a network provider is offline.
-    pub fn fripper_folder() -> Option<PathBuf> {
-        queue_worker();
-        queue_state().path.clone()
-    }
-
-    pub fn fripper_notice() -> Option<String> {
-        queue_state().notice.take()
-    }
-
-    pub fn forget_fripper() {
-        queue_state().forget();
-        queue_request(QueueRequest::Forget);
-    }
-
-    pub fn pick_fripper() {
-        queue_worker();
-        let generation = queue_state().generation;
-        if !present(Grant::Fripper, generation) {
-            queue_error(
-                generation,
-                "Close other sheets before choosing a FRipper folder.",
-            );
         }
     }
 
@@ -648,7 +456,7 @@ mod ios {
     }
 
     fn label_file(i: usize) -> Option<PathBuf> {
-        Some(Grant::Library(i).file()?.with_extension("name"))
+        Some(super::bookmark_file(i)?.with_extension("name"))
     }
 
     fn preference() -> Option<PathBuf> {
@@ -660,7 +468,7 @@ mod ios {
             let mut state = Self::default();
             let last = preference().and_then(|p| std::fs::read_to_string(p).ok());
             for i in 0..2 {
-                if Grant::Library(i).file().is_some_and(|p| p.is_file()) {
+                if super::bookmark_file(i).is_some_and(|p| p.is_file()) {
                     state.slots[i].saved = true;
                     state.slots[i].name = label_file(i)
                         .and_then(|p| std::fs::read_to_string(p).ok())
@@ -694,7 +502,7 @@ mod ios {
         }
 
         fn resolve(&mut self, i: usize) -> bool {
-            let Some(access) = Access::resolve(Grant::Library(i)) else {
+            let Some(access) = Access::resolve(i) else {
                 return false;
             };
             if self.slots[1 - i].root.as_deref() == Some(&access.path) {
@@ -760,7 +568,7 @@ mod ios {
                     }
                     let i = super::destination(&self.slots, target, &valid.path);
                     // Temporary access leaves the previous saved grant intact.
-                    let saved = valid.save(Grant::Library(i));
+                    let saved = valid.save(i);
                     self.install(i, valid, saved);
                     self.watches[i].reset();
                     return Some(self.selected(Some(i)));
@@ -877,7 +685,7 @@ mod ios {
                     ui.set_name(match ui.get_active_slot() {
                         0 => ui.get_usb1_name(),
                         1 => ui.get_usb2_name(),
-                        _ => "On My iPad".into(),
+                        _ => "On this device".into(),
                     });
                 }
                 ui.set_shown(!ui.get_shown());
@@ -971,21 +779,15 @@ mod ios {
 
     /// Opens the system's folder picker.
     fn pick(slot: usize) {
-        present(Grant::Library(slot), 0);
-    }
-
-    fn present(target: Grant, generation: u64) -> bool {
         let Some(mtm) = MainThreadMarker::new() else {
-            return false;
+            return;
         };
         let Some(root) = root_view_controller(mtm) else {
-            if let Grant::Library(slot) = target {
-                REQUEST.set(Some(Request::Pick(slot, None)));
-            }
-            return false;
+            REQUEST.set(Some(Request::Pick(slot, None)));
+            return;
         };
         if picking() || root.presentedViewController().is_some() {
-            return false;
+            return;
         }
         // SAFETY: UTTypeFolder is a constant UIKit defines.
         let folder = unsafe { UTTypeFolder };
@@ -996,11 +798,9 @@ mod ios {
         let delegate: Retained<Delegate> = unsafe { msg_send![mtm.alloc::<Delegate>(), init] };
         picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         DELEGATE.with(|d| *d.borrow_mut() = Some(delegate));
-        PICK_TARGET.set(target);
-        PICK_GENERATION.set(generation);
+        PICK_SLOT.set(slot);
         PICKER.set(Some(picker.clone()));
         root.presentViewController_animated_completion(&picker, true, None);
-        true
     }
 
     /// Asks iCloud Drive to bring `path` onto the iPad.
@@ -1016,22 +816,6 @@ mod ios {
             );
         }
     }
-}
-
-#[cfg(not(target_os = "ios"))]
-pub fn pick_fripper() {}
-
-#[cfg(not(target_os = "ios"))]
-pub fn forget_fripper() {}
-
-#[cfg(not(target_os = "ios"))]
-pub fn fripper_folder() -> Option<PathBuf> {
-    None
-}
-
-#[cfg(not(target_os = "ios"))]
-pub fn fripper_notice() -> Option<String> {
-    None
 }
 
 /// No picker on the desktop.
@@ -1053,35 +837,6 @@ pub fn download(_path: &Path) {}
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fripper_has_its_own_bookmark_even_with_a_shared_root() {
-        assert_eq!(Grant::Library(0).filename(), "tablet-folder.bookmark");
-        assert_eq!(Grant::Library(1).filename(), "tablet-folder-2.bookmark");
-        for slot in 0..2 {
-            assert_ne!(Grant::Library(slot).filename(), Grant::Fripper.filename());
-        }
-        let root = PathBuf::from("/shared");
-        let slots = [
-            Slot {
-                root: Some(root.clone()),
-                ..Default::default()
-            },
-            Slot::default(),
-        ];
-        let mut queue = FripperState::default();
-        assert!(queue.finish(0, Ok(root.clone())));
-        assert!(queue.finish(0, Err("cancelled")));
-        assert_eq!(queue.notice.take().as_deref(), Some("cancelled"));
-        assert_eq!(queue.path.as_ref(), Some(&root));
-        queue.forget();
-        assert!(!queue.finish(0, Ok(root.clone())));
-        assert!(!queue.finish(0, Err("late error")));
-        assert!(queue.path.is_none() && queue.notice.is_none());
-        assert_eq!(owner(&slots, &root), Some(0));
-        assert!(queue.finish(1, Ok("/new".into())));
-        assert_eq!(queue.path.as_deref(), Some(Path::new("/new")));
-    }
 
     #[test]
     fn dual_slot_lookup_uses_the_grant_not_the_display_name() {

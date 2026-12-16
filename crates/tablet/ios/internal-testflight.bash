@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Archive the standalone iPad app. Upload only with an explicit --upload.
+# Archive the standalone iPhone and iPad app. Upload only with an explicit --upload.
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in
@@ -34,9 +34,9 @@ APP="$ARCHIVE/Products/Applications/openDJ.app"
 codesign --verify --strict "$APP"
 [[ $(plutil -extract CFBundleIdentifier raw "$APP/Info.plist") == FR-OS ]]
 [[ $(plutil -extract CFBundleVersion raw "$APP/Info.plist") == "$BUILD" ]]
-# Only deliver a complete standalone iPad bundle. A new controller must
+# Only deliver a complete universal iOS bundle. A new controller must
 # ship its mapping, script and any referenced device definition together.
-[[ $(plutil -extract UIDeviceFamily json -o - "$APP/Info.plist") == '[2]' ]]
+[[ $(plutil -extract UIDeviceFamily json -o - "$APP/Info.plist") == '[1,2]' ]]
 [[ -s "$APP/Assets.car" && ! -e "$APP/Practice" ]]
 while IFS= read -r file; do
     case "$file" in ""|"#"*) continue ;; esac

@@ -5,9 +5,10 @@ import { Segments } from "panels.slint";
 
 component Label inherits Text {
     color: #bac4cf;
-    font-size: 13px;
+    in property <bool> compact;
+    font-size: compact ? 11px : 13px;
     font-weight: 600;
-    height: 19px;
+    height: compact ? 14px : 19px;
 }
 
 export component Settings inherits Rectangle {
@@ -43,17 +44,22 @@ export component Settings inherits Rectangle {
     property <int> locked-count: round(Controls.value(lock1, Controls.tick) + Controls.value(lock2, Controls.tick)
         + Controls.value(lock3, Controls.tick) + Controls.value(lock4, Controls.tick));
 
-    width: 746px;
-    height: 558px;
+    width: 100%;
+    height: 100%;
+    property <bool> compact: root.height < 520px;
+    property <length> gap: compact ? 2px : 7px;
+    property <length> option-h: compact ? clamp((root.height - 162px) / 6, 29px, 40px) : 40px;
+    property <length> option-font: compact ? 13px : 14px;
     background: #12161c;
     border-radius: 8px;
     border-width: 1px;
     border-color: #465365;
     VerticalLayout {
-        padding: 18px;
-        spacing: 12px;
+        x: 0; y: 0; width: root.width; height: root.height;
+        padding: root.compact ? 6px : 18px;
+        spacing: root.compact ? 3px : 12px;
         HorizontalLayout {
-            height: 42px;
+            height: root.compact ? 34px : 42px;
             Text { text: "SETTINGS"; color: #fff; font-weight: 700; font-size: 19px; vertical-alignment: center; }
             Rectangle {
                 width: 88px;
@@ -65,29 +71,29 @@ export component Settings inherits Rectangle {
         }
         Rectangle { height: 1px; background: #3a4350; }
         HorizontalLayout {
-            spacing: 18px;
+            spacing: root.compact ? 9px : 18px;
             VerticalLayout {
-                spacing: 7px;
-                width: 335px;
-                Label { text: "AUDIO OUTPUT"; }
-                if root.can-pick-speaker: Segments {
-                    choices: ["Auto", "iPad Speakers"];
+                spacing: root.gap;
+                width: root.compact ? (root.width - 31px) * 0.48 : 335px;
+                Label { compact: root.compact; text: "AUDIO OUTPUT"; }
+                if root.can-pick-speaker: Segments { height: root.option-h; font-size: root.option-font;
+                    choices: ["Auto", root.compact ? "Device speaker" : "iPad Speakers"];
                     chosen: root.speaker-override ? 1 : 0;
                     picked(i) => { root.speaker-pick(i == 1); }
                 }
                 Text {
                     text: "Active   " + root.device + "  ·  " + root.channels + " ch";
-                    color: #fff; font-size: 16px; font-weight: 600; overflow: elide;
+                    color: #fff; font-size: root.compact ? 14px : 16px; font-weight: 600; overflow: elide;
                 }
-                Text { text: root.status; color: #a9b7c5; font-size: 12px; wrap: word-wrap; height: 48px; overflow: elide; }
-                Label { text: "MASTER"; }
-                Segments {
+                Text { text: root.status; color: #a9b7c5; font-size: 12px; wrap: word-wrap; height: root.compact ? 29px : 48px; overflow: elide; }
+                Label { compact: root.compact; text: "MASTER"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: root.pairs >= 5 ? ["1–2", "3–4", "5–6", "7–8", "9–10"] : root.pairs == 4 ? ["1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["1–2", "3–4", "5–6"] : root.pairs == 2 ? ["1–2", "3–4"] : ["1–2"];
                     chosen: root.master;
                     picked(i) => { root.pick(i, i == root.phones-pair ? root.master : root.phones-pair, root.buffer); }
                 }
-                Label { text: "HEADPHONES"; }
-                if root.pairs > 1: Segments {
+                Label { compact: root.compact; text: "HEADPHONES"; }
+                if root.pairs > 1: Segments { height: root.option-h; font-size: root.option-font;
                     choices: root.pairs >= 5 ? ["Off", "1–2", "3–4", "5–6", "7–8", "9–10"] : root.pairs == 4 ? ["Off", "1–2", "3–4", "5–6", "7–8"] : root.pairs == 3 ? ["Off", "1–2", "3–4", "5–6"] : ["Off", "1–2", "3–4"];
                     chosen: root.phones-pair + 1;
                     picked(i) => {
@@ -98,58 +104,58 @@ export component Settings inherits Rectangle {
                 }
                 if root.pairs <= 1: Text {
                     text: "Connect a multichannel output for separate cue monitoring.";
-                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: 40px;
+                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: root.compact ? 32px : 40px;
                 }
-                Label { text: "BUFFER  /  FRAMES"; }
-                Segments {
+                Label { compact: root.compact; text: "BUFFER  /  FRAMES"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: ["128", "256", "512"];
                     chosen: root.buffer;
                     picked(i) => { root.pick(root.master, root.phones-pair, i); }
                 }
                 Text {
                     text: root.can-pick-speaker ? root.speaker-notice : "Choose the device in your system sound settings.";
-                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: 36px; overflow: elide;
+                    color: #adbac6; font-size: 13px; wrap: word-wrap; height: root.compact ? 32px : 36px; overflow: elide;
                 }
                 Rectangle { vertical-stretch: 1; }
             }
             Rectangle { width: 1px; background: #3a4350; }
             VerticalLayout {
-                spacing: 7px;
+                spacing: root.gap;
                 HorizontalLayout {
                     spacing: 8px;
                     VerticalLayout {
-                        horizontal-stretch: 1; spacing: 7px;
-                        Label { text: "CROSSFADER"; }
-                        Segments {
+                        horizontal-stretch: 1; spacing: root.gap;
+                        Label { compact: root.compact; text: "CROSSFADER"; }
+                        Segments { height: root.option-h; font-size: root.option-font;
                             choices: ["On", "Disabled"];
                             chosen: root.enabled ? 0 : 1;
                             picked(i) => { root.set-crossfader-enabled(i == 0); }
                         }
                     }
                     VerticalLayout {
-                        horizontal-stretch: 1; spacing: 7px;
-                        Label { text: "DIRECTION"; }
-                        Segments {
+                        horizontal-stretch: 1; spacing: root.gap;
+                        Label { compact: root.compact; text: "DIRECTION"; }
+                        Segments { height: root.option-h; font-size: root.option-font;
                             choices: ["Normal", "Reverse"];
                             chosen: root.reversed ? 1 : 0;
                             picked(i) => { root.set-crossfader-reverse(i == 1); }
                         }
                     }
                 }
-                Label { text: "CROSSFADER CURVE"; }
-                Segments {
+                Label { compact: root.compact; text: "CROSSFADER CURVE"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: ["Smooth", "Linear", "Scratch"];
                     chosen: root.shape;
                     picked(i) => { root.set-crossfader-curve(i); }
                 }
-                Label { text: "LOAD ON A PLAYING DECK"; }
-                Segments {
-                    choices: ["Channel fader at zero", "Never"];
+                Label { compact: root.compact; text: root.compact ? "LOAD DURING PLAY  /  CHANNEL FADER" : "LOAD ON A PLAYING DECK"; }
+                Segments { height: root.option-h; font-size: root.option-font;
+                    choices: [root.compact ? "Fader at zero" : "Channel fader at zero", "Never"];
                     chosen: root.load-faded ? 0 : 1;
                     picked(i) => { root.set-load-faded(i == 0); }
                 }
-                Label { text: "MASTER TEMPO  /  KEY LOCK   ·   " + root.locked-count + " OF 4"; }
-                Segments {
+                Label { compact: root.compact; text: "MASTER TEMPO  /  KEY LOCK   ·   " + root.locked-count + " OF 4"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: ["All on", "All off"];
                     chosen: root.locked-count == 4 ? 0 : root.locked-count == 0 ? 1 : -1;
                     picked(i) => {
@@ -159,14 +165,14 @@ export component Settings inherits Rectangle {
                         Controls.set-value(root.lock4, 1 - i);
                     }
                 }
-                Label { text: "TEMPO SLIDER  /  ALL DECKS"; }
-                Segments {
+                Label { compact: root.compact; text: "TEMPO SLIDER  /  ALL DECKS"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: ["Down faster", "Up faster"];
                     chosen: root.inverted ? 1 : 0;
                     picked(i) => { root.set-tempo-inverted(i == 1); }
                 }
-                Label { text: "TEMPO RANGE  /  ALL DECKS"; }
-                Segments {
+                Label { compact: root.compact; text: "TEMPO RANGE  /  ALL DECKS"; }
+                Segments { height: root.option-h; font-size: root.option-font;
                     choices: ["±6%", "±10%", "±16%", "WIDE"];
                     chosen: root.range == 6 ? 0 : root.range == 10 ? 1 : root.range == 16 ? 2 : root.range == 100 ? 3 : -1;
                     picked(i) => { root.set-tempo-range(i); }

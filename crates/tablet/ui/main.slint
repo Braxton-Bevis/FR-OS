@@ -1,10 +1,10 @@
-// FR-OS for iPad. Two active players follow the hardware layers, with
+// FR-OS for iPad and iPhone. Two active players follow the hardware layers, with
 // optional four-channel stacking, a full-screen browser and touch transports.
 import { RxBeatFx, RxFxBar } from "rx-effects.slint";
 import { RxTimer } from "rx-time.slint";
 import { ListView } from "std-widgets.slint";
 import { SourceUi, SourcePrompt } from "source.slint";
-import { OnlineUi, OnlinePanel, FripperUi } from "streaming.slint";
+import { OnlineUi, OnlinePanel, LinkUi, LinkSong } from "streaming.slint";
 import { StemUi, StemBinding, StemButtons, StemWaiting, PlayerPads } from "stems.slint";
 import { DialValue, DialOverlay } from "performance.slint";
 import { Settings } from "settings.slint";
@@ -18,7 +18,7 @@ import { SideKnob, Knob, ModeMenu } from "../../app/ui/mixer.slint";
 import { TabletLibrary } from "library.slint";
 import { ColumnUi, FilesUi, Folder, HealthUi, LibraryEdit, RailOrder, SideRow, SideTabs, TrackRow } from "../../app/ui/library_state.slint";
 
-export { SourceUi, OnlineUi, FripperUi, DialValue, Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
+export { SourceUi, OnlineUi, LinkUi, LinkSong, DialValue, Theme, FilesUi, Controls, EffectList, FxChoice, LibraryEdit, ColumnUi, SideTabs, RailOrder, HealthUi, FilterUi }
 import { FilterUi } from "../../app/ui/filters.slint";
 
 export struct DeckView {
@@ -293,6 +293,7 @@ component TabletSync inherits SyncButton {
 // on the length to loop that many beats or stop.
 component LoopBar inherits Rectangle {
     in property <string> group;
+    in property <bool> narrow;
     in property <string> size;
     property <bool> pending: Controls.value(Controls.resolve(group, "loop_in_pending"), Controls.tick) > 0;
     property <bool> looping: Controls.value(Controls.resolve(group, "loop_enabled"), Controls.tick) > 0;
@@ -303,24 +304,24 @@ component LoopBar inherits Rectangle {
     clip: true;
     HorizontalLayout {
         StepperPart {
-            width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px;
+            width: root.narrow ? 34px : 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px;
             background: pending || looping ? #ff9129 : transparent;
             label-color: pending || looping ? #16120a : Theme.text-dim;
         }
         Rectangle { width: 1px; background: Theme.border; }
         StepperPart {
-            width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px;
+            width: root.narrow ? 34px : 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px;
             background: looping ? #ff9129 : transparent;
             label-color: looping ? #16120a : Theme.text-dim;
         }
         Rectangle { width: 1px; background: Theme.border; }
-        StepperPart { width: 40px; index: Controls.resolve(group, "loop_halve"); text: "‹"; font-size: 20px; label-color: Theme.text-dim; }
+        StepperPart { width: root.narrow ? 28px : 40px; index: Controls.resolve(group, "loop_halve"); text: "‹"; font-size: 20px; label-color: Theme.text-dim; }
         StepperPart {
-            horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate");
+            horizontal-stretch: 1; min-width: root.narrow ? 28px : 40px; index: Controls.resolve(group, "beatloop_activate");
             text: root.size; font-size: 15px; background: looping ? #ff9129 : transparent;
             label-color: looping ? #16120a : Theme.text;
         }
-        StepperPart { width: 40px; index: Controls.resolve(group, "loop_double"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
+        StepperPart { width: root.narrow ? 28px : 40px; index: Controls.resolve(group, "loop_double"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
     }
 }
 
@@ -787,6 +788,7 @@ component DeckPanel inherits Rectangle {
                 radius: Theme.radius;
             }
             LoopBar {
+                narrow: root.width < 400px;
                 horizontal-stretch: 1;
                 group: root.group;
                 size: root.deck.loop-size;
@@ -927,7 +929,7 @@ component ControllerMenu inherits Rectangle {
                 font-weight: 600;
             }
             if root.rows.length == 0: Text {
-                text: "None seen. Plug the controller in with a USB-C cable (or a hub); it shows here once iPadOS sees it.";
+                text: "None seen. Plug the controller in with a USB-C cable (or a hub); it shows here once the system recognizes it.";
                 color: Theme.text-dim;
                 font-size: 12px;
                 wrap: word-wrap;
@@ -1295,7 +1297,16 @@ component DeckSidebar inherits Rectangle {
         }
     }
     background: #1a1a1a;
-    VerticalLayout {
+    if root.height < 52px: Rectangle {
+        RxLabel { x: 0; width: 32px; text: "" + (root.channel + 1); font-size: 18px;
+            color: root.deck.playing ? #55e4a5 : root.active ? root.accent : white; }
+        RxLabel { x: 32px; width: parent.width - 32px; y: 0px; height: 50%; font-size: 12px;
+            text: root.deck.loaded ? root.deck.bpm : "—"; }
+        RxLabel { x: 32px; width: parent.width - 32px; y: parent.height / 2; height: 50%; font-size: 11px;
+            text: root.deck.looping ? "LOOP " + root.deck.loop-size : root.deck.bars; color: #ff9626; }
+        TouchArea { clicked => { root.select(); if self.mouse-x >= 32px { jump-menu.show(); } } }
+    }
+    if root.height >= 52px: VerticalLayout {
         spacing: 1px;
         Rectangle {
             height: root.header-h;
@@ -1328,9 +1339,9 @@ component DeckSidebar inherits Rectangle {
                 RxLabel { text: "♭♯"; font-size: 11px; color: root.locked ? #fff : #888; }
             }
             RxLabel {
-                x: root.compact ? 10px : 40px; width: parent.width - self.x - 4px;
+                x: root.compact ? 5px : 40px; width: parent.width - self.x - 4px;
                 text: root.compact ? root.deck.bpm + "   " + root.deck.key : root.deck.key;
-                horizontal-alignment: left; font-size: root.compact ? 16px : 23px;
+                horizontal-alignment: left; font-size: root.compact ? min(16px, parent.width / 6.55) : 23px;
             }
             Rectangle { y: parent.height - 1px; height: 1px; background: #383838; }
             TouchArea { clicked => { if root.compact { root.select(); } else { Controls.toggle(root.lock); } } }
@@ -1338,9 +1349,9 @@ component DeckSidebar inherits Rectangle {
         Rectangle {
             height: root.cell; background: #1b1b1b;
             HorizontalLayout {
-                padding-left: 13px; spacing: 5px;
+                padding-left: root.compact ? 6px : 13px; spacing: 3px;
                 Text { text: root.deck.loaded ? root.deck.bars : "--.-"; font-size: root.compact ? 15px : 22px; color: root.active ? root.accent : white; vertical-alignment: center; }
-                Text { text: "Bars"; font-size: 13px; color: root.active ? root.accent : white; vertical-alignment: center; }
+                if !root.compact || !root.deck.looping: Text { text: "Bars"; font-size: 13px; color: root.active ? root.accent : white; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 if root.compact && root.deck.looping: Text { text: root.deck.loop-size; font-size: 14px; color: #ffda29; vertical-alignment: center; }
                 Rectangle { width: 6px; }
@@ -1370,9 +1381,9 @@ component LiveWave inherits Rectangle {
     property <string> group: "[Channel" + (channel + 1) + "]";
     background: black;
     HorizontalLayout {
-        spacing: 9px;
+        spacing: root.compact ? 4px : 9px;
         DeckSidebar {
-            width: parent.width * 0.157;
+            width: max(92px, parent.width * 0.157);
             deck: root.deck; compact: root.compact; active: root.active;
             channel: root.channel;
             select => { root.select(); }
@@ -1403,6 +1414,7 @@ component RxPads inherits Rectangle {
     in property <int> channel;
     property <string> group: "[Channel" + (channel + 1) + "]";
     property <int> page: Controls.resolve(group,"hotcue_page");
+    property <bool> narrow: root.width < 422px;
     property <int> bank: Controls.value(page,Controls.tick) > 0 ? 8 : 0;
     background: black;
     Rectangle {
@@ -1416,14 +1428,19 @@ component RxPads inherits Rectangle {
         property <bool> enabled-cue: Controls.value(Controls.resolve(root.group,key + "_enabled"),Controls.tick) > 0;
         property <color> tint: CueInk.swatches[self.n];
         property <bool> active-loop: enabled-cue && CueInk.playing-loop(root.group, n + 1);
-        x: mod(i,4) * root.width / 4 + 3px;
-        width: root.width / 4 - 6px;
-        height: (root.height - 20px) / 2 - 4px;
-        y: 20px + floor(i / 4) * (self.height + 4px);
+        x: root.narrow ? i * root.width / 8 + 1px : mod(i,4) * root.width / 4 + 3px;
+        width: root.narrow ? root.width / 8 - 2px : root.width / 4 - 6px;
+        height: root.narrow ? root.height - 22px : (root.height - 20px) / 2 - 4px;
+        y: root.narrow ? 20px : 20px + floor(i / 4) * (self.height + 4px);
         background: active-loop ? #ff7900 : enabled-cue ? tint.with-alpha(0.35) : #262626;
         Rectangle {
-            width: 19px; height: min(parent.height, 21px); background: parent.tint;
-            RxLabel { text: ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][root.bank + i]; font-weight: 700; font-size: 13px; color: #090909; }
+            property <color> ink: parent.tint;
+            property <bool> bright: !root.narrow || parent.enabled-cue;
+            width: root.narrow ? parent.width : 19px;
+            height: root.narrow ? parent.height : min(parent.height, 21px);
+            background: root.narrow && parent.active-loop ? #ff7900 : bright ? ink : transparent;
+            if !bright: Rectangle { y: 0; height: 3px; background: parent.ink; }
+            RxLabel { text: ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][root.bank + i]; font-weight: 700; font-size: 13px; color: parent.bright ? #090909 : parent.ink; }
         }
         StepperPart { index: Controls.resolve(root.group,parent.key + "_activate"); text: ""; background: transparent; font-size: 1px; }
     }
@@ -1608,19 +1625,76 @@ component PlayerStrip inherits Rectangle {
         deck: root.deck; group: root.group; seek(at) => { root.seek(at); }
     }
 }
+// On a phone the title and clock share a single line above the address.
+// The deck key always switches layers, including while browsing.
+component PhonePlayer inherits Rectangle {
+    in property <int> channel;
+    in property <DeckView> deck;
+    in property <bool> active;
+    callback seek(float);
+    callback select();
+    callback swap();
+    property <string> group: "[Channel" + (channel + 1) + "]";
+    property <bool> elapsed;
+    property <int> quant: Controls.resolve(group,"quantize");
+    background: #191919;
+    Rectangle { y: 0; height: 2px; background: root.active ? #24c3e5 : #007c95; }
+    Rectangle {
+        x: 0; width: 44px;
+        RxLabel { text: "DECK"; y: 4px; height: 15px; font-size: 10px; color: #c7c7c7; }
+        RxLabel { text: "" + (root.channel + 1); y: 17px; height: 34px; font-size: 24px; color: root.deck.playing ? #55e4a5 : white; }
+        TouchArea { clicked => { root.swap(); } }
+    }
+    Rectangle {
+        x: 45px; y: 2px; width: parent.width - 45px; height: 23px;
+        RxLabel {
+            x: 3px; width: parent.width - 142px; horizontal-alignment: left;
+            text: root.deck.loaded ? root.deck.title : "Not Loaded";
+            font-size: 13px; font-weight: 600; color: root.deck.loaded ? white : #ff893c;
+            TouchArea { clicked => { root.select(); } }
+        }
+        RxLabel {
+            x: parent.width - 139px; width: 70px;
+            text: !root.deck.loaded ? "00:00" : root.elapsed ? root.deck.time-detail : "−" + root.deck.remain-detail;
+            font-size: self.text.character-count > 7 ? 12px : 15px;
+            TouchArea { clicked => { root.elapsed = !root.elapsed; } }
+        }
+        RxLabel {
+            x: parent.width - 68px; width: 66px;
+            text: root.deck.loaded ? root.deck.bpm : "BPM";
+            color: #62cbff; font-weight: 650; font-size: 15px;
+            TouchArea { clicked => { root.select(); } }
+        }
+    }
+    Rectangle {
+        x: 45px; y: 26px; width: parent.width - 119px; height: parent.height - 27px;
+        TrackWave { deck: root.deck; overview: true; }
+        Rectangle { width: 2px; x: clamp(root.deck.playhead * parent.width, 0px, parent.width - 2px); background: #ff441e; }
+        WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
+    }
+    RxKey { x: parent.width - 71px; y: 26px; width: 32px; height: parent.height - 27px;
+        label: "Q"; size: 12px; on: Controls.value(root.quant, Controls.tick) > 0;
+        hit => { Controls.toggle(root.quant); } }
+    RxKey { x: parent.width - 36px; y: 26px; width: 35px; height: parent.height - 27px;
+        property <int> lock: Controls.resolve(root.group, "keylock");
+        label: "MT"; size: 11px; on: Controls.value(self.lock, Controls.tick) > 0;
+        hit => { Controls.toggle(self.lock); } }
+}
+
 component Transport inherits Rectangle {
+    in property <bool> phone;
     in property <int> channel;
     in property <DeckView> deck;
     callback play();
     callback cue(bool);
     property <string> group: "[Channel" + (channel + 1) + "]";
     HorizontalLayout {
-        padding-top: 5px; padding-bottom: 4px; spacing: 5px;
-        PlayButton { playing: root.deck.playing; tint: #42d788; toggle => { root.play(); } }
-        Button { text: "CUE"; lit: root.deck.cue-lit; tint: Theme.cue; down => { root.cue(true); } up => { root.cue(false); } }
-        TabletSync { width: 67px; group: root.group; font-size: 13px; radius: Theme.radius; }
-        LoopBar { horizontal-stretch: 1; group: root.group; size: root.deck.loop-size; }
-        VerticalLayout { alignment: center; CueHeadphones { group: root.group; } }
+        padding-top: root.phone ? 2px : 5px; padding-bottom: root.phone ? 2px : 4px; spacing: root.phone ? 3px : 5px;
+        PlayButton { width: root.phone ? 47px : 76px; min-height: 38px; playing: root.deck.playing; tint: #42d788; toggle => { root.play(); } }
+        Button { min-width: root.phone ? 43px : 64px; min-height: 38px; font-size: root.phone ? 12px : 15px; text: "CUE"; lit: root.deck.cue-lit; tint: Theme.cue; down => { root.cue(true); } up => { root.cue(false); } }
+        TabletSync { width: root.phone ? 46px : 67px; group: root.group; font-size: 13px; radius: Theme.radius; }
+        LoopBar { narrow: root.phone; horizontal-stretch: 1; group: root.group; size: root.deck.loop-size; }
+        if !root.phone: VerticalLayout { alignment: center; CueHeadphones { group: root.group; } }
     }
 }
 
@@ -1740,42 +1814,51 @@ export component AppWindow inherits Window {
     property <string> grid-group: "[Channel" + (active-deck + 1) + "]";
     property <int> grid-lock: Controls.resolve(grid-group,"bpmlock");
     property <bool> grid-locked: Controls.value(grid-lock,Controls.tick) > 0;
-    property <length> player-h: root.panel == 0 ? clamp(root.height * 0.104,72px,98px) : clamp(root.width * 0.163,152px,226px);
-    property <length> fx-h: clamp(root.height * 0.09,70px,91px);
-    property <length> transport-h: 54px;
+    property <bool> source-banner;
+    property <bool> phone: root.height < 540px || root.width < 930px;
+    property <length> left-pad: phone ? root.safe-area-insets.left : 0px;
+    property <length> top-pad: phone ? root.safe-area-insets.top : 0px;
+    property <length> usable-w: root.width - left-pad - (phone ? root.safe-area-insets.right : 0px);
+    property <length> usable-h: root.height - top-pad - (phone ? root.safe-area-insets.bottom : 0px);
+    property <length> player-h: root.phone ? 55px : root.panel == 0 ? clamp(root.usable-h * 0.104,72px,98px) : clamp(root.usable-w * 0.163,152px,226px);
+    property <length> fx-h: root.phone ? 57px : clamp(root.usable-h * 0.09,70px,91px);
+    property <length> transport-h: root.phone ? 44px : 54px;
     property <length> dock-h: root.panel == 1 ? 258px : root.panel == 2 ? 318px : player-h + fx-h + transport-h + 6px;
-    property <length> gap: min(18px, root.width * 0.016);
-    property <length> half: (root.width - gap) / 2;
-    property <length> fx-width: clamp(root.width * 0.143,150px,208px);
+    property <length> gap: root.phone ? 5px : min(18px, root.usable-w * 0.016);
+    property <length> half: (root.usable-w - gap) / 2;
+    property <length> fx-width: root.phone ? (root.show-beat-fx ? 150px : 0px) : clamp(root.usable-w * 0.143,150px,208px);
     function pick(d: int) {
         root.selected-side = mod(d,2);
         root.select-layer(d);
     }
     public function open-settings() { settings-popup.show(); }
+    // Keep all touch surfaces and sheets within the landscape safe area.
+    workspace := Rectangle {
+        x: root.left-pad; y: root.top-pad; width: root.usable-w; height: root.usable-h;
     nav := Rectangle {
-        x: 0; y: 0; width: root.width; height: 52px;
+        x: 0; y: 0; width: root.usable-w; height: root.phone ? 36px : 52px;
         background: @linear-gradient(180deg, #262628 0%, #191919 60%, #111 100%);
         HorizontalLayout {
-            padding-left: 9px; padding-right: 9px;
-            padding-top: 6px; padding-bottom: 6px; spacing: min(12px, root.width * 0.008);
+            padding-left: root.phone ? 2px : 9px; padding-right: root.phone ? 2px : 9px;
+            padding-top: root.phone ? 2px : 6px; padding-bottom: root.phone ? 2px : 6px; spacing: root.phone ? 3px : min(12px, root.usable-w * 0.008);
             Rectangle {
-                width: min(138px, root.width * 0.102);
+                width: min(138px, root.usable-w * 0.102);
                 RxLabel {
-                    text: root.panel == 3 ? "FR-OS" : "◀  WAVEFORM";
+                    text: root.panel == 3 ? "FR-OS" : root.phone ? "◀  WAVE" : "◀  WAVEFORM";
                     font-family: root.panel == 3 ? Theme.brand-font : Theme.font-family;
-                    font-size: root.panel == 3 ? 21px : 14px;
+                    font-size: root.panel == 3 ? (root.phone ? 15px : 21px) : root.phone ? 11px : 14px;
                     color: root.panel == 3 ? white : #59bfff;
                 }
                 TouchArea { clicked => { SourceUi.shown = false; root.panel = 3; } }
             }
-            RxKey { label: "SOURCE"; hit => { if root.can-pick-folder { root.pick-folder(); } else { root.rescan(); } } }
-            RxKey { label: "BROWSE"; on: root.panel == 0 && !root.show-queue; ink: #388cff;
+            RxKey { size: root.phone ? 11px : 14px; label: "SOURCE"; hit => { if root.can-pick-folder { root.pick-folder(); } else { root.rescan(); } } }
+            RxKey { size: root.phone ? 11px : 14px; label: "BROWSE"; on: root.panel == 0 && !root.show-queue; ink: #388cff;
                 hit => { SourceUi.shown = false; root.panel = root.panel == 0 && !root.show-queue ? 3 : 0; root.show-queue = false; } }
-            RxKey { label: "TAG LIST"; on: root.panel == 0 && root.show-queue; ink: #388cff;
+            RxKey { size: root.phone ? 11px : 14px; label: "TAG LIST"; on: root.panel == 0 && root.show-queue; ink: #388cff;
                 hit => { SourceUi.shown = false; root.show-queue = root.panel != 0 || !root.show-queue; root.panel = 0; } }
-            RxKey { label: "PLAYLIST"; ink: #388cff; hit => { SourceUi.shown = false; root.panel = 0; root.show-queue = false; library.open-category(4); } }
-            RxKey { label: "SEARCH"; ink: #388cff; hit => { SourceUi.shown = false; root.panel = 0; root.show-queue = false; library.focus-search(); } }
-            RxKey {
+            RxKey { size: root.phone ? 11px : 14px; label: "PLAYLIST"; ink: #388cff; hit => { SourceUi.shown = false; root.panel = 0; root.show-queue = false; library.open-category(4); } }
+            RxKey { size: root.phone ? 11px : 14px; label: "SEARCH"; ink: #388cff; hit => { SourceUi.shown = false; root.panel = 0; root.show-queue = false; library.focus-search(); } }
+            RxKey { size: root.phone ? 11px : 14px;
                 label: "MENU";
                 hit => {
                     let tracks = root.panel == 0 && !root.folders-focused && !SourceUi.shown;
@@ -1784,19 +1867,31 @@ export component AppWindow inherits Window {
                 }
             }
             Rectangle { width: 1px; background: #383838; }
-            RxKey { label: "MIXER"; on: root.panel == 2; hit => { SourceUi.shown = false; root.panel = root.panel == 2 ? 3 : 2; } }
-            RxKey { label: "FX"; on: root.panel == 1; width: root.width * 0.066; hit => { SourceUi.shown = false; root.panel = root.panel == 1 ? 3 : 1; } }
-            RxKey { label: root.four-channels ? "4 CH" : "2 CH"; width: root.width * 0.072; on: root.four-channels; hit => { SourceUi.shown = false; root.four-channels = !root.four-channels; } }
+            RxKey { size: root.phone ? 11px : 14px; label: "MIXER"; on: root.panel == 2; hit => { SourceUi.shown = false; root.panel = root.panel == 2 ? 3 : 2; } }
+            RxKey { size: root.phone ? 11px : 14px; label: "FX"; on: root.panel == 1; width: root.usable-w * 0.066; hit => { SourceUi.shown = false; root.panel = root.panel == 1 ? 3 : 1; } }
+            RxKey { size: root.phone ? 11px : 14px; label: root.four-channels ? "4 CH" : "2 CH"; width: root.usable-w * 0.072; on: root.four-channels; hit => { SourceUi.shown = false; root.four-channels = !root.four-channels; } }
         }
     }
     info-bar := Rectangle {
         visible: root.panel != 0;
-        x: 0; y: nav.height; width: root.width; height: 45px;
+        x: 0; y: nav.height; width: root.usable-w; height: root.phone ? 30px : 45px;
         RxTimer {
-            x: 0; width: root.width * 0.5; height: 30px;
+            x: 0; width: root.phone ? 194px : root.usable-w * 0.5; height: 30px;
             clock-running <=> root.clock-running; reset-clock <=> root.reset-clock; clock-seconds: root.clock-seconds;
         }
-        Rectangle {
+        if root.phone && root.panel == 3: HorizontalLayout {
+            x: 198px; y: 0px; width: parent.width - 202px; height: 30px; spacing: 3px;
+            RxKey { label: "ZOOM"; size: 11px; hit => { zoom-menu.show(); } }
+            RxKey { label: "GRID"; size: 11px; hit => { grid-menu.show(); } }
+            RxKey { label: "INFO"; size: 11px; on: root.info; hit => { root.info = !root.info; } }
+            RxKey { label: "STATUS"; size: 11px; on: !root.show-beat-fx; hit => { root.show-beat-fx = false; } }
+            RxKey { label: "BEAT FX"; size: 11px; on: root.show-beat-fx; hit => { root.show-beat-fx = true; } }
+        }
+        if root.phone && root.panel != 3: HorizontalLayout {
+            x: 198px; width: parent.width - 202px; height: 30px; spacing: 4px;
+            for d in 4: RxKey { label: "DECK " + (d + 1); size: 12px; on: d == root.active-deck; hit => { root.pick(d); } }
+        }
+        if !root.phone: Rectangle {
             x: parent.width - 201px; width: 201px;
             Rectangle { x: 16px; width: 10px; height: 10px; border-radius: 5px; background: root.decks[root.active-deck].playing ? #ff6400 : #202020; }
             RxLabel { x: 29px; width: 80px; text: root.decks[root.active-deck].loaded ? root.decks[root.active-deck].time-detail : "00:00"; color: #a6a6a6; }
@@ -1807,23 +1902,26 @@ export component AppWindow inherits Window {
         }
     }
     stack := Rectangle {
-        x: 0; y: nav.height + info-bar.height; width: root.width;
-        height: max(1px, root.height - self.y - root.dock-h);
-        visible: root.panel != 0;
-        property <length> gutter: root.panel == 3 ? (root.four-channels ? 5px : 14px) : 0px;
+        x: 0; y: nav.height + info-bar.height; width: root.usable-w;
+        height: root.phone && root.panel != 3 ? 0px : max(1px, root.usable-h - self.y - root.dock-h);
+        visible: root.panel != 0 && (!root.phone || root.panel == 3);
+        property <length> gutter: root.phone ? 2px : root.panel == 3 ? (root.four-channels ? 5px : 14px) : 0px;
         property <length> row-height: (stack.height + gutter) / (root.four-channels ? 4 : 2);
         for i in (root.panel == 3 ? (root.four-channels ? 4 : 2) : 0): LiveWave {
             x: 0; y: i * stack.row-height;
-            compact: root.four-channels;
+            compact: root.phone || root.four-channels;
             seek(at) => { root.seek(self.channel, at); }
-            width: stack.width - root.fx-width - 8px;
+            width: stack.width - root.fx-width - (root.phone ? 1px : 8px);
             height: stack.row-height - stack.gutter;
             channel: root.four-channels ? i : i == 0 ? root.left-deck : root.right-deck;
             deck: root.decks[self.channel];
             active: root.four-channels ? self.channel == root.left-deck || self.channel == root.right-deck : self.channel == root.active-deck;
             select => { root.pick(self.channel); }
         }
-        Rectangle {
+        if root.phone && root.show-beat-fx: RxBeatFx {
+            x: stack.width - root.fx-width; y: 0px; width: root.fx-width; height: stack.height + root.fx-h + 4px; choices: root.effects;
+        }
+        if !root.phone: Rectangle {
             visible: root.panel == 3;
             x: stack.width - root.fx-width; y: 0; width: root.fx-width; height: stack.height;
             RxBeatFx { choices: root.effects; x: 0; y: 0; width: parent.width; height: parent.height - 94px; }
@@ -1848,7 +1946,7 @@ export component AppWindow inherits Window {
                 }
             }
         }
-        for i in (root.panel == 3 || root.panel == 0 ? 0 : root.four-channels ? 4 : 2): StackChannel {
+        for i in (root.phone || root.panel == 3 || root.panel == 0 ? 0 : root.four-channels ? 4 : 2): StackChannel {
             y: i * stack.row-height + 1px;
             width: stack.width;
             height: stack.row-height - 2px;
@@ -1863,7 +1961,7 @@ export component AppWindow inherits Window {
                 else { root.panel = 0; }
             }
             seek(at) => { root.seek(self.channel, at); }
-            compact: root.four-channels;
+            compact: root.phone || root.four-channels;
             active: self.channel == root.left-deck || self.channel == root.right-deck;
             select => { root.pick(self.channel); }
             focus-deck => {
@@ -1874,7 +1972,7 @@ export component AppWindow inherits Window {
 
     }
     zoom-menu := PopupWindow {
-        x: root.width - self.width - 7px; y: stack.y + stack.height - 94px; width: 435px; height: 52px;
+        x: root.usable-w - self.width - 7px; y: root.phone ? stack.y : stack.y + stack.height - 94px; width: 435px; height: 52px;
         close-policy: close-on-click-outside;
         Rectangle { background: #222;
             HorizontalLayout { padding: 4px; spacing: 4px;
@@ -1884,7 +1982,7 @@ export component AppWindow inherits Window {
         }
     }
     grid-menu := PopupWindow {
-        x: root.width - self.width - 7px; y: stack.y + stack.height - 94px; width: 502px; height: 52px;
+        x: root.usable-w - self.width - 7px; y: root.phone ? stack.y : stack.y + stack.height - 94px; width: 502px; height: 52px;
         close-policy: close-on-click-outside;
         Rectangle { background: #222;
             HorizontalLayout { padding: 4px; spacing: 4px;
@@ -1902,12 +2000,12 @@ export component AppWindow inherits Window {
         channel: d;
         property <bool> selected: d == root.left-deck || d == root.right-deck;
         player-visible: self.selected && root.panel == 3 && !root.show-beat-fx;
-        mixer-visible: self.selected && root.panel == 2;
+        mixer-visible: (root.phone ? d == root.active-deck : self.selected) && root.panel == 2;
         reveal => { root.show-beat-fx = false; }
     }
     strip := Rectangle {
         visible: root.panel == 3;
-        x: 0; y: stack.y + stack.height + 4px; width: root.width; height: root.fx-h;
+        x: 0; y: stack.y + stack.height + 4px; width: root.usable-w - (root.phone ? root.fx-width : 0px); height: root.fx-h;
         RxFxBar { visible: root.show-beat-fx; width: 100%; height: 100%; }
         for d in 4: PlayerPads {
             visible: root.panel == 3 && !root.show-beat-fx && (d == root.left-deck || d == root.right-deck);
@@ -1916,10 +2014,20 @@ export component AppWindow inherits Window {
             RxPads { channel: d; }
         }
     }
-    for i in 2: PlayerStrip {
+    for i in (root.phone ? 2 : 0): PhonePlayer {
         visible: root.panel == 3 || root.panel == 0;
         x: i * (root.half + root.gap); width: root.half; height: root.player-h;
-        y: root.height - root.player-h - (root.panel == 3 ? root.transport-h : 0px);
+        y: root.usable-h - root.player-h - (root.panel == 3 ? root.transport-h : 0px);
+        channel: i == 0 ? root.left-deck : root.right-deck;
+        active: self.channel == root.active-deck; deck: root.decks[self.channel];
+        select => { root.pick(self.channel); root.panel = 3; }
+        swap => { root.pick(mod(self.channel + 2,4)); }
+        seek(at) => { root.seek(self.channel,at); }
+    }
+    for i in (root.phone ? 0 : 2): PlayerStrip {
+        visible: root.panel == 3 || root.panel == 0;
+        x: i * (root.half + root.gap); width: root.half; height: root.player-h;
+        y: root.usable-h - root.player-h - (root.panel == 3 ? root.transport-h : 0px);
         channel: i == 0 ? root.left-deck : root.right-deck;
         small: root.panel == 0; four: root.four-channels; active: self.channel == root.active-deck;
         deck: root.decks[self.channel];
@@ -1928,24 +2036,25 @@ export component AppWindow inherits Window {
         seek(at) => { root.seek(self.channel,at); }
     }
     for i in 2: Transport {
+        phone: root.phone;
         visible: root.panel == 3;
-        x: i * (root.half + root.gap); width: root.half; height: root.transport-h; y: root.height - self.height;
+        x: i * (root.half + root.gap); width: root.half; height: root.transport-h; y: root.usable-h - self.height;
         channel: i == 0 ? root.left-deck : root.right-deck;
         deck: root.decks[self.channel];
         play => { root.pick(self.channel); if self.deck.loaded { root.play(self.channel); } else { root.panel = 0; } }
         cue(held) => { if self.deck.loaded || !held { root.cue(self.channel, held); } }
     }
     decks-row := Rectangle {
-        x: 0; y: root.height - self.height;
+        x: 0; y: root.usable-h - self.height;
         width: parent.width;
-        height: 318px;
+        height: root.phone ? root.usable-h - nav.height - info-bar.height - 2px : 318px;
         visible: root.panel == 2;
         // The desktop's mixer between the decks, as on a controller.
-        property <length> deck-width: (decks-row.width - mixer.width - 2px) / 2;
+        property <length> deck-width: (decks-row.width - mixer.width - 2px) / (root.phone ? 1 : 2);
         for d in 4: DeckPanel {
-            visible: d == root.left-deck || d == root.right-deck;
+            visible: root.phone ? d == root.active-deck : d == root.left-deck || d == root.right-deck;
             mirrored: mod(d, 2) == 1;
-            x: self.mirrored ? parent.deck-width + mixer.width + 2px : 0px;
+            x: self.mirrored && !root.phone ? parent.deck-width + mixer.width + 2px : 0px;
             width: parent.deck-width;
             height: decks-row.height;
             deck: root.decks[d];
@@ -1997,7 +2106,7 @@ export component AppWindow inherits Window {
         load(d,i) => { root.selected = i; root.load(d); }
         show-queue: root.show-queue;
         width: parent.width;
-        height: root.height - nav.height - root.player-h;
+        height: root.usable-h - nav.height - root.player-h;
         visible: root.panel == 0;
         folders: root.folders;
         current-folder: root.current-folder;
@@ -2054,11 +2163,12 @@ export component AppWindow inherits Window {
         left-deck: root.left-deck;
         right-deck: root.right-deck;
         width: parent.width;
-        x: 0; y: root.height - self.height; height: root.dock-h;
+        x: 0; y: root.usable-h - self.height; height: root.phone ? root.usable-h - nav.height - info-bar.height - 2px : root.dock-h;
+        active: root.phone ? root.active-deck : -1;
         choices: root.effects;
     }
-    if root.info && root.panel != 0: Rectangle {
-        x: root.width - self.width; y: stack.y; width: 454px; height: 176px;
+    if root.info && root.panel != 0 && (!root.phone || root.panel == 3): Rectangle {
+        x: root.usable-w - self.width; y: stack.y; width: 454px; height: 176px;
         background: #171717; border-width: 1px; border-color: #686868;
         TouchArea {}
         VerticalLayout {
@@ -2080,15 +2190,15 @@ export component AppWindow inherits Window {
     }
 
     if root.dial.title != "": DialOverlay {
-        x: (root.width - self.width) / 2; y: 6px;
+        x: (root.usable-w - self.width) / 2; y: 6px;
         dial: root.dial;
     }
     // The app clears this notice after a short timeout. Keep touches
     // flowing through the readout and leave room for a connected drive.
     if root.stem-notice != "": Rectangle {
-        property <length> available: root.width - (SourceUi.shown ? 426px : 0px);
+        property <length> available: root.usable-w - (SourceUi.shown ? 426px : 0px);
         width: min(540px, self.available - 24px); height: 38px;
-        x: min((root.width - self.width) / 2, self.available - self.width - 12px);
+        x: min((root.usable-w - self.width) / 2, self.available - self.width - 12px);
         y: root.dial.title == "" ? nav.height + 4px : 80px;
         background: #081825f7; border-color: #2d98ce;
         border-width: 1px; border-radius: 5px;
@@ -2099,17 +2209,16 @@ export component AppWindow inherits Window {
     }
     SourcePrompt {
         width: 100%; height: 100%;
-        bottom-clear: root.panel == 0 ? root.player-h : root.panel == 3 ? root.player-h + root.transport-h : root.dock-h;
+        bottom-clear: root.phone && root.panel != 0 && root.panel != 3 ? 0px : root.panel == 0 ? root.player-h : root.panel == 3 ? root.player-h + root.transport-h : root.dock-h;
     }
 
-    property <bool> source-banner;
     Timer {
         running: root.source-banner;
         interval: 2400ms;
         triggered => { root.source-banner = false; }
     }
     if root.panel != 0 && root.source-banner && !SourceUi.shown && root.stem-notice == "" && root.source-name != "": Rectangle {
-        x: root.width - self.width - 12px; y: nav.height + 7px;
+        x: root.usable-w - self.width - 12px; y: nav.height + 7px;
         width: min(410px, max(165px, source-title.preferred-width + 44px)); height: 42px;
         background: #16191cf7;
         Rectangle { x: 0; width: 4px; background: #00bdec; }
@@ -2120,6 +2229,7 @@ export component AppWindow inherits Window {
     }
 
     if OnlineUi.shown: OnlinePanel { width: 100%; height: 100%; }
+    }
 
     public function restore-source-view(query: string, category: int, folders: bool) {
         root.source-banner = true;
@@ -2141,10 +2251,10 @@ export component AppWindow inherits Window {
         library.show-row(index);
     }
     settings-popup := PopupWindow {
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        width: 746px;
-        height: 558px;
+        x: root.left-pad + (root.usable-w - self.width) / 2;
+        y: root.top-pad + (root.usable-h - self.height) / 2;
+        width: min(746px,root.usable-w - 12px);
+        height: min(558px,root.usable-h - 12px);
         close-policy: close-on-click-outside;
         Settings {
             can-pick-speaker: root.can-pick-speaker;

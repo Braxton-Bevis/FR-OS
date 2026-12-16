@@ -30,9 +30,9 @@ mod automix_phrases;
 mod cues;
 mod feedback;
 mod folder;
-mod fripper;
-mod fripper_ui;
 mod library;
+mod library_link;
+mod link_ui;
 mod models;
 mod navigation;
 #[cfg(test)]
@@ -141,7 +141,7 @@ fn folder_name(folder: &std::path::Path) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| n != "Documents" || !cfg!(target_os = "ios"))
-        .unwrap_or_else(|| "On My iPad".into())
+        .unwrap_or_else(|| "On this device".into())
 }
 
 use navigation::{controller_column, Browser, Target};
@@ -202,7 +202,7 @@ fn controller_rows(controllers: Option<&opendj_controllers::Controllers>) -> Vec
                 (None, Some(problem), _) => (problem.clone(), false),
                 (None, None, Some(file)) => (format!("{file} didn't start"), false),
                 (None, None, None) if p.keys => ("A keyboard: no mapping".to_string(), false),
-                (None, None, None) => ("Not supported on the iPad yet".to_string(), false),
+                (None, None, None) => ("Not supported on iOS yet".to_string(), false),
             };
             ControllerRow {
                 name: p.name.into(),
@@ -580,7 +580,7 @@ fn source_label(path: &std::path::Path) -> SharedString {
     if let Some(slot) = folder::slot_for(path) {
         format!("USB {} · {}", slot + 1, folder::source_name(path)).into()
     } else if path == local_music_folder() {
-        "iPad".into()
+        "Local".into()
     } else {
         folder::source_name(path).into()
     }
@@ -1436,9 +1436,9 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
 
-    // Matching a PC request only makes it available. A separate, explicit
+    // Copying PC audio only makes it available. A separate, explicit
     // LOAD goes through the same deck protection and saved cues as Files.
-    let _fripper = {
+    let _library_link = {
         let weak = window.as_weak();
         let engine = engine.clone();
         let decks = decks.clone();
@@ -1447,7 +1447,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let loaded = engine.loaded_tracks();
         let returning = returning.clone();
         let state = state.clone();
-        fripper_ui::setup(&window, move |d, track| {
+        link_ui::setup(&window, move |d, track| {
             let Some(w) = weak.upgrade() else {
                 return false;
             };
@@ -2049,6 +2049,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     // No volume metadata lookups on the scrolling hot path.
                     if source_names[d].0 != id {
                         let source = match path_of(track) {
+                            _ if track.id & link_ui::TRACK_FLAG != 0 => "Link".into(),
                             Some(p) if folder::slot_for(p).is_some() => source_label(p),
                             Some(p) if p.starts_with(&s.folder) => w.get_source_name(),
                             None if matches!(
@@ -2081,7 +2082,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         loaded: true,
                         source_name: source_names[d].1.clone(),
                         wave_ready: finest > 0,
-                        number: if track.id & fripper_ui::TRACK_FLAG != 0
+                        number: if track.id & link_ui::TRACK_FLAG != 0
                             || matches!(&track.source, opendj_engine::Source::Stream { .. })
                         {
                             "–".into()

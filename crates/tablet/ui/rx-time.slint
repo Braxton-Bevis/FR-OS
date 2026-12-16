@@ -108,7 +108,7 @@ export component RxTimer inherits Rectangle {
     hit := TouchArea { clicked => { editor.show(); } }
 
     editor := PopupWindow {
-        x: 0px; y: root.height + 2px; width: min(root.width, 432px);
+        x: 0px; y: root.height + 2px; width: clamp(root.width, 350px, 432px);
         close-policy: close-on-click-outside;
         Rectangle {
             background: #191919;
@@ -118,7 +118,7 @@ export component RxTimer inherits Rectangle {
         VerticalLayout {
             padding: 9px; spacing: 6px;
             HorizontalLayout {
-                height: 42px; spacing: 4px;
+                height: root.width < 300px ? 31px : 42px; spacing: 4px;
                 TimerKey {
                     label: "COUNTDOWN"; lit: root.countdown; available: root.editable || root.countdown;
                     activate => { root.countdown = true; }
@@ -130,7 +130,7 @@ export component RxTimer inherits Rectangle {
                 TimerKey { width: 52px; label: "✕"; activate => { editor.close(); } }
             }
             if root.countdown: HorizontalLayout {
-                height: 42px; spacing: 4px;
+                height: root.width < 300px ? 31px : 42px; spacing: 4px;
                 for minutes in [5, 15, 30, 45, 60]: TimerKey {
                     label: minutes + " min";
                     lit: root.duration == minutes * 60;
@@ -139,7 +139,7 @@ export component RxTimer inherits Rectangle {
                 }
             }
             if root.countdown && root.editable: HorizontalLayout {
-                height: 42px; spacing: 4px;
+                height: root.width < 300px ? 31px : 42px; spacing: 4px;
                 for step in [3600, 60, 1]: TimerKey {
                     label: "+"; repeat-key: true;
                     available: root.duration + step <= 359999;
@@ -162,7 +162,7 @@ export component RxTimer inherits Rectangle {
                 }
             }
             if root.countdown && root.editable: HorizontalLayout {
-                height: 42px; spacing: 4px;
+                height: root.width < 300px ? 31px : 42px; spacing: 4px;
                 for step in [3600, 60, 1]: TimerKey {
                     label: "−"; repeat-key: true;
                     available: root.duration >= step;

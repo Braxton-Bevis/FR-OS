@@ -1,148 +1,6 @@
 //! A user-initiated handoff to a provider's own website. The app has no
-//! access to page content, sign-in data or playback. A user may explicitly
-//! share a public track link from Safari’s native Share sheet.
-use std::collections::VecDeque;
+//! access to the page, its sign-in session, track data, or playback.
 use std::fmt::Write;
-use std::sync::Mutex;
-
-// Only explicit Send to FRipper actions enter this in-memory FIFO. The
-// application decides how to handle them and can revalidate before writing.
-static SHARED: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
-
-pub fn take_shared() -> Option<String> {
-    SHARED.lock().ok()?.pop_front()
-}
-
-#[cfg(any(target_os = "ios", test))]
-fn enqueue(queue: &Mutex<VecDeque<String>>, track: String) -> bool {
-    let Ok(mut pending) = queue.lock() else {
-        return false;
-    };
-    if pending.len() >= 16 {
-        return false;
-    }
-    pending.push_back(track);
-    true
-}
-
-/// Accept only an explicit track URL from Share or Paste. Return a new
-/// canonical URL without referral parameters. Never expand short links or
-/// resolve a SoundCloud privacy token. The caller handles a rejected link.
-pub(super) fn track_url(input: &str) -> Option<String> {
-    let input = input.trim();
-    if input.len() > 2048
-        || !input.bytes().all(|b| b.is_ascii_graphic())
-        || input.contains(['@', '#', '\\'])
-        || !input.get(..8)?.eq_ignore_ascii_case("https://")
-    {
-        return None;
-    }
-    let rest = &input[8..];
-    let path = if let Some((base, query)) = rest.split_once('?') {
-        // Drop known public share parameters, reject login/private URLs
-        // rather than accidentally submitting a stripped private link.
-        for pair in query.split('&') {
-            let (key, _) = pair.split_once('=').unwrap_or((pair, ""));
-            if !matches!(
-                key,
-                "utm_source"
-                    | "utm_medium"
-                    | "utm_campaign"
-                    | "utm_content"
-                    | "utm_term"
-                    | "si"
-                    | "u"
-                    | "s"
-                    | "t"
-                    | "ref"
-                    | "share"
-            ) {
-                return None;
-            }
-        }
-        base
-    } else {
-        rest
-    };
-    let (host, path) = path.split_once('/')?;
-    let path = path.strip_suffix('/').unwrap_or(path);
-    let parts: Vec<_> = path.split('/').collect();
-    match host.to_ascii_lowercase().as_str() {
-        "tidal.com" | "listen.tidal.com" | "www.tidal.com" => {
-            let route = parts.strip_prefix(&["browse"]).unwrap_or(&parts);
-            if !tidal_route(route) {
-                return None;
-            }
-            let id = match route {
-                ["track", id] | ["album", _, "track", id] => id.parse::<u64>().ok()?,
-                _ => return None,
-            };
-            (id != 0).then(|| format!("https://tidal.com/track/{id}"))
-        }
-        "soundcloud.com" | "m.soundcloud.com" | "www.soundcloud.com" => {
-            let [owner, track] = parts.as_slice() else {
-                return None;
-            };
-            if !soundcloud_route(&parts)
-                || matches!(
-                    owner.to_ascii_lowercase().as_str(),
-                    "discover"
-                        | "you"
-                        | "stream"
-                        | "stations"
-                        | "charts"
-                        | "groups"
-                        | "upload"
-                        | "messages"
-                        | "notifications"
-                        | "library"
-                        | "playlists"
-                        | "tracks"
-                        | "tags"
-                        | "people"
-                        | "pages"
-                        | "jobs"
-                        | "terms"
-                        | "legal"
-                        | "help"
-                        | "premium"
-                        | "subscriptions"
-                        | "artists"
-                        | "for-artists"
-                        | "settings"
-                        | "oauth2"
-                        | "reset"
-                        | "password-reset"
-                        | "verify"
-                )
-                || matches!(
-                    track.to_ascii_lowercase().as_str(),
-                    "sets"
-                        | "albums"
-                        | "reposts"
-                        | "likes"
-                        | "followers"
-                        | "following"
-                        | "tracks"
-                        | "popular-tracks"
-                        | "comments"
-                        | "spotlight"
-                        | "station"
-                        | "stations"
-                        | "recommended"
-                        | "playlists"
-                        | "private"
-                        | "edit"
-                )
-                || track.to_ascii_lowercase().starts_with("s-")
-            {
-                return None;
-            }
-            Some(format!("https://soundcloud.com/{owner}/{track}"))
-        }
-        _ => None,
-    }
-}
 
 const LINK_ERROR: &str = "Use a public HTTPS music link from the selected service.";
 const SEARCH_ERROR: &str =
@@ -162,7 +20,7 @@ pub fn open(provider: i32, input: &str) -> Result<(), String> {
 
 fn destination(provider: i32, input: &str) -> Result<String, &'static str> {
     let home = match provider {
-        0 => "https://listen.tidal.com/",
+        0 => "https://tidal.com/",
         1 => "https://soundcloud.com/",
         _ => return Err("Choose TIDAL or SoundCloud."),
     };
@@ -328,11 +186,8 @@ fn soundcloud_route(parts: &[&str]) -> bool {
 #[cfg(target_os = "ios")]
 mod safari {
     use objc2::rc::Retained;
-    use objc2::{
-        class, define_class, extern_class, extern_protocol, msg_send, AnyThread, DefinedClass,
-        MainThreadMarker, MainThreadOnly,
-    };
-    use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
+    use objc2::{extern_class, msg_send, MainThreadMarker, MainThreadOnly};
+    use objc2_foundation::{NSObject, NSString, NSURL};
     use objc2_ui_kit::{UIApplication, UIResponder, UIViewController, UIWindowScene};
 
     #[link(name = "SafariServices", kind = "framework")]
@@ -344,104 +199,6 @@ mod safari {
         #[thread_kind = MainThreadOnly]
         struct SFSafariViewController;
     );
-
-    // UIKit exposes this NSObject subclass even when the generated
-    // objc2-ui-kit binding was compiled without its UIActivity feature.
-    extern_class!(
-        #[unsafe(super(NSObject))]
-        struct UIActivity;
-    );
-    extern_class!(
-        #[unsafe(super(NSObject))]
-        struct UIImage;
-    );
-
-    type SharePayload = std::sync::Mutex<Option<String>>;
-    define_class!(
-        // SAFETY: UIActivity is explicitly subclassable. Only this
-        // activity's canonical link is kept, and it can be sent once.
-        #[unsafe(super(UIActivity, NSObject))]
-        #[name = "FROSFRipperShareActivity"]
-        #[ivars = SharePayload]
-        struct SendTrack;
-
-        impl SendTrack {
-            #[unsafe(method_id(activityType))]
-            fn activity_type(&self) -> Retained<NSString> {
-                NSString::from_str("com.fundravers.fros.send-to-fripper")
-            }
-
-            #[unsafe(method_id(activityTitle))]
-            fn title(&self) -> Retained<NSString> {
-                NSString::from_str("Send to FRipper")
-            }
-
-            #[unsafe(method_id(activityImage))]
-            fn image(&self) -> Option<Retained<UIImage>> {
-                // SAFETY: +systemImageNamed: returns an autoreleased UIImage.
-                let name = NSString::from_str("paperplane.fill");
-                unsafe { msg_send![class!(UIImage), systemImageNamed: &*name] }
-            }
-
-            #[unsafe(method(canPerformWithActivityItems:))]
-            fn can_perform(&self, _items: &NSArray) -> bool {
-                // Safari only receives an action for a validated page URL.
-                // Ignore the title, cookies and other items in the sheet.
-                self.ivars().lock().is_ok_and(|link| link.is_some())
-            }
-
-            #[unsafe(method(performActivity))]
-            fn perform(&self) {
-                let track = self.ivars().lock().ok().and_then(|mut link| link.take());
-                let accepted = track.is_some_and(|link| super::enqueue(&super::SHARED, link));
-                // SAFETY: UIActivity requires exactly one completion per run.
-                let _: () = unsafe { msg_send![self, activityDidFinish: accepted] };
-            }
-        }
-    );
-
-    extern_protocol!(
-        // SAFETY: We implement only the optional share sheet callback.
-        unsafe trait SFSafariViewControllerDelegate: NSObjectProtocol + MainThreadOnly {}
-    );
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[thread_kind = MainThreadOnly]
-        #[name = "FROSFRipperSafariDelegate"]
-        struct ShareDelegate;
-
-        unsafe impl NSObjectProtocol for ShareDelegate {}
-        unsafe impl SFSafariViewControllerDelegate for ShareDelegate {}
-
-        impl ShareDelegate {
-            // Safari calls this only when the user opens its system Share
-            // sheet. Do not observe navigation, login, redirects or titles.
-            #[unsafe(method_id(safariViewController:activityItemsForURL:title:))]
-            fn activities(
-                &self,
-                _controller: &SFSafariViewController,
-                url: &NSURL,
-                _title: Option<&NSString>,
-            ) -> Retained<NSArray<UIActivity>> {
-                if let Some(track) = url.absoluteString()
-                    .and_then(|u| super::track_url(&u.to_string())) {
-                    let this = SendTrack::alloc().set_ivars(SharePayload::new(Some(track)));
-                    // SAFETY: UIActivity has NSObject's default initializer.
-                    let action: Retained<SendTrack> = unsafe { msg_send![super(this), init] };
-                    NSArray::from_slice(&[&*action as &UIActivity])
-                } else {
-                    NSArray::new()
-                }
-            }
-        }
-    );
-
-    thread_local! {
-        // The Safari delegate property is weak. This stateless object owns
-        // no per-page data and can outlive a dismissed browser.
-        static DELEGATE: std::cell::OnceCell<Retained<ShareDelegate>> = const { std::cell::OnceCell::new() };
-    }
 
     pub(super) fn present(page: &str) -> Result<(), String> {
         let mtm = MainThreadMarker::new().ok_or("Open the service from the iPad screen.")?;
@@ -463,16 +220,9 @@ mod safari {
                 }
                 // SAFETY: -initWithURL: takes a nonnull HTTP(S) NSURL. The
                 // URL builder above produces only HTTPS. UIKit retains the
-                // visible modal until Done. Only its explicit Share action is delegated.
+                // visible modal until Done. No delegate or script is installed.
                 let browser: Retained<SFSafariViewController> =
                     unsafe { msg_send![mtm.alloc::<SFSafariViewController>(), initWithURL: &*url] };
-                DELEGATE.with(|cell| {
-                    // SAFETY: NSObject initialization and SafariServices' weak
-                    // SFSafariViewControllerDelegate property on the UI thread.
-                    let delegate = cell
-                        .get_or_init(|| unsafe { msg_send![mtm.alloc::<ShareDelegate>(), init] });
-                    let _: () = unsafe { msg_send![&*browser, setDelegate: &**delegate] };
-                });
                 root.presentViewController_animated_completion(&browser, true, None);
                 return Ok(());
             }
@@ -486,93 +236,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn track_sharing_outputs_canonical_links_only() {
-        for url in [
-            "https://tidal.com/track/123",
-            "https://listen.tidal.com/track/123?u",
-            "HTTPS://TIDAL.COM/browse/track/123/",
-            "https://www.tidal.com/browse/album/99/track/123",
-            "https://tidal.com/album/99/track/123?utm_source=mobile",
-        ] {
-            assert_eq!(
-                track_url(url).as_deref(),
-                Some("https://tidal.com/track/123")
-            );
-        }
-        for url in [
-            "https://soundcloud.com/dj_1/track-2",
-            "https://www.soundcloud.com/dj_1/track-2/?si=abc&utm_source=share",
-            "https://m.soundcloud.com/dj_1/track-2?utm_medium=text&utm_campaign=social_sharing",
-        ] {
-            assert_eq!(
-                track_url(url).as_deref(),
-                Some("https://soundcloud.com/dj_1/track-2")
-            );
-        }
-    }
-
-    #[test]
-    fn share_action_excludes_profiles_private_links_redirects_and_non_tracks() {
-        for input in [
-            "",
-            "Artist - Song",
-            "https://tidal.com",
-            "https://tidal.com/browse/",
-            "https://tidal.com/browse/playlist/abc",
-            "https://tidal.com/artist/22",
-            "https://tidal.com/album/22",
-            "https://tidal.com/track/0",
-            "https://tidal.com/track/abc",
-            "https://tidal.com/track/123#access_token=private",
-            "https://soundcloud.com/dj",
-            "https://soundcloud.com/dj/sets",
-            "https://soundcloud.com/dj/sets/list",
-            "https://soundcloud.com/dj/likes",
-            "https://soundcloud.com/stream/following",
-            "https://soundcloud.com/discover/sets",
-            "https://soundcloud.com/login/abc",
-            "https://soundcloud.com/settings/apps",
-            "https://soundcloud.com/dj/track/s-private",
-            "https://soundcloud.com/dj/s-private",
-            "https://soundcloud.com/dj/track?secret_token=s-hidden",
-            "https://soundcloud.com/dj/track?utm_source=share&access_token=private",
-            "https://soundcloud.com/dj/track%2Fs-private",
-            "https://user:pass@soundcloud.com/dj/track",
-            "https://soundcloud.com@evil.test/dj/track",
-            "https://evil.soundcloud.com/dj/track",
-            "https://soundcloud.com/dj/../track",
-            "http://soundcloud.com/dj/track",
-            "https://on.soundcloud.com/Xyz",
-        ] {
-            assert_eq!(track_url(input), None, "{input}");
-        }
-        // Short URLs may still be opened in Safari to reveal the track page.
-        assert!(destination(1, "https://on.soundcloud.com/Xyz").is_ok());
-    }
-
-    #[test]
-    fn explicit_shares_drain_in_order_once() {
-        let first = track_url("https://tidal.com/browse/track/123?u").unwrap();
-        let second = track_url("https://soundcloud.com/dj/title?si=abc").unwrap();
-        assert!(take_shared().is_none());
-        assert!(enqueue(&SHARED, first.clone()));
-        assert!(enqueue(&SHARED, second.clone()));
-        assert_eq!(take_shared(), Some(first));
-        assert_eq!(take_shared(), Some(second));
-        assert!(take_shared().is_none());
-        let queue = Mutex::new(VecDeque::new());
-        for _ in 0..16 {
-            assert!(enqueue(&queue, "https://tidal.com/track/123".into()));
-        }
-        assert!(!enqueue(&queue, "https://tidal.com/track/456".into()));
-    }
-
-    #[test]
     fn blank_opens_home_and_unknown_provider_fails() {
-        assert_eq!(
-            destination(0, "   "),
-            Ok("https://listen.tidal.com/".into())
-        );
+        assert_eq!(destination(0, "   "), Ok("https://tidal.com/".into()));
         assert_eq!(destination(1, ""), Ok("https://soundcloud.com/".into()));
         assert!(destination(-1, "test").is_err());
         assert!(destination(2, "").is_err());
@@ -580,7 +245,7 @@ mod tests {
 
     #[test]
     fn search_encodes_exactly_one_utf8_query() {
-        for (provider, domain) in [(0, "listen.tidal.com"), (1, "soundcloud.com")] {
+        for (provider, domain) in [(0, "tidal.com"), (1, "soundcloud.com")] {
             assert_eq!(
                 destination(provider, " Björk & AC/DC #1 + B.I.G. "),
                 Ok(format!(

@@ -1,5 +1,6 @@
 // The first two destinations open official provider pages. Only My audio
 // can submit a direct file URL to a deck. Never share input between modes.
+import { ListView } from "../../app/ui/scroll.slint";
 import { LineEdit } from "../../app/ui/line_edit.slint";
 
 export global OnlineUi {
@@ -9,26 +10,6 @@ export global OnlineUi {
     callback open(int, string); // 0 TIDAL, 1 SoundCloud
     callback load(int, string); // deck index 0–3
     callback cancel();
-}
-
-export global FripperUi {
-    in-out property <bool> active;
-    in-out property <string> folder;
-    in-out property <string> notice;
-    in-out property <string> link;
-    in-out property <string> title;
-    in-out property <string> state;
-    in-out property <int> position;
-    in-out property <int> count;
-    in-out property <bool> ready;
-    in-out property <bool> pending;
-    in-out property <bool> retry;
-    callback send(string);
-    callback connect();
-    callback forget();
-    callback step(int);
-    callback refresh();
-    callback load(int);
 }
 
 component OnlineKey inherits Rectangle {
@@ -71,59 +52,147 @@ component OnlineKey inherits Rectangle {
     press := TouchArea { clicked => { root.hit(); } }
 }
 
-component FripperQueue inherits Rectangle {
-    property <bool> paired: FripperUi.folder != "";
-    property <bool> has-track: FripperUi.count > 0;
+export struct LinkSong {
+    title: string, artist: string, source: string, format: string,
+}
+
+export global LinkUi {
+    in-out property <bool> connected;
+    in-out property <bool> busy;
+    in-out property <bool> ready;
+    in-out property <string> address;
+    in-out property <string> message;
+    in-out property <string> query;
+    in-out property <int> category;
+    in-out property <int> selected: -1;
+    in-out property <[LinkSong]> songs;
+    callback connect(string,string);
+    callback refresh();
+    callback disconnect();
+    callback filter(string,int);
+    callback select(int);
+    callback fetch();
+    callback load(int);
+    callback cancel();
+}
+
+component PairComputer inherits Rectangle {
+    in property <bool> compact;
+    private property <length> h: root.compact ? 39px : 47px;
+    function pair() {
+        if !LinkUi.busy {
+            sink.focus();
+            LinkUi.connect(host.text, key.text);
+            key.text = "";
+        }
+    }
+    sink := FocusScope { width: 1px; height: 1px; }
     VerticalLayout {
-        spacing: 8px;
-        HorizontalLayout {
-            height: 44px; spacing: 6px;
-            Text {
-                horizontal-stretch: 1;
-                text: root.paired ? "PC  /  " + FripperUi.folder : "Pair your PC through Files";
-                font-weight: 600; font-size: 17px; color: #d5e4f5; overflow: elide;
-                vertical-alignment: center;
-            }
-            OnlineKey { width: 164px; primary: !root.paired; label: root.paired ? "Change folder" : "Choose folder"; hit => { FripperUi.connect(); } }
-            if root.paired: OnlineKey { width: 101px; label: "Disconnect"; size: 14px; hit => { FripperUi.forget(); } }
-        }
-        Rectangle {
-            height: 95px; background: #080e13; border-color: #334450; border-width: 1px; border-radius: 3px;
-            VerticalLayout {
-                padding: 10px; spacing: 3px;
-                Text {
-                    color: #75cef9; font-size: 13px; font-weight: 650; height: 18px; overflow: elide;
-                    text: root.has-track ? "REQUEST  " + FripperUi.position + " / " + FripperUi.count + "     " + FripperUi.link : "FRIPPER  /  PC QUEUE";
-                }
-                Text {
-                    color: white; font-size: 18px; font-weight: 600; height: 26px; overflow: elide;
-                    text: root.has-track ? FripperUi.title : FripperUi.pending ? "Track waiting to send" : root.paired ? "Ready to send a track" : "Choose the same shared folder as the PC companion.";
-                }
-                Text {
-                    vertical-stretch: 1; vertical-alignment: center; font-size: 15px; overflow: elide;
-                    color: FripperUi.ready ? #72eeaa : #e1e7ec;
-                    text: root.has-track ? FripperUi.state : root.paired ? "Use Share → Send to FRipper on a track, or paste its public link." : "Use a dedicated iCloud Drive or shared network folder. Your USB slots stay available.";
-                }
-            }
+        spacing: root.compact ? 6px : 10px;
+        Text {
+            height: root.compact ? 34px : 51px; color: #dae4eb;
+            font-size: root.compact ? 13px : 16px; vertical-alignment: center; wrap: word-wrap;
+            text: "Run Library Link on the computer sharing your music. Connect to the same network and enter the address and code it displays.";
         }
         HorizontalLayout {
-            height: 46px; spacing: 6px;
-            if root.has-track: OnlineKey { width: 65px; label: "Prev"; hit => { FripperUi.step(-1); } }
-            if root.has-track: OnlineKey { width: 65px; label: "Next"; hit => { FripperUi.step(1); } }
-            if root.paired: OnlineKey { horizontal-stretch: 1; label: FripperUi.retry ? "Retry send" : FripperUi.ready ? "Refresh" : "Refresh queue"; size: 14px; hit => { FripperUi.refresh(); } }
-            if !root.paired: Text { text: "Only public song links you send are shared. Your logins stay private."; color: #c1cfd8; font-size: 14px; vertical-alignment: center; wrap: word-wrap; }
-            if FripperUi.ready: HorizontalLayout {
-                spacing: 5px; horizontal-stretch: 1;
-                for i in 4: OnlineKey {
-                    horizontal-stretch: 1; label: "LOAD " + (i+1); primary: true; size: 15px;
-                    hit => { FripperUi.load(i); }
-                }
+            height: root.h; spacing: 8px;
+            host := LineEdit {
+                text: LinkUi.address; placeholder-text: "Computer IP address";
+                font-size: 16px; height: root.h; enabled: !LinkUi.busy;
+                accepted(t) => { key.focus(); }
             }
+            key := LineEdit {
+                input-type: password; placeholder-text: "16-character pairing code";
+                font-size: 16px; height: root.h; enabled: !LinkUi.busy;
+                accepted(t) => { root.pair(); }
+            }
+        }
+        OnlineKey {
+            height: root.h; primary: true;
+            label: LinkUi.busy ? "Cancel" : "Connect to computer";
+            hit => { if LinkUi.busy { LinkUi.cancel(); } else { root.pair(); } }
         }
         Text {
-            vertical-stretch: 1; color: #dbe9f1; font-size: 14px; wrap: word-wrap; overflow: elide;
+            vertical-stretch: 1; color: LinkUi.message == "" ? #a5b4c1 : #fada8f;
+            text: LinkUi.message != "" ? LinkUi.message : "Looking for new music? Choose TIDAL or SoundCloud to search its catalog.";
+            font-size: root.compact ? 13px : 15px; wrap: word-wrap; overflow: elide;
             horizontal-alignment: center; vertical-alignment: center;
-            text: FripperUi.notice != "" ? FripperUi.notice : FripperUi.ready ? "Saved in On My iPad → FR-OS → FRipper" : "The PC can return audio you own or have permission to download.";
+        }
+    }
+}
+
+component ComputerList inherits Rectangle {
+    in property <bool> compact;
+    private property <length> h: root.compact ? 35px : 44px;
+    private property <length> row-h: root.compact ? 40px : 48px;
+    function filter(value:string, category:int) {
+        tracks.content-y = 0px;
+        LinkUi.filter(value,category);
+    }
+    sink := FocusScope { width: 1px; height: 1px; }
+    VerticalLayout {
+        spacing: root.compact ? 4px : 8px;
+        HorizontalLayout {
+            height: root.h; spacing: 6px;
+            search := LineEdit {
+                height: root.h; font-size: 15px; placeholder-text: "Find an artist or song on this computer";
+                text: LinkUi.query; clearable: true; enabled: !LinkUi.busy;
+                edited(t) => { root.filter(t,LinkUi.category); }
+                cleared => { root.filter("",LinkUi.category); }
+                accepted(t) => { sink.focus(); }
+            }
+            OnlineKey { width: 85px; label: "Refresh"; size: 14px; hit => { sink.focus(); LinkUi.refresh(); } }
+            OnlineKey { width: 100px; label: "Disconnect"; size: 14px; hit => { sink.focus(); LinkUi.disconnect(); } }
+        }
+        HorizontalLayout {
+            height: root.h; spacing: 5px;
+            for name[i] in ["All files","TIDAL files","SoundCloud files","Other files"]: OnlineKey {
+                label: name; active: LinkUi.category == i; size: root.compact ? 13px : 15px;
+                horizontal-stretch: 1;
+                hit => { if !LinkUi.busy { sink.focus(); root.filter(search.text,i); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1; background: #040607; clip: true;
+            if LinkUi.songs.length == 0: Text {
+                text: LinkUi.query == "" ? "No files in this category" : "No matching files on this computer";
+                color: #c5d1dc; font-size: 15px; horizontal-alignment: center; vertical-alignment: center;
+            }
+            tracks := ListView {
+                width: 100%; height: 100%;
+                for song[i] in LinkUi.songs: row := Rectangle {
+                    width: tracks.visible-width; height: root.row-h;
+                    background: i == LinkUi.selected ? #007cd4 : mod(i,2) == 0 ? #090b0e : #24272a;
+                    accessible-role: button; accessible-label: song.title + " " + song.artist;
+                    accessible-action-default => { LinkUi.select(i); }
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 8px; spacing: 8px;
+                        Text { width: 34px; text: i+1; color: #b6c8d6; vertical-alignment: center; font-size: 13px; }
+                        Text { horizontal-stretch: 3; text: song.title; color: white; overflow: elide; vertical-alignment: center; font-size: root.compact ? 14px : 17px; font-weight: 600; }
+                        Text { horizontal-stretch: 2; text: song.artist; color: #e2e9f1; overflow: elide; vertical-alignment: center; font-size: root.compact ? 13px : 15px; }
+                        Text { width: 94px; text: song.source; color: i == LinkUi.selected ? white : #83d5ff; vertical-alignment: center; font-size: 14px; }
+                        Text { width: 40px; text: song.format; color: #d6e4ef; vertical-alignment: center; font-size: 12px; }
+                    }
+                    TouchArea { clicked => { sink.focus(); LinkUi.select(i); } }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: root.h; spacing: 6px;
+            Text {
+                horizontal-stretch: 1; vertical-alignment: center; font-size: root.compact ? 13px : 15px;
+                text: LinkUi.message != "" ? LinkUi.message : LinkUi.songs.length + " files  ·  " + LinkUi.address;
+                color: LinkUi.ready ? #85edb8 : #dceaf4; wrap: word-wrap; overflow: elide;
+            }
+            if LinkUi.busy: OnlineKey { width: 90px; label: "Cancel"; hit => { LinkUi.cancel(); } }
+            if !LinkUi.busy && !LinkUi.ready && LinkUi.selected >= 0: OnlineKey {
+                width: 135px; primary: true; label: "Copy track";
+                hit => { sink.focus(); LinkUi.fetch(); }
+            }
+            if LinkUi.ready && !LinkUi.busy: HorizontalLayout {
+                width: root.compact ? 292px : 344px; spacing: 4px;
+                for i in 4: OnlineKey { label: "LOAD " + (i+1); primary: true; size: 14px; hit => { LinkUi.load(i); } }
+            }
         }
     }
 }
@@ -131,9 +200,10 @@ component FripperQueue inherits Rectangle {
 // Mounted only while shown. Keep the panel near the top even before the
 // keyboard opens so that the deck targets never jump under a finger.
 export component OnlinePanel inherits Rectangle {
-    property <int> mode: OnlineUi.busy ? 2 : 0;
+    property <int> mode: OnlineUi.busy ? 2 : 3;
+    property <bool> computer: root.mode == 3;
+    property <bool> compact: root.height < 470px;
     property <bool> direct: root.mode == 2;
-    property <bool> queue: FripperUi.active && !OnlineUi.busy;
     property <string> provider: root.mode == 0 ? "TIDAL" : "SoundCloud";
     property <color> accent: root.direct ? #ff982f : #42c5ff;
     property <bool> narrow: root.width < 624px;
@@ -148,18 +218,17 @@ export component OnlinePanel inherits Rectangle {
     }
 
     function choose(i: int) {
-        if i != root.mode || root.queue {
-            FripperUi.active = i == 3;
+        if i != root.mode {
             keyboard.focus();
             field.text = "";
             OnlineUi.status = "";
-            if i != 3 { root.mode = i; }
+            root.mode = i;
         }
     }
 
     function visit() {
         keyboard.focus();
-        if !root.direct && !OnlineUi.busy {
+        if !root.computer && !root.direct && !OnlineUi.busy {
             OnlineUi.status = "";
             OnlineUi.open(root.mode, field.text);
         }
@@ -188,8 +257,8 @@ export component OnlinePanel inherits Rectangle {
     // Catch the entire gesture before closing, including over transports.
     TouchArea { clicked => { root.dismiss(); } }
     Rectangle {
-        width: min(704px, root.width - 24px);
-        height: root.queue ? 371px : root.narrow ? 334px : 308px;
+        width: min(root.computer && LinkUi.connected ? 970px : 724px,root.width - (root.compact ? 8px : 24px));
+        height: min(root.height - 8px, root.computer && LinkUi.connected ? 640px : root.compact ? 286px : root.narrow ? 356px : 340px);
         y: max(4px, min(32px, root.height - self.height - 6px));
         background: #101419;
         border-width: 1px; border-color: #4a5760;
@@ -198,10 +267,10 @@ export component OnlinePanel inherits Rectangle {
         drop-shadow-blur: 14px;
         TouchArea { clicked => { keyboard.focus(); } }
         VerticalLayout {
-            padding: 14px;
-            spacing: 8px;
+            padding: root.compact ? 7px : 14px;
+            spacing: root.compact ? 5px : 8px;
             HorizontalLayout {
-                height: 44px;
+                height: root.compact ? 34px : 44px;
                 spacing: 10px;
                 Path {
                     width: 24px; height: 24px;
@@ -210,7 +279,7 @@ export component OnlinePanel inherits Rectangle {
                     commands: "M1 12 A11 11 0 1 0 23 12 A11 11 0 1 0 1 12 M1 12 H23 M12 1 C5 7 5 17 12 23 C19 17 19 7 12 1";
                 }
                 Text {
-                    horizontal-stretch: 1; text: "ONLINE";
+                    horizontal-stretch: 1; text: root.computer ? "LIBRARY LINK" : root.direct ? "MY AUDIO" : "SEARCH CATALOG";
                     font-size: 19px; font-weight: 700;
                     color: #fff; vertical-alignment: center;
                 }
@@ -221,32 +290,33 @@ export component OnlinePanel inherits Rectangle {
                 }
             }
             if !OnlineUi.busy: HorizontalLayout {
-                height: 46px;
+                height: root.compact ? 36px : 46px;
                 spacing: 7px;
-                for name[i] in ["TIDAL", "SoundCloud", "My audio", "FRipper"]: OnlineKey {
+                for name[i] in ["Computer", "TIDAL", "SoundCloud", "My audio"]: OnlineKey {
                     horizontal-stretch: 1;
                     label: name;
                     size: root.narrow ? 14px : 16px;
-                    active: root.queue ? i == 3 : root.mode == i;
-                    tint: i == 2 ? #ff982f : #42c5ff;
-                    hit => { root.choose(i); }
+                    active: root.mode == mod(i+3,4);
+                    tint: i == 3 ? #ff982f : #42c5ff;
+                    hit => { root.choose(mod(i+3,4)); }
                 }
             }
-            if root.queue: FripperQueue { vertical-stretch: 1; }
-            if !OnlineUi.busy && !root.queue: Text {
-                height: root.narrow ? 62px : 42px;
+            if root.computer && !LinkUi.connected: PairComputer { compact: root.compact; vertical-stretch: 1; }
+            if root.computer && LinkUi.connected: ComputerList { compact: root.compact; vertical-stretch: 1; }
+            if !OnlineUi.busy && !root.computer: Text {
+                height: root.compact ? 39px : root.narrow ? 62px : 42px;
                 text: root.direct
                     ? "Paste a direct HTTPS link to your own MP3, WAV, M4A or FLAC.\nChoose a paused deck. The file buffers before loading."
-                    : "Search by artist or track, paste a link or leave blank to browse.\nOn a public track, use Share → Send to FRipper to request it on your PC.";
+                    : "Find new songs by artist or title, or leave blank to browse.\nListen on " + root.provider + ". Only your own files can load on decks.";
                 color: #d4dce4; font-size: root.narrow ? 14px : 15px; vertical-alignment: center;
                 wrap: word-wrap; overflow: elide;
             }
             HorizontalLayout {
-                visible: !OnlineUi.busy && !root.queue;
-                height: root.queue ? 0px : 46px;
+                visible: !OnlineUi.busy && !root.computer;
+                height: root.computer ? 0px : root.compact ? 39px : 46px;
                 spacing: 7px;
                 field := LineEdit {
-                    height: 46px;
+                    height: root.compact ? 39px : 46px;
                     font-size: 17px;
                     placeholder-text: root.direct ? "https://example.com/song.mp3"
                         : "Artist, track or " + root.provider + " link";
@@ -264,20 +334,14 @@ export component OnlinePanel inherits Rectangle {
                     hit => { field.focus(); field.select-all(); field.paste(); }
                 }
             }
-            if !OnlineUi.busy && !root.direct && !root.queue: HorizontalLayout {
-                height: 48px; spacing: 7px;
-                OnlineKey {
-                    horizontal-stretch: 1; label: "Open " + root.provider;
-                    primary: true; external: true;
-                    hit => { root.visit(); }
-                }
-                OnlineKey {
-                    horizontal-stretch: 1; label: "Send to FRipper";
-                    hit => { keyboard.focus(); FripperUi.send(field.text); }
-                }
+            if !root.computer && !OnlineUi.busy && !root.direct: OnlineKey {
+                height: root.compact ? 38px : 48px;
+                label: (field.text == "" ? "Browse " : "Search ") + root.provider;
+                primary: true; external: true;
+                hit => { root.visit(); }
             }
-            if !OnlineUi.busy && root.direct && !root.queue: HorizontalLayout {
-                height: 48px;
+            if !OnlineUi.busy && root.direct: HorizontalLayout {
+                height: root.compact ? 38px : 48px;
                 spacing: 7px;
                 for i in 4: OnlineKey {
                     horizontal-stretch: 1; label: "LOAD " + (i + 1);
@@ -291,7 +355,7 @@ export component OnlinePanel inherits Rectangle {
                 color: root.accent; font-size: 18px; font-weight: 650;
                 horizontal-alignment: center; vertical-alignment: center;
             }
-            if !root.queue: Text {
+            if !root.computer: Text {
                 vertical-stretch: 1;
                 text: OnlineUi.status != "" ? OnlineUi.status : OnlineUi.busy ? "Preparing the file…"
                     : root.direct ? "64 MiB max · Up to 12 min at 48 kHz or 6 min at 96 kHz"
