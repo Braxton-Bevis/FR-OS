@@ -41,7 +41,9 @@ mod preview;
 mod session;
 mod settings;
 mod shared;
+mod stem_bank;
 mod thumbnails;
+mod usb_wave;
 mod wave;
 
 use std::cell::{Cell, RefCell};
@@ -565,6 +567,8 @@ struct State {
     scan_id: u64,
     /// The folder the tracks are in.
     folder: PathBuf,
+    /// Granted audio paths mapped to their exported Pioneer ANLZ previews.
+    analysis: HashMap<PathBuf, PathBuf>,
     /// Tracks still in iCloud Drive, being downloaded.
     cloud: HashSet<PathBuf>,
     /// The Mac's crates and playlists, from its library's backup.
@@ -802,15 +806,24 @@ fn scan(
     if let Some(w) = window.upgrade() {
         w.set_status("Reading your tracks…".into());
         w.set_folder(folder_name(&folder).into());
+        w.set_source_name(if folder == local_music_folder() {
+            "iPad".into()
+        } else {
+            folder::source_name(&folder).into()
+        });
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let requested = folder.clone();
     std::thread::spawn(move || {
         let (mut files, cloud, playlists) = folder::audio_files(&folder);
-        // Only fall back in our own empty container. Never copy demo files to
-        // a picked drive or conceal an empty external library.
+        // Only an explicitly built Simulator fixture bundle may supply tracks.
+        // A production install always opens the user's own library.
         let documents = local_music_folder();
-        let demo = cfg!(target_os = "ios") && folder == documents && files.is_empty();
+        let demo = cfg!(all(target_os = "ios", target_env = "sim"))
+            && folder == documents
+            && files.is_empty()
+            && std::env::current_exe()
+                .is_ok_and(|exe| exe.with_file_name("Practice").join("tracks.json").is_file());
         let mut practice: HashMap<String, (f64, String)> = HashMap::new();
         if demo {
             if let Ok(exe) = std::env::current_exe() {
@@ -876,6 +889,12 @@ fn scan(
                             if !tags.artist.is_empty() {
                                 t.artist = tags.artist;
                             }
+                            if !tags.album.is_empty() {
+                                t.album = tags.album;
+                            }
+                            if !tags.genre.is_empty() {
+                                t.genre = tags.genre;
+                            }
                             if tags.bpm > 0. && tags.bpm <= 1000. {
                                 t.bpm = tags.bpm;
                             }
@@ -915,9 +934,10 @@ fn scan(
             Ok(None) => (None, String::new()),
             Err(e) => (None, e),
         };
+        let analysis = std::mem::take(&mut source.analysis);
         library::add_playlists(&mut lists, &mut note, source, &tracks);
         let cloud: HashSet<PathBuf> = cloud.into_iter().collect();
-        let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo));
+        let _ = tx.send((tracks, cloud.clone(), lists, from_mac, note, demo, analysis));
         for path in &cloud {
             folder::download(path);
         }
@@ -933,13 +953,16 @@ fn scan(
                 keep.stop();
                 return;
             }
-            let (tracks, cloud, lists, from_mac, note, demo) = match rx.try_recv() {
+            let (tracks, cloud, lists, from_mac, note, demo, analysis) = match rx.try_recv() {
                 Ok(result) => result,
                 Err(std::sync::mpsc::TryRecvError::Empty) => return,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     keep.stop();
                     if let Some(w) = window.upgrade() {
-                        w.set_status("Couldn't finish reading this source. Check Files and tap RESCAN.".into());
+                        w.set_status(
+                            "Couldn't finish reading this source. Check Files and tap RESCAN."
+                                .into(),
+                        );
                     }
                     return;
                 }
@@ -961,8 +984,7 @@ fn scan(
             }
             w.set_status(if tracks.is_empty() {
                 if folder::CAN_PICK {
-                    "No tracks here: tap SOURCE to pick your music, or copy it into the FR-OS folder in the Files app"
-                        .into()
+                    "Tap SOURCE and select your USB drive or music folder in Files".into()
                 } else {
                     "No tracks yet: copy music into the folder, then Rescan".into()
                 }
@@ -971,13 +993,7 @@ fn scan(
             } else {
                 status_text(cloud.len(), &note)
             });
-            w.set_source_name(if demo { "DEMO".into() } else if s.folder == local_music_folder() {
-                "iPad".into()
-            } else if note.contains("rekordbox") {
-                "USB1".into()
-            } else {
-                folder_name(&s.folder).into()
-            });
+            s.analysis = analysis;
             s.tracks = tracks;
             s.cloud = cloud;
             s.lists = lists;
@@ -1066,7 +1082,7 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         opendj_engine::separation::set_on_load(false);
     }
-    // A first launch with four practice tracks must not start model downloads.
+    // Loading a track on iPad never starts a model download. SLIP requests stems.
     if cfg!(target_os = "ios") {
         opendj_engine::separation::set_on_load(false);
     }
@@ -1119,6 +1135,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let layout = registry.free("[Skin]", "layout");
     let maximize = registry.toggle("[Master]", "maximize_library");
     let mut maximized = false;
+    let mut stem_bank = stem_bank::Bank::new(&registry);
     let mut loads: [_; DECKS] = std::array::from_fn(|d| automix::Press::new(decks[d].load.clone()));
     let mut zoom_in = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_up"));
     let mut zoom_out = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_down"));
@@ -1244,6 +1261,7 @@ fn main() -> Result<(), slint::PlatformError> {
         folder: music_folder(),
         scan_id: 0,
         cloud: HashSet::new(),
+        analysis: HashMap::new(),
         lists: None,
         from_mac: HashSet::new(),
         mac_note: String::new(),
@@ -1578,8 +1596,13 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
 
                 feedback.update(&w, now);
-                if w.get_panel() == 0 && frames.is_multiple_of(4) {
-                    artwork.update(&w, &state.borrow());
+                stem_bank.update(&w, &loaded, now);
+                if frames.is_multiple_of(4) {
+                    if w.get_panel() == 0 {
+                        artwork.update(&w, &state.borrow());
+                    } else {
+                        artwork.pause();
+                    }
                 }
                 if now >= next_timer_tick {
                     let seconds = elapsed as i32;
@@ -1596,8 +1619,21 @@ fn main() -> Result<(), slint::PlatformError> {
 
                 // A folder just picked: list its tracks.
                 if let Some(picked) = folder::take_picked() {
-                    state.borrow_mut().folder = picked;
-                    w.set_panel(0);
+                    // Clear old paths immediately. A LOAD while the next scan
+                    // is in flight must never target the previous volume.
+                    {
+                        let mut s = state.borrow_mut();
+                        s.folder = picked;
+                        s.listing = library::Listing::default();
+                        s.tracks.clear();
+                        s.analysis.clear();
+                        s.lists = None;
+                        s.cloud.clear();
+                        s.status = None;
+                        s.mac_note.clear();
+                        show_library(&w, &s);
+                    }
+                    w.invoke_source_open();
                     scan(window_weak.clone(), state.clone(), None);
                 }
                 // Every few seconds: the iCloud tracks that have arrived.
@@ -1813,13 +1849,6 @@ fn main() -> Result<(), slint::PlatformError> {
                         }
                     };
                     let source = match path_of(track) {
-                        Some(p)
-                            if p.parent()
-                                .and_then(std::path::Path::file_name)
-                                .is_some_and(|name| name == "Practice") =>
-                        {
-                            "DEMO".into()
-                        }
                         Some(p) if p.starts_with(&s.folder) => w.get_source_name(),
                         _ => "Files".into(),
                     };

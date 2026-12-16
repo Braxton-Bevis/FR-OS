@@ -5,6 +5,14 @@ use std::path::PathBuf;
 
 pub type Volumes = BTreeMap<PathBuf, String>;
 
+/// Prefer the actual volume label for removable media. iCloud and local
+/// folders should retain their own names instead of the system data volume.
+pub fn label(external: bool, volume: Option<String>, folder: Option<String>) -> Option<String> {
+    volume
+        .filter(|name| external && !name.trim().is_empty())
+        .or_else(|| folder.filter(|name| !name.trim().is_empty()))
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Change {
     Attached(String),
@@ -86,6 +94,16 @@ mod tests {
 
     fn connected() -> Option<Volumes> {
         Some([(PathBuf::from("/test"), "MUSIC".into())].into())
+    }
+
+    #[test]
+    fn names_distinguish_the_usb_volume_from_a_folder() {
+        let usb = Some("MY DJ USB".into());
+        let music = Some("Contents".into());
+        assert_eq!(label(true, usb.clone(), music.clone()), usb);
+        assert_eq!(label(false, Some("Data".into()), music.clone()), music);
+        assert_eq!(label(true, Some("  ".into()), music.clone()), music);
+        assert_eq!(label(true, None, None), None);
     }
 
     #[test]

@@ -67,6 +67,7 @@ fn deck_layers_transport_library_and_displays() {
     let _engine = Engine::new(&reg, 48000.);
     let decks: [_; 4] = std::array::from_fn(|d| DeckControls::new(&reg, d));
     let layers = Layers::new(&reg);
+    let view = reg.toggle("[Master]", "maximize_library");
     let mut map = controller(&reg);
     for d in 0..4u8 {
         map.receive(&[0x90 + d, 0x08, 127]);
@@ -83,9 +84,16 @@ fn deck_layers_transport_library_and_displays() {
     press(&mut map, 0x9f, 0x1b);
     assert_eq!(reg.free("[Library]", "AutoDjAddBottom").get(), 1.);
 
+    press(&mut map, 0x9f, 0x0e);
+    assert!(view.get_bool());
+    press(&mut map, 0x9f, 0x0e);
+    assert!(!view.get_bool());
+
     let ch = |key| reg.get("[Channel1]", key).unwrap();
+    map.take_output();
     press(&mut map, 0x90, 0x02);
     assert!(ch("sync_enabled").get_bool());
+    assert!(map.take_output().contains(&vec![0x90, 0x02, 127]));
     map.receive(&[0x90, 0x20, 127]);
     for (note, column) in [(0x13, 15.), (0x12, 2.), (0x1e, 20.), (0x14, 1.)] {
         press(&mut map, 0x9f, note);
@@ -93,9 +101,16 @@ fn deck_layers_transport_library_and_displays() {
     }
     press(&mut map, 0x90, 0x03);
     assert!(!ch("sync_enabled").get_bool());
+    assert!(map.take_output().contains(&vec![0x90, 0x02, 0]));
     let before = ch("quantize").get_bool();
     press(&mut map, 0x94, 0x04);
+    assert!(ch("slip_enabled").get_bool());
+    assert_eq!(ch("quantize").get_bool(), before);
+    map.receive(&[0x94, 0x04, 127]);
+    map.poll(Instant::now() + Duration::from_millis(600));
+    map.receive(&[0x84, 0x04, 0]);
     assert_ne!(ch("quantize").get_bool(), before);
+    assert!(ch("slip_enabled").get_bool());
     ch("rateRange").set(0.1);
     press(&mut map, 0x90, 0x2b);
     assert_eq!(ch("rate_range_set").get(), 0.16);
@@ -117,6 +132,45 @@ fn deck_layers_transport_library_and_displays() {
             "SysEx field {kind}"
         );
     }
+    map.shutdown();
+    assert!(map.errors().is_empty(), "{:?}", map.errors());
+}
+
+#[test]
+fn slip_stem_buttons_follow_prepared_parts_and_restore_fx() {
+    let reg = ControlRegistry::new();
+    let _engine = Engine::new(&reg, 48_000.);
+    let mode = reg.free("[Channel1]", "stem_mode");
+    let prepare = reg.free("[Channel1]", "prepare_stems");
+    let mut map = controller(&reg);
+    let muted = |n| {
+        reg.get(&format!("[Channel1_Stem{n}]"), "mute")
+            .unwrap()
+            .get_bool()
+    };
+    press(&mut map, 0x90, 0x1f);
+    assert!(mode.get_bool() && prepare.get_bool());
+    press(&mut map, 0x98, 0x00);
+    assert!(!muted(4));
+    // Simulate ready parts without loading a separation model in tests.
+    reg.get("[Channel1]", "stem_count").unwrap().set(5.);
+    map.take_output();
+    map.poll(Instant::now());
+    assert!(map.take_output().contains(&vec![0x98, 0x00, 127]));
+    for (note, part) in [(0, 4), (1, 3), (2, 2), (4, 1)] {
+        press(&mut map, 0x98, note);
+        assert!(muted(part));
+    }
+    assert!(muted(5));
+    let fx = reg
+        .get("[EffectRack1_EffectUnit1_Effect1]", "enabled")
+        .unwrap();
+    let before = fx.get_bool();
+    press(&mut map, 0x90, 0x1f);
+    assert!(!mode.get_bool());
+    press(&mut map, 0x98, 0x00);
+    assert_ne!(fx.get_bool(), before);
+    assert!(muted(4));
     map.shutdown();
     assert!(map.errors().is_empty(), "{:?}", map.errors());
 }
@@ -198,9 +252,12 @@ fn slicer_and_saved_loops_reach_the_audio_engine() {
     press(&mut map, 0x94, 0x10);
     run();
     assert_eq!(ch("slicer_enabled"), 0.);
+    map.take_output();
     press(&mut map, 0x94, 0x17);
     run();
     assert_eq!(ch("loop_enabled"), 1.);
+    map.poll(Instant::now());
+    assert!(map.take_output().contains(&vec![0x94, 0x17, 12]));
     let length = ch("loop_end_position") - ch("loop_start_position");
     assert!(
         (length - 2.).abs() < 1e-6,
@@ -211,6 +268,8 @@ fn slicer_and_saved_loops_reach_the_audio_engine() {
     run();
     assert_eq!(ch("hotcue_9_enabled"), 1.);
     assert!(ch("hotcue_9_endposition") > ch("hotcue_9_position"));
+    map.poll(Instant::now());
+    assert!(map.take_output().contains(&vec![0x94, 0x14, 12]));
     press(&mut map, 0x94, 0x1c);
     run();
     assert_eq!(ch("hotcue_9_enabled"), 0.);

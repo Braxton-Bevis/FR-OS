@@ -157,25 +157,42 @@ NS6II.Deck = function(channelOffset) {
         }
     };
 
-    // A tap toggles Slip. While held, the platter slides the beat grid.
+    // SLIP selects the top-row stem layer. SLIP + wheel still slides
+    // the grid. Shift + SLIP taps toggle Slip, holds toggle Quantize.
     this.slip = new components.Button({
         midi: [0x90 + channelOffset, 0x1F],
-        outKey: "slip_enabled",
+        outKey: "stem_mode",
+        off: 0,
         input: function(channel, control, value, status) {
-            const down = this.isPress(channel, control, value, status);
-            if (control === 0x04) {
-                if (down) {
-                    engine.setValue(theDeck.group, "quantize", !engine.getValue(theDeck.group, "quantize"));
+            if (this.isPress(channel, control, value, status)) {
+                if (this.held || this.timer) {
+                    return;
                 }
-            } else if (down) {
-                this.held = true;
-                this.moved = false;
+                if (control === 0x04) {
+                    this.timer = engine.beginTimer(550, () => {
+                        this.timer = undefined;
+                        engine.setValue(theDeck.group, "quantize", !engine.getValue(theDeck.group, "quantize"));
+                    }, true);
+                } else {
+                    this.held = true;
+                    this.moved = false;
+                }
+            } else if (this.timer) {
+                engine.stopTimer(this.timer);
+                this.timer = undefined;
+                engine.setValue(theDeck.group, "slip_enabled", !engine.getValue(theDeck.group, "slip_enabled"));
             } else if (this.held) {
-                if (!this.moved) {
-                    engine.setValue(theDeck.group, "slip_enabled", !this.outGetValue());
-                }
                 this.held = false;
+                if (!this.moved) {
+                    NS6II.EffectUnits[1 + channelOffset % 2].toggleStems(channelOffset);
+                }
             }
+        },
+        shutdown: function() {
+            if (this.timer) {
+                engine.stopTimer(this.timer);
+            }
+            this.send(0);
         },
     });
 
@@ -336,15 +353,20 @@ NS6II.Deck = function(channelOffset) {
     this.sync = new components.Button({
         midi: [0x90 + channelOffset, 0x02],
         outKey: "sync_enabled",
+        off: 0,
+        sendShifted: true,
+        shiftControl: true,
+        shiftOffset: 1,
         input: function(channel, control, value, status) {
-            if (!this.isPress(channel, control, value, status)) {
-                return;
+            if (this.isPress(channel, control, value, status)) {
+                const sync = control !== 0x03;
+                if (sync) {
+                    engine.setValue(theDeck.group, "beatsync", 1);
+                }
+                engine.setValue(theDeck.group, "sync_enabled", sync);
             }
-            const sync = control !== 0x03;
-            if (sync) {
-                engine.setValue(theDeck.group, "beatsync", 1);
-            }
-            engine.setValue(theDeck.group, "sync_enabled", sync);
+            // Reassert on key-up, including a re-sync with no state change.
+            this.trigger();
         },
     });
 
@@ -794,8 +816,10 @@ NS6II.PadModeContainers.LoopAuto = function(channelOffset) {
     this.constructPads(i =>
         new NS6II.Pad({
             midi: [0x90 + channelOffset, 0x14 + i],
-            on: NS6II.PAD_COLORS.RED.FULL,
-            off: NS6II.PAD_COLORS.RED.DIMM,
+            // Beatloop indicators follow the engine even for touch-screen
+            // loops, resizing and reloop. Contrast the active length by hue.
+            on: NS6II.PAD_COLORS.GREEN.FULL,
+            off: NS6II.PAD_COLORS.RED.DIMMER,
             // key is set by changeLoopSize()
         })
     );
@@ -952,7 +976,7 @@ NS6II.PadModeContainers.SavedLoops = function(channelOffset, group, bank) {
                 inKey: ["loop_in", "loop_out", "reloop_toggle", "saved_loop_activate"][i - 4],
                 outKey: i === 4 ? "loop_in_pending" : "loop_enabled",
                 on: NS6II.PAD_COLORS.GREEN.FULL,
-                off: NS6II.PAD_COLORS.GREEN.DIMM,
+                off: NS6II.PAD_COLORS.OFF,
                 input: function(channel, control, value, status) {
                     if (i === 7 && this.isPress(channel, control, value, status)) {
                         const start = engine.getValue(group, "loop_start_position");
@@ -970,9 +994,24 @@ NS6II.PadModeContainers.SavedLoops = function(channelOffset, group, bank) {
         const prefix = "hotcue_" + (9 + bank * 4 + i);
         return new NS6II.Pad({
             midi: midi,
-            outKey: prefix + "_status",
-            on: NS6II.PAD_COLORS.BLUE.FULL,
-            off: NS6II.PAD_COLORS.BLUE.DIMM,
+            // A matching saved loop glows green. Follow both boundaries
+            // so resizing or moving a running loop clears its highlight.
+            connect: function() {
+                this.connections = [prefix + "_enabled", prefix + "_position", prefix + "_endposition",
+                    "loop_enabled", "loop_start_position", "loop_end_position"].map(key =>
+                    engine.makeConnection(group, key, () => this.trigger()));
+            },
+            trigger: function() {
+                const read = key => engine.getValue(group, key);
+                const start = read(prefix + "_position");
+                const end = read(prefix + "_endposition");
+                const saved = read(prefix + "_enabled") && end > start;
+                const active = saved && read("loop_enabled") &&
+                    Math.abs(read("loop_start_position") - start) < 0.001 &&
+                    Math.abs(read("loop_end_position") - end) < 0.001;
+                this.send(active ? NS6II.PAD_COLORS.GREEN.FULL :
+                    saved ? NS6II.PAD_COLORS.BLUE.FULL : NS6II.PAD_COLORS.OFF);
+            },
             input: function(channel, control, value, status) {
                 if (!this.isPress(channel, control, value, status)) {
                     if (this.held) {
@@ -1434,15 +1473,24 @@ NS6II.BrowseSection = function() {
         group: toggle ? "[Master]" : "[Library]",
         inKey: key,
         outKey: key,
-        type: toggle ? components.Button.prototype.types.toggle : components.Button.prototype.types.push,
+        off: toggle ? 0 : components.Button.prototype.off,
         input: function(channel, control, value, status, group) {
             const pressed = this.isPress(channel, control, value, status);
-            if (control === shiftedNote || NS6II.mixer.isShifted) {
+            if (control === shiftedNote || (!toggle && NS6II.mixer.isShifted)) {
                 // Sorting by BPM must not darken VIEW while the library is open.
                 this.output(pressed || (toggle && this.outGetValue() > 0));
                 if (pressed) {
                     engine.setValue("[Library]", "sort_column_toggle", column);
                 }
+                return;
+            }
+            if (toggle) {
+                // The dedicated VIEW note stays usable after a lost Shift
+                // release. Read the shared state, including touch changes.
+                if (pressed) {
+                    this.inToggle();
+                }
+                this.trigger();
                 return;
             }
             components.Button.prototype.input.call(this, channel, control, value, status, group);
@@ -1494,11 +1542,15 @@ NS6II.deckWatcherInput = function(midichannel, _control, _value, _status, _group
     fromDeck.pitch.disconnect();
     toDeck.pitch.connect();
     toDeck.takeoverLeds.trigger();
+    NS6II.EffectUnits[1 + deck % 2].selectDeck(deck);
 };
 
-NS6II.PCSelectorInput = function(_midichannel, _control, value, _status, _group) {
-    if (value > 0) {
+NS6II.PCSelectorInput = function(_midichannel, control, value, status, _group) {
+    if (status === 0x9F && value > 0) {
         NS6II.mixer.splitCue.invertNext();
+        // PC1/PC2 handoff can clear lamps without changing any engine value.
+        NS6II.EffectUnits[control === 0x3C ? 1 : 2].refreshLamps();
+        NS6II.mixer.browseSection.view.trigger();
     }
 };
 
@@ -1543,6 +1595,100 @@ NS6II.FxBank = function(bank) {
     this.knobs = [];
     this.enableButtons = [];
     this.fxCaps = [];
+    // Physical FX1 / FX2 / FX3 / TAP become vocal / instrumental /
+    // bass / drums. The optional fifth stem is the upper drum band.
+    const layerKey = bank === 1 ? "deck3" : "deck4";
+    const deckIndex = upper => bank - 1 + (upper ? 2 : 0);
+    let deck = deckIndex(engine.getValue("[Controller]", layerKey));
+    const deckGroup = () => NS6II.decks[deck].group;
+    const stemGroup = (index, stem) => "[Channel" + (index + 1) + "_Stem" + stem + "]";
+    const parts = n => {
+        const count = engine.getValue(deckGroup(), "stem_count");
+        if (count < 4) {
+            return [];
+        }
+        return n === 4 && count >= 5 ? [1, 5] : [5 - n];
+    };
+    const audible = n => parts(n).some(stem => !engine.getValue(stemGroup(deck, stem), "mute"));
+    let stemMode = false;
+    const lamp = n => function(value) {
+        return stemMode ? (audible(n) ? 127 : 0) : components.Button.prototype.outValueScale.call(this, value);
+    };
+    const refresh = () => {
+        unit.enableButtons.forEach(button => button.trigger());
+        unit.effectFocusButton.output(unit.single);
+    };
+    const togglePart = n => {
+        const mute = audible(n);
+        for (const stem of parts(n)) {
+            const target = stemGroup(deck, stem);
+            engine.setValue(target, "mute", mute);
+            if (!mute) {
+                engine.setValue("[QuickEffectRack1_" + target + "]", "enabled", 0);
+            }
+        }
+        refresh();
+    };
+    this.refreshLamps = () => {
+        const selected = NS6II.decks[deck];
+        selected.sync.trigger();
+        selected.slip.trigger();
+        selected.padUnit.padsContainer.pads.forEach(pad => pad.trigger());
+        refresh();
+    };
+    this.selectDeck = index => {
+        if (index !== deck) {
+            if (stemMode) {
+                engine.setValue(deckGroup(), "stem_mode", 0);
+                NS6II.decks[deck].slip.trigger();
+            }
+            deck = index;
+            engine.setValue(deckGroup(), "stem_mode", stemMode);
+        }
+        unit.refreshLamps();
+    };
+    this.toggleStems = index => {
+        if (deck !== index) {
+            unit.selectDeck(index);
+        }
+        stemMode = !stemMode;
+        if (stemMode) {
+            unit.fxCaps.forEach(cap => cap.release());
+            unit.effectFocusButton.cancelTap();
+            // The tablet queues fast preparation and reports readiness via stem_count.
+            if (engine.getValue(deckGroup(), "stem_count") === 0) {
+                engine.setValue(deckGroup(), "prepare_stems", 1);
+            }
+        }
+        engine.setValue(deckGroup(), "stem_mode", stemMode);
+        NS6II.decks[deck].slip.trigger();
+        refresh();
+    };
+    const watches = [engine.makeConnection("[Controller]", layerKey, upper => {
+        const index = deckIndex(upper);
+        if (index !== deck) {
+            unit.selectDeck(index);
+        }
+    })];
+    for (const index of [bank - 1, bank + 1]) {
+        const refreshActive = () => {
+            if (stemMode && deck === index) {
+                refresh();
+            }
+        };
+        watches.push(engine.makeConnection(NS6II.decks[index].group, "stem_count", refreshActive));
+        for (let stem = 1; stem <= 5; stem++) {
+            watches.push(engine.makeConnection(stemGroup(index, stem), "mute", refreshActive));
+        }
+    }
+    this.shutdown = () => {
+        watches.forEach(connection => connection.disconnect());
+        if (stemMode) {
+            engine.setValue(deckGroup(), "stem_mode", 0);
+        }
+        unit.effectFocusButton.cancelTap();
+        components.ComponentContainer.prototype.shutdown.call(unit);
+    };
     this.enableOnChannelButtons = new components.ComponentContainer();
     for (let channel = 1; channel <= 4; channel++) {
         const key = "Channel" + channel;
@@ -1555,15 +1701,18 @@ NS6II.FxBank = function(bank) {
     }
     for (let n = 1; n <= 3; n++) {
         this.fxCaps[n] = NS6II.Touch([note, 0x1F + n], slot(n), "enabled",
-            () => NS6II.knobCapBehavior.state > 0 && !unit.isShifted && (!unit.single || n === 1));
+            () => NS6II.knobCapBehavior.state > 0 && !stemMode && !unit.isShifted && (!unit.single || n === 1));
         this.enableButtons[n] = new components.Button({
             midi: [note, n - 1],
             group: slot(n),
             key: "enabled",
+            outValueScale: lamp(n),
             input: function(channel, control, value, status) {
                 if (this.isPress(channel, control, value, status)) {
                     if (control >= 0x0B) {
                         engine.setValue(this.group, "next_effect", 1);
+                    } else if (stemMode) {
+                        togglePart(n);
                     } else {
                         this.inToggle();
                     }
@@ -1608,14 +1757,20 @@ NS6II.FxBank = function(bank) {
     };
     this.effectFocusButton = new components.Button({
         midi: [note, 0x04],
+        outValueScale: lamp(4),
+        cancelTap: function() {
+            if (this.timer) {
+                engine.stopTimer(this.timer);
+                this.timer = undefined;
+            }
+        },
         input: function(channel, control, value, status) {
             if (!this.isPress(channel, control, value, status)) {
-                if (this.timer) {
-                    engine.stopTimer(this.timer);
-                    this.timer = undefined;
-                }
+                this.cancelTap();
             } else if (unit.isShifted) {
                 setSingle(!unit.single);
+            } else if (stemMode) {
+                togglePart(4);
             } else {
                 engine.setValue(group, "bpm_tap", 1);
                 this.timer = engine.beginTimer(500, () => {

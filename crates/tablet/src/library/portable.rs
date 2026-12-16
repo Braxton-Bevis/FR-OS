@@ -3,7 +3,10 @@
 //! The DeviceSQL offsets and live page walk follow fros/export_index.py.
 //! No file is opened from a path supplied by a playlist or an index.
 
-use std::collections::{HashMap, HashSet};
+#[path = "export_db.rs"]
+mod export_db;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +14,8 @@ use std::path::{Path, PathBuf};
 pub struct Tags {
     pub title: String,
     pub artist: String,
+    pub album: String,
+    pub genre: String,
     pub bpm: f64,
     pub key: String,
 }
@@ -27,6 +32,8 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Sources {
     pub tags: HashMap<usize, Tags>,
+    pub analysis: HashMap<PathBuf, PathBuf>,
+    pub engine: Vec<Entry>,
     pub rekordbox: Vec<Entry>,
     pub local: Vec<Entry>,
     pub note: String,
@@ -56,6 +63,7 @@ pub fn sort_key(name: &str) -> String {
 
 struct Files<'a> {
     root: &'a Path,
+    paths: &'a [PathBuf],
     exact: HashMap<&'a Path, usize>,
     folded: HashMap<String, Option<usize>>,
 }
@@ -75,6 +83,7 @@ impl<'a> Files<'a> {
         }
         Self {
             root,
+            paths: files,
             exact,
             folded,
         }
@@ -138,6 +147,16 @@ impl<'a> Files<'a> {
             })
         };
         lookup(&relative).or_else(|| {
+            // Some HFS+ exports hide PIONEER even though the stored analysis
+            // paths retain the plain name. Resolve only enumerated entries.
+            let mut components = relative.components();
+            let first = components.next()?.as_os_str();
+            if first.eq_ignore_ascii_case("PIONEER") {
+                return lookup(&Path::new(".PIONEER").join(components.as_path()));
+            }
+            if first.eq_ignore_ascii_case(".PIONEER") {
+                return lookup(&Path::new("PIONEER").join(components.as_path()));
+            }
             // A playlist copied inside Contents may still use /Contents/...
             // Match its first component without probing a sibling of the grant.
             if !self.root.file_name()?.eq_ignore_ascii_case("Contents") {
@@ -173,8 +192,9 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
     }
     let files = Files::new(root, audio);
     let mut notes = Vec::new();
-    let mut one_library = false;
-    let mut has_pdb = false;
+    // For each exported tree, try its newer database before its legacy
+    // sibling. Detect nested exports without scanning outside the grant.
+    let mut exports: BTreeMap<(PathBuf, bool), [Option<&Path>; 2]> = BTreeMap::new();
     let mut budget = 16 * 1024 * 1024;
     let mut skipped = 0;
     for file in sidecars {
@@ -183,25 +203,36 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
         };
         let name = rel.to_string_lossy();
         let lower = name.to_ascii_lowercase().replace('\\', "/");
-        match lower.trim_start_matches('.') {
-            "pioneer/rekordbox/export.pdb" if !has_pdb => {
-                match read_limited(file, 128 * 1024 * 1024)
-                    .and_then(|data| Device::parse(&data)?.resolve(&files))
-                {
-                    Ok(index) => {
-                        has_pdb = true;
-                        let lists = index.rekordbox.iter().filter(|entry| !entry.folder).count();
-                        notes.push(format!(
-                            "rekordbox · {lists} playlists · {} matched tracks",
-                            index.tags.len()
-                        ));
-                        result.tags = index.tags;
-                        result.rekordbox = index.rekordbox;
-                    }
-                    Err(why) => notes.push(format!("export.pdb · {why} · using folders")),
+        match lower.rsplit('/').next().unwrap_or("") {
+            "export.pdb" | "exportlibrary.db" | "m.db" => {
+                let Some(container) = file.parent() else {
+                    continue;
+                };
+                let Some(vendor) = container.parent() else {
+                    continue;
+                };
+                let Some(base) = vendor.parent().filter(|base| base.starts_with(root)) else {
+                    continue;
+                };
+                let engine = lower.ends_with("/m.db");
+                let Some(parent) = container.file_name() else {
+                    continue;
+                };
+                let Some(dir) = vendor.file_name() else {
+                    continue;
+                };
+                let valid = if engine {
+                    dir.eq_ignore_ascii_case("Engine Library")
+                        && parent.eq_ignore_ascii_case("Database2")
+                } else {
+                    (dir.eq_ignore_ascii_case("PIONEER") || dir.eq_ignore_ascii_case(".PIONEER"))
+                        && parent.eq_ignore_ascii_case("rekordbox")
+                };
+                if valid {
+                    let slot = usize::from(lower.ends_with(".pdb"));
+                    exports.entry((base.to_owned(), engine)).or_default()[slot] = Some(file);
                 }
             }
-            "pioneer/rekordbox/exportlibrary.db" => one_library = true,
             _ if lower.ends_with(".m3u") || lower.ends_with(".m3u8") => {
                 if budget == 0 {
                     skipped += 1;
@@ -240,8 +271,75 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
             _ => {}
         }
     }
-    if one_library && !has_pdb {
-        notes.push("OneLibrary unsupported · using folders".into());
+    let count = exports.len();
+    for ((base, engine), candidates) in exports.into_iter().take(16) {
+        let audio_index = Files::new(&base, audio);
+        let analysis_index = Files::new(&base, sidecars);
+        let mut errors = Vec::new();
+        let mut selected = None;
+        for (slot, path) in candidates.into_iter().enumerate() {
+            let Some(path) = path else { continue };
+            let (name, device) = if slot == 1 {
+                (
+                    "rekordbox",
+                    read_limited(path, 128 * 1024 * 1024).and_then(|data| Device::parse(&data)),
+                )
+            } else {
+                (
+                    if engine { "Engine DJ" } else { "OneLibrary" },
+                    export_db::read(path, engine),
+                )
+            };
+            match device.and_then(|db| db.resolve(&audio_index, &analysis_index)) {
+                Ok(index) if !index.tags.is_empty() => {
+                    let populated = index.rekordbox.iter().any(|p| !p.tracks.is_empty());
+                    if selected.is_none() || populated {
+                        selected = Some((name, index));
+                    }
+                    if populated {
+                        break;
+                    }
+                }
+                Ok(_) => errors.push(format!("{name} · no matching files")),
+                Err(why) => errors.push(format!("{name} · {why}")),
+            }
+        }
+        let Some((name, mut index)) = selected else {
+            notes.push(format!("{} · using folders", errors.join(" · ")));
+            continue;
+        };
+        let lists = index.rekordbox.iter().filter(|entry| !entry.folder).count();
+        notes.push(format!(
+            "{name} · {lists} playlists · {} matched tracks",
+            index.tags.len()
+        ));
+        let target = if engine {
+            &mut result.engine
+        } else {
+            &mut result.rekordbox
+        };
+        let prefix = base.strip_prefix(root).unwrap_or(&base).to_string_lossy();
+        if !prefix.is_empty() && !index.rekordbox.is_empty() {
+            target.push(Entry {
+                key: format!("export:{name}:{prefix}"),
+                name: prefix.to_string(),
+                folder: true,
+                depth: 1,
+                ..Default::default()
+            });
+        }
+        for entry in &mut index.rekordbox {
+            entry.depth += i32::from(!prefix.is_empty());
+            entry.key = format!("{}:{name}:{prefix}", entry.key);
+        }
+        target.extend(index.rekordbox);
+        result.analysis.extend(index.analysis);
+        for (id, tags) in index.tags {
+            result.tags.entry(id).or_insert(tags);
+        }
+    }
+    if count > 16 {
+        notes.push("Only the first 16 exports were read".into());
     }
     if !result.local.is_empty() {
         result.local.sort_by_cached_key(|p| sort_key(&p.name));
@@ -292,8 +390,11 @@ fn string(row: &[u8], offset: usize) -> Result<String> {
 
 struct Song {
     path: String,
+    analysis: String,
     title: String,
     artist: u32,
+    album: u32,
+    genre: u32,
     key: u32,
     bpm: f64,
 }
@@ -301,7 +402,10 @@ struct Song {
 #[derive(Default)]
 struct Device {
     tracks: HashMap<u32, Song>,
+    direct: HashMap<u32, [String; 4]>,
     artists: HashMap<u32, String>,
+    albums: HashMap<u32, String>,
+    genres: HashMap<u32, String>,
     keys: HashMap<u32, String>,
     // Playlists grouped by parent, including folders.
     children: HashMap<u32, Vec<(u32, Entry)>>,
@@ -325,7 +429,7 @@ impl Device {
         for table in 0..tables {
             let offset = 28 + 16 * table;
             let kind = word(data, offset)?;
-            if !matches!(kind, 0 | 2 | 5 | 7 | 8) {
+            if !matches!(kind, 0..=3 | 5 | 7 | 8) {
                 continue;
             }
             let mut page = word(data, offset + 8)?;
@@ -383,11 +487,25 @@ impl Device {
                 let track = Song {
                     path: string(row, u16_at(row, 134)?)?,
                     title: string(row, u16_at(row, 128)?)?,
+                    analysis: string(row, u16_at(row, 122)?).unwrap_or_default(),
                     artist: word(row, 68)?,
+                    album: word(row, 64)?,
+                    genre: word(row, 60)?,
                     key: word(row, 32)?,
                     bpm: word(row, 56)? as f64 / 100.,
                 };
                 self.tracks.insert(id, track);
+            }
+            1 => {
+                self.genres.insert(word(row, 0)?, string(row, 4)?);
+            }
+            3 => {
+                let offset = if u16_at(row, 0)? & 4 != 0 {
+                    u16_at(row, 22)?
+                } else {
+                    *row.get(21).ok_or("short album")? as usize
+                };
+                self.albums.insert(word(row, 12)?, string(row, offset)?);
             }
             2 => {
                 let offset = if u16_at(row, 0)? & 4 != 0 {
@@ -422,7 +540,7 @@ impl Device {
         Ok(())
     }
 
-    fn resolve(mut self, files: &Files) -> Result<Sources> {
+    fn resolve(mut self, files: &Files, analysis: &Files) -> Result<Sources> {
         let mut result = Sources::default();
         let mut ids = HashMap::new();
         for (id, song) in self.tracks {
@@ -430,12 +548,26 @@ impl Device {
                 continue;
             };
             ids.insert(id, file);
+            if let Some(sidecar) = analysis.find(Path::new(""), &song.analysis) {
+                let path = &analysis.paths[sidecar];
+                if path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dat"))
+                {
+                    result
+                        .analysis
+                        .insert(files.paths[file].clone(), path.clone());
+                }
+            }
+            let [artist, album, genre, key] = self.direct.remove(&id).unwrap_or_default();
             result.tags.insert(
                 file,
                 Tags {
                     title: song.title,
-                    artist: self.artists.get(&song.artist).cloned().unwrap_or_default(),
-                    key: self.keys.get(&song.key).cloned().unwrap_or_default(),
+                    artist: self.artists.get(&song.artist).cloned().unwrap_or(artist),
+                    album: self.albums.get(&song.album).cloned().unwrap_or(album),
+                    genre: self.genres.get(&song.genre).cloned().unwrap_or(genre),
+                    key: self.keys.get(&song.key).cloned().unwrap_or(key),
                     bpm: song.bpm,
                 },
             );
@@ -522,6 +654,10 @@ mod tests {
             text(&mut row, title);
             row[134] = row.len() as u8;
             text(&mut row, path);
+            if id == 1 {
+                row[122] = row.len() as u8;
+                text(&mut row, "/PIONEER/USBANLZ/000/ANLZ0000.DAT");
+            }
             row
         };
         page(
@@ -577,10 +713,12 @@ mod tests {
     fn device_sql_maps_folders_metadata_and_order_including_repeats() {
         let root = Path::new("/usb");
         let files = [root.join("Contents/a.wav"), root.join("Contents/B.wav")];
+        let analysis = [root.join(".PIONEER/USBANLZ/000/ANLZ0000.DAT")];
         let db = Device::parse(&fixture())
             .unwrap()
-            .resolve(&Files::new(root, &files))
+            .resolve(&Files::new(root, &files), &Files::new(root, &analysis))
             .unwrap();
+        assert_eq!(db.analysis[&files[0]], analysis[0]);
         assert_eq!(db.tags[&0].artist, "Artist");
         assert_eq!(db.tags[&0].key, "Am");
         assert_eq!(db.tags[&0].bpm, 125.5);
@@ -611,7 +749,10 @@ mod tests {
         put(&mut data, 4 * 512 + 40 + 27, 10);
         assert!(Device::parse(&data)
             .unwrap()
-            .resolve(&Files::new(Path::new("/"), &[]))
+            .resolve(
+                &Files::new(Path::new("/"), &[]),
+                &Files::new(Path::new("/"), &[])
+            )
             .is_err());
     }
 
@@ -623,7 +764,7 @@ mod tests {
         let files = [root.join("Contents/A.wav"), root.join("Contents/B.wav")];
         let db = Device::parse(&data)
             .unwrap()
-            .resolve(&Files::new(root, &files))
+            .resolve(&Files::new(root, &files), &Files::new(root, &[]))
             .unwrap();
         assert_eq!(db.rekordbox[2].tracks, [1, 1]);
         assert_eq!(string(&[0x90, 8, 0, 0, 0xe9, 0, 0, 0], 0).unwrap(), "é");
@@ -671,7 +812,7 @@ mod tests {
         assert!(result.rekordbox.is_empty());
         assert_eq!(result.local[0].tracks, [0]);
         assert!(result.note.contains("using folders"));
-        assert!(result.note.contains("OneLibrary unsupported"));
+        assert!(result.note.contains("OneLibrary"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

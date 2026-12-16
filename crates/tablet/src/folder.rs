@@ -13,6 +13,23 @@ use std::sync::Mutex;
 /// A folder the picker returned, waiting for the frame timer.
 static PICKED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
+/// The label belongs to the granted URL. Read it during selection or
+/// restoration so a frame never waits on an external volume metadata call.
+static SOURCE_LABEL: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+
+pub fn source_name(path: &Path) -> String {
+    SOURCE_LABEL
+        .lock()
+        .ok()
+        .and_then(|value| {
+            value
+                .as_ref()
+                .filter(|(folder, _)| folder == path)
+                .map(|(_, name)| name.clone())
+        })
+        .unwrap_or_else(|| crate::folder_name(path))
+}
+
 /// Takes the folder the user just picked, if any.
 pub fn take_picked() -> Option<PathBuf> {
     PICKED.lock().ok()?.take()
@@ -45,6 +62,8 @@ pub fn placeholder_for(path: &Path) -> Option<PathBuf> {
 /// the chosen tree. Never probe a sibling of a selected Contents folder.
 pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
     let mut playlists = Vec::new();
+    let mut local_lists = 0;
+    let mut analyses = 0;
     let mut files = Vec::new();
     let mut cloud = Vec::new();
     let mut stack = vec![(dir.to_path_buf(), 0)];
@@ -59,7 +78,7 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
                 cloud.push(real.clone());
                 files.push(real);
             } else if e.file_name().to_string_lossy().starts_with('.')
-                && !(depth == 0 && e.file_name().eq_ignore_ascii_case(".PIONEER"))
+                && !e.file_name().eq_ignore_ascii_case(".PIONEER")
             {
                 continue;
             } else if kind.is_dir() && depth < 12 {
@@ -71,12 +90,16 @@ pub fn audio_files(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>) {
                 files.push(path);
             } else if kind.is_file() {
                 let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                if (name == "export.pdb"
-                    || name == "exportlibrary.db"
-                    || (playlists.len() < 4096
-                        && (name.ends_with(".m3u") || name.ends_with(".m3u8"))))
+                let playlist = name.ends_with(".m3u") || name.ends_with(".m3u8");
+                let analysis = name.starts_with("anlz") && name.ends_with(".dat");
+                let database = matches!(name.as_str(), "export.pdb" | "exportlibrary.db" | "m.db");
+                if (database
+                    || (playlist && local_lists < 4096)
+                    || (analysis && analyses < opendj_engine::scan::MAX_FILES))
                     && !opendj_engine::scan::is_cloud_only(&path)
                 {
+                    local_lists += usize::from(playlist);
+                    analyses += usize::from(analysis);
                     playlists.push(path);
                 }
             }
@@ -115,9 +138,10 @@ mod ios {
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
     use objc2_foundation::{
         NSArray, NSData, NSFileManager, NSNumber, NSObject, NSObjectProtocol, NSString,
-        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLVolumeIsEjectableKey,
-        NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey, NSURLVolumeIsRemovableKey,
-        NSURLVolumeNameKey, NSVolumeEnumerationOptions, NSURL,
+        NSURLBookmarkCreationOptions, NSURLBookmarkResolutionOptions, NSURLLocalizedNameKey,
+        NSURLVolumeIsEjectableKey, NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey,
+        NSURLVolumeIsRemovableKey, NSURLVolumeLocalizedNameKey, NSURLVolumeNameKey,
+        NSVolumeEnumerationOptions, NSURL,
     };
     use objc2_ui_kit::{
         UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIViewController,
@@ -207,6 +231,30 @@ mod ios {
             Some(Self { url, path, scoped })
         }
 
+        /// File providers may use opaque component names for mount points.
+        /// Ask the granted URL itself for its volume label and display name.
+        fn remember_label(&self) -> String {
+            let text = |key: &NSString| {
+                let mut value = None;
+                // SAFETY: the requested display keys contain NSStrings.
+                unsafe { self.url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
+                value?.downcast::<NSString>().ok().map(|s| s.to_string())
+            };
+            // SAFETY: Foundation constants, immutable and available on iOS.
+            let name = unsafe {
+                let external = flag(&self.url, NSURLVolumeIsRemovableKey) == Some(true)
+                    || flag(&self.url, NSURLVolumeIsEjectableKey) == Some(true)
+                    || flag(&self.url, NSURLVolumeIsInternalKey) == Some(false);
+                let volume = text(NSURLVolumeLocalizedNameKey).or_else(|| text(NSURLVolumeNameKey));
+                super::drive::label(external, volume, text(NSURLLocalizedNameKey))
+            }
+            .unwrap_or_else(|| crate::folder_name(&self.path));
+            if let Ok(mut active) = super::SOURCE_LABEL.lock() {
+                *active = Some((self.path.clone(), name.clone()));
+            }
+            name
+        }
+
         fn readable(&self) -> bool {
             std::fs::read_dir(&self.path).is_ok()
         }
@@ -260,19 +308,21 @@ mod ios {
     pub fn restore() -> Option<PathBuf> {
         let access = Access::resolve()?;
         let path = access.path.clone();
+        access.remember_label();
         STARTUP.set(Some(access));
         Some(path)
     }
 
-    /// FileManager exposes some volume metadata even when a sandboxed app
-    /// cannot open the volume. No file paths are scanned before a user grant.
+    fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
+        let mut value = None;
+        // SAFETY: the given NSURL resource keys return boolean NSNumbers.
+        unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
+        Some(value?.downcast::<NSNumber>().ok()?.boolValue())
+    }
+
+    // Foundation documents nil outside macOS. Never rely on enumeration
+    // to reconnect an authorized source: the bookmark is checked separately.
     fn volumes() -> Option<Volumes> {
-        fn flag(url: &NSURL, key: &NSString) -> Option<bool> {
-            let mut value = None;
-            // SAFETY: the given NSURL resource keys return boolean NSNumbers.
-            unsafe { url.getResourceValue_forKey_error(&mut value, key) }.ok()?;
-            Some(value?.downcast::<NSNumber>().ok()?.boolValue())
-        }
         // SAFETY: public, immutable Foundation keys available since iOS 5.
         let (removable, ejectable, internal, local, label) = unsafe {
             (
@@ -341,7 +391,7 @@ mod ios {
                         return Some(Event::Notify(4, String::new()));
                     };
                     let saved = valid.save();
-                    self.name = crate::folder_name(&valid.path);
+                    self.name = valid.remember_label();
                     self.remembered = saved;
                     self.watch.reset();
                     let path = valid.path.clone();
@@ -361,7 +411,7 @@ mod ios {
             if self.access.is_none() && self.remembered {
                 self.access = Access::resolve();
                 if let Some(access) = self.access.as_ref() {
-                    self.name = crate::folder_name(&access.path);
+                    self.name = access.remember_label();
                 }
             }
             let readable = self
@@ -380,7 +430,12 @@ mod ios {
                     }
                     Some(Event::Notify(2, self.name.clone()))
                 }
-                Change::Recovered => Some(Event::Notify(3, self.name.clone())),
+                // A restored security scope authorizes a fresh scan. Deliver
+                // the resolved URL, since a USB remount can change its path.
+                Change::Recovered => self
+                    .access
+                    .as_ref()
+                    .map(|a| Event::Selected(a.path.clone(), self.remembered)),
             }
         }
     }
@@ -402,7 +457,7 @@ mod ios {
             let mut source = Source {
                 name: access
                     .as_ref()
-                    .map(|a| crate::folder_name(&a.path))
+                    .map(|a| super::source_name(&a.path))
                     .unwrap_or_default(),
                 access,
                 remembered,
@@ -421,7 +476,12 @@ mod ios {
                 let ui = w.global::<crate::SourceUi>();
                 if ui.get_mode() != 3 && ui.get_mode() != 2 {
                     ui.set_mode(0);
-                    ui.set_name("".into());
+                    let name = super::SOURCE_LABEL
+                        .lock()
+                        .ok()
+                        .and_then(|v| v.as_ref().map(|(_, name)| name.clone()))
+                        .unwrap_or_default();
+                    ui.set_name(name.into());
                 }
                 ui.set_shown(!ui.get_shown());
             }
@@ -454,7 +514,7 @@ mod ios {
                             }
                             Event::Selected(path, saved) => {
                                 ui.set_mode(if saved { 0 } else { 6 });
-                                ui.set_name(crate::folder_name(&path).into());
+                                ui.set_name(super::source_name(&path).into());
                                 ui.set_shown(!saved);
                                 if let Ok(mut picked) = super::PICKED.lock() {
                                     *picked = Some(path);
@@ -560,6 +620,36 @@ mod tests {
         );
         assert_eq!(placeholder_for(Path::new("/music/.notes.txt.icloud")), None);
         assert_eq!(placeholder_for(Path::new("/music/Song.mp3")), None);
+    }
+
+    #[test]
+    fn indexes_only_sidecars_and_tracks_in_the_selected_tree() {
+        let dir = std::env::temp_dir().join(format!("fr-os-device-{}", std::process::id()));
+        let contents = dir.join("Set/Contents");
+        let track = contents.join("song.mp3");
+        let playlist = contents.join("set.M3U8");
+        let export = dir.join("Set/.PIONEER/rekordbox/exportLibrary.db");
+        let old = export.with_file_name("export.pdb");
+        let analysis = dir.join("Set/.PIONEER/USBANLZ/000/ANLZ0000.DAT");
+        let engine = dir.join("Engine Library/Database2/m.db");
+        let ignored = contents.join("unrelated.dat");
+        for p in [
+            &track, &playlist, &export, &old, &analysis, &engine, &ignored,
+        ] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(export.parent().unwrap(), contents.join("link")).unwrap();
+        let (audio, _, sidecars) = audio_files(&contents);
+        assert_eq!(audio, std::slice::from_ref(&track));
+        assert_eq!(sidecars, std::slice::from_ref(&playlist));
+        let (audio, _, sidecars) = audio_files(&dir);
+        assert_eq!(audio, [track]);
+        let mut expected = vec![playlist, export, old, analysis, engine];
+        expected.sort();
+        assert_eq!(sidecars, expected);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

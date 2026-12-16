@@ -118,6 +118,15 @@ export component TabletLibrary inherits Rectangle {
         root.reveal-folder();
     }
 
+    public function close-search() {
+        keyboard.focus();
+        if search-box.text != "" || root.searching {
+            search-box.text = "";
+            root.search("");
+        }
+        root.search-open = false;
+    }
+
     public function focus-search() {
         root.browsing = false;
         root.search-open = true;
@@ -172,7 +181,7 @@ export component TabletLibrary inherits Rectangle {
             if !root.search-open: RowText {
                 x: header.back ? 60px : 13px;
                 width: parent.width - self.x - (header.folder ? 270px : root.browsing ? 199px : parent.width >= 785px ? 457px : 293px);
-                text: root.browsing ? root.names[root.section] : root.folder-name;
+                text: header.folder && root.source-name != "" ? root.source-name : root.browsing ? root.names[root.section] : root.folder-name;
                 font-size: 20px; font-weight: 600;
             }
             if !root.browsing && !root.search-open && header.width >= 785px: RowText {
@@ -200,9 +209,7 @@ export component TabletLibrary inherits Rectangle {
                 x: parent.width - 247px; width: 58px;
                 text: root.searching ? "END" : "DONE";
                 tap => {
-                    keyboard.focus();
-                    if search-box.text != "" { search-box.text = ""; root.search(""); }
-                    root.search-open = false;
+                    root.close-search();
                 }
             }
             if !root.browsing: BrowserButton {
@@ -390,7 +397,7 @@ export component TabletLibrary inherits Rectangle {
             }
             if root.folders.length == 0: RowText {
                 x: 14px; width: parent.width - 28px;
-                text: root.section == 4 ? "No playlists found. Choose a drive containing a rekordbox export or M3U playlists." : "No tracks in this category.";
+                text: root.section == 4 ? "No playlists found. Choose the USB root containing a OneLibrary, rekordbox, Engine DJ or M3U export." : "No tracks in this category.";
                 horizontal-alignment: center; color: #c9ccce; wrap: word-wrap;
             }
             if root.key-panel: Rectangle {

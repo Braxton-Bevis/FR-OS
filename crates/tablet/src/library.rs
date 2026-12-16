@@ -141,13 +141,14 @@ pub fn add_playlists(
         }
         note.push_str(&source.note);
     }
-    if source.rekordbox.is_empty() && source.local.is_empty() {
+    if source.rekordbox.is_empty() && source.local.is_empty() && source.engine.is_empty() {
         return;
     }
     let at: HashMap<_, _> = tracks.iter().enumerate().map(|(i, t)| (t.id, i)).collect();
     let nodes = &mut lists.get_or_insert_with(Lists::default).portable;
     for (name, entries) in [
         ("rekordbox", source.rekordbox),
+        ("Engine DJ", source.engine),
         ("Local playlists", source.local),
     ] {
         if entries.is_empty() {
@@ -362,7 +363,8 @@ impl Listing {
             let include = match self.category {
                 1..=3 => i >= self.base_len,
                 4 => matches!(n.opens, Opens::Tracks(_)),
-                5 => i == 0 || matches!(n.opens, Opens::Folder(_)),
+                // The drive view includes exported lists as well as physical
+                // folders. PLAYLIST remains the lists-only shortcut.
                 _ => true,
             };
             if !include {
@@ -519,8 +521,6 @@ impl Listing {
     }
 
     fn rows_of_tree(&self) -> Vec<Folder> {
-        let hidden_heading =
-            self.category == 5 && self.nodes.iter().any(|n| n.key == "heading:Folders");
         self.visible
             .iter()
             .enumerate()
@@ -529,11 +529,7 @@ impl Listing {
                 let parent = self.nodes.get(i + 1).is_some_and(|c| c.depth > n.depth);
                 Folder {
                     name: n.name.clone().into(),
-                    depth: if hidden_heading {
-                        (n.depth - 1).max(0)
-                    } else {
-                        n.depth
-                    },
+                    depth: n.depth,
                     kind: n.kind,
                     icon: n.icon,
                     color: -1,
@@ -895,8 +891,10 @@ mod tests {
         assert_eq!(listing.sort_selected(5, 42, root, &tracks), None);
         assert_eq!(listing.shown, [1, 0, 1]);
         listing.category(5, root, &tracks);
-        assert_eq!(listing.visible.len(), 4);
+        assert_eq!(listing.visible.len(), 7);
         listing.open(2, root, &tracks);
+        assert_eq!(listing.shown, [1, 0, 1]);
+        listing.open(5, root, &tracks);
         assert_eq!(listing.shown, [1]);
     }
 

@@ -65,13 +65,17 @@ done
 mkdir -p "$MAPPINGS/devices"
 cp -R "$SRCROOT/../../../res/controllers/devices/." "$MAPPINGS/devices/"
 
-# Build the four original practice tracks once per version of the synthesizer.
-FIXTURES="$SRCROOT/../../../fros"
-HASH=$(cat "$SRCROOT/practice.py" "$FIXTURES/fixtures.py" "$FIXTURES/practice.tsv" | shasum -a 256 | cut -d' ' -f1)
-PRACTICE="$CARGO_TARGET_DIR/practice-$HASH"
+# Synthetic fixtures are only for explicit Simulator tests. Never ship
+# music or stale fixture resources in an iPad build.
 DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Practice"
-python3 -B "$SRCROOT/practice.py" "$PRACTICE" "$DEST"
-chmod 644 "$DEST/"*
+if [[ "$PLATFORM_NAME" == iphonesimulator && "${FROS_PRACTICE_FIXTURES:-0}" == 1 ]]; then
+    FIXTURES="$SRCROOT/../../../fros"
+    HASH=$(cat "$SRCROOT/practice.py" "$FIXTURES/fixtures.py" "$FIXTURES/practice.tsv" | shasum -a 256 | cut -d' ' -f1)
+    python3 -B "$SRCROOT/practice.py" "$CARGO_TARGET_DIR/practice-$HASH" "$DEST"
+    chmod 644 "$DEST/"*
+elif [[ -d "$DEST" && "$DEST" == *.app/Practice ]]; then
+    rm -rf "$DEST"
+fi
 
 if [[ -n "${DWARF_DSYM_FOLDER_PATH:-}" && -n "${DWARF_DSYM_FILE_NAME:-}" ]]; then
     dsymutil "$TARGET_BUILD_DIR/$EXECUTABLE_PATH" -o "$DWARF_DSYM_FOLDER_PATH/$DWARF_DSYM_FILE_NAME"

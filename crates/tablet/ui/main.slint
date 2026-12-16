@@ -127,43 +127,49 @@ component PlayButton inherits Rectangle {
     }
 }
 
-// Positions are in source seconds. Clip before sizing the fill so long loops
-// never produce huge off-screen rectangles at the closest zoom.
-component LoopRegion inherits Rectangle {
+// A transparent raster keeps the waveform and grid above the orange field.
+// Use the same source-time origin as touches and cue flags. Clip the field,
+// leaving off-screen endpoints off-screen at every zoom.
+component TrackWave inherits Rectangle {
     in property <DeckView> deck;
     in property <float> cursor;
     in property <bool> overview;
     property <float> span: max(0.001, overview ? deck.duration : deck.span);
-    property <float> start: (overview ? 0 : cursor - deck.seconds / span) + deck.loop-start / span;
-    property <float> finish: (overview ? 0 : cursor - deck.seconds / span) + (deck.loop-pending ? max(deck.loop-start, deck.seconds) : deck.loop-end) / span;
+    property <float> start: overview ? deck.loop-start / span : cursor + (deck.loop-start - deck.seconds) / span;
+    property <float> end-time: deck.loop-pending ? max(deck.loop-start, deck.seconds) : deck.loop-end;
+    property <float> finish: overview ? end-time / span : cursor + (end-time - deck.seconds) / span;
     property <length> left: self.width * clamp(start, 0, 1);
     property <length> right: self.width * clamp(finish, 0, 1);
-    property <color> ink: #ffda29;
-    visible: deck.loaded && (deck.looping || deck.loop-pending) && deck.loop-start >= 0 && start <= 1 && finish >= 0;
+    property <bool> marking: deck.loaded && (deck.looping || deck.loop-pending)
+        && deck.loop-start >= 0 && end-time >= deck.loop-start && start <= 1 && finish >= 0;
+    property <color> ink: #ffe595;
     width: 100%;
     height: 100%;
+    background: black;
     clip: true;
-    Rectangle {
+    if root.marking: Rectangle {
         x: root.left; y: 0;
-        width: max(3px, root.right - root.left);
+        width: root.right - root.left;
         height: root.height;
-        background: root.loop-in-progress ? #ffd42c30 : #ff950067;
-        Rectangle { y: 0; height: 2px; background: root.ink; }
-        Rectangle { y: parent.height - 2px; height: 2px; background: root.ink; }
+        background: root.deck.loop-pending ? #9c4b04 : #fa7000;
     }
-    property <bool> loop-in-progress: deck.loop-pending;
-    if root.start >= 0: Rectangle {
-        x: root.left; width: 2px; height: root.height; background: root.ink;
+    Image {
+        width: 100%; height: 100%; image-fit: fill;
+        source: root.overview ? root.deck.overview : root.deck.wave;
     }
-    if !root.loop-in-progress && root.finish <= 1: Rectangle {
-        x: max(root.left + 1px, root.right - 2px); width: 2px; height: root.height; background: root.ink;
+    if root.marking && root.start >= 0: Rectangle {
+        x: root.left - self.width / 2; width: root.overview ? 1px : 2px;
+        height: root.height; background: root.ink;
     }
-    if !root.overview && root.height >= 52px: Rectangle {
-        x: clamp(root.left, 0px, root.width - self.width);
-        y: root.height - self.height;
-        width: 74px; height: 18px;
-        background: root.ink;
-        Text { text: root.loop-in-progress ? "LOOP IN" : "LOOP  " + root.deck.loop-size; color: #141209; font-size: 11px; font-weight: 800; }
+    if root.marking && !root.deck.loop-pending && root.finish <= 1: Rectangle {
+        x: root.right - self.width / 2; width: root.overview ? 1px : 2px;
+        height: root.height; background: root.ink;
+        Path {
+            width: root.overview ? 7px : 13px; height: root.overview ? 4px : 8px;
+            y: parent.height - self.height; x: (parent.width - self.width) / 2;
+            viewbox-width: 12; viewbox-height: 8; fill: root.ink;
+            commands: "M0 8 L6 0 L12 8 Z";
+        }
     }
 }
 
@@ -267,9 +273,21 @@ component CompactChannel inherits Rectangle {
     }
 }
 
+// The shared button still handles toggling, Shift sync and the quantize
+// menu. Use the same active colour here and on the follower's BPM display.
+component TabletSync inherits SyncButton {
+    if Controls.value(Controls.resolve(root.group, "sync_enabled"), Controls.tick) > 0: Rectangle {
+        border-radius: root.radius; background: #4bcfff;
+        Text {
+            text: "SYNC"; color: #07121a; font-weight: 800; font-size: root.font-size;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
 // The loop unit, as the desktop's in the deck's bottom bar but sized for
 // fingers: IN on the nearest beat (lit while the loop's end is open), OUT
-// closes the loop (yellow while looping), then ‹ the length › with a press
+// closes the loop (orange while looping), then ‹ the length › with a press
 // on the length to loop that many beats or stop.
 component LoopBar inherits Rectangle {
     in property <string> group;
@@ -282,12 +300,24 @@ component LoopBar inherits Rectangle {
     border-color: Theme.border;
     clip: true;
     HorizontalLayout {
-        StepperPart { width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px; fill: pending ? #ffda29 : transparent; label-color: pending ? #16120a : looping ? #ffda29 : Theme.text-dim; }
+        StepperPart {
+            width: 44px; index: Controls.resolve(group, "loop_in"); text: "IN"; font-size: 13px;
+            background: pending || looping ? #ff9129 : transparent;
+            label-color: pending || looping ? #16120a : Theme.text-dim;
+        }
         Rectangle { width: 1px; background: Theme.border; }
-        StepperPart { width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px; fill: looping ? #473b10 : transparent; label-color: looping ? #ffda29 : Theme.text-dim; }
+        StepperPart {
+            width: 44px; index: Controls.resolve(group, "loop_out"); text: "OUT"; font-size: 13px;
+            background: looping ? #ff9129 : transparent;
+            label-color: looping ? #16120a : Theme.text-dim;
+        }
         Rectangle { width: 1px; background: Theme.border; }
         StepperPart { width: 40px; index: Controls.resolve(group, "loop_halve"); text: "‹"; font-size: 20px; label-color: Theme.text-dim; }
-        StepperPart { horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate"); text: root.size; font-size: 15px; fill: looping ? #ffda29 : transparent; label-color: looping ? #16120a : Theme.text; }
+        StepperPart {
+            horizontal-stretch: 1; min-width: 40px; index: Controls.resolve(group, "beatloop_activate");
+            text: root.size; font-size: 15px; background: looping ? #ff9129 : transparent;
+            label-color: looping ? #16120a : Theme.text;
+        }
         StepperPart { width: 40px; index: Controls.resolve(group, "loop_double"); text: "›"; font-size: 20px; label-color: Theme.text-dim; }
     }
 }
@@ -457,7 +487,9 @@ component PadBlock inherits Rectangle {
                         group: root.group;
                         deck: root.deck;
                         number: root.bank * 8 + row * 4 + i + 1;
-                        tint: Theme.hotcues[root.bank * 8 + row * 4 + i];
+                        property <bool> active-loop: CueInk.playing-loop(root.group, self.number);
+                        bar: self.active-loop;
+                        tint: self.active-loop ? #ff850d : CueInk.swatches[self.number - 1];
                     }
                 }
                 if root.tab == 1: HorizontalLayout {
@@ -469,7 +501,8 @@ component PadBlock inherits Rectangle {
                         key: "beatloop_" + root.loops[row * 4 + i] + "_toggle";
                         light-key: "beatloop_" + root.loops[row * 4 + i] + "_enabled";
                         text: root.loop-names[row * 4 + i];
-                        tint: root.tint;
+                        bar: self.lit;
+                        tint: #ff850d;
                     }
                 }
                 // 4, 8, 16 and 32 beats back and forth.
@@ -668,12 +701,7 @@ component DeckPanel inherits Rectangle {
             height: 36px;
             background: Theme.wave-well;
             clip: true;
-            Image {
-                width: 100%;
-                height: 100%;
-                source: root.deck.overview;
-                image-fit: fill;
-            }
+            TrackWave { deck: root.deck; overview: true; }
             // Played so far, dimmed.
             Rectangle {
                 width: parent.width * root.deck.playhead;
@@ -687,7 +715,6 @@ component DeckPanel inherits Rectangle {
                 background: #ffffff;
                 visible: root.deck.loaded;
             }
-            LoopRegion { deck: root.deck; overview: true; }
             WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
         }
         HorizontalLayout {
@@ -739,7 +766,7 @@ component DeckPanel inherits Rectangle {
                     root.cue(false);
                 }
             }
-            if root.mirrored: SyncButton {
+            if root.mirrored: TabletSync {
                 width: root.compact ? 54px : 64px;
                 group: root.group;
                 font-size: 13px;
@@ -750,7 +777,7 @@ component DeckPanel inherits Rectangle {
                 group: root.group;
                 size: root.deck.loop-size;
             }
-            if !root.mirrored: SyncButton {
+            if !root.mirrored: TabletSync {
                 width: root.compact ? 54px : 64px;
                 group: root.group;
                 font-size: 13px;
@@ -787,13 +814,7 @@ component Waveform inherits Rectangle {
     callback select();
     background: Theme.wave-well;
     clip: true;
-    Image {
-        width: 100%;
-        height: 100%;
-        source: root.deck.wave;
-        image-fit: fill;
-    }
-    LoopRegion { deck: root.deck; cursor: 0.5; }
+    TrackWave { deck: root.deck; cursor: 0.5; }
     WaveTouch { deck: root.deck; seek(at) => { root.seek(at); } select => { root.select(); } }
     Rectangle {
         x: parent.width / 2 - 1px;
@@ -1157,7 +1178,7 @@ component StackChannel inherits Rectangle {
                 down => { root.cue(true); }
                 up => { root.cue(false); }
             }
-            SyncButton { width: 64px; group: root.group; font-size: 13px; radius: Theme.radius; }
+            TabletSync { width: 64px; group: root.group; font-size: 13px; radius: Theme.radius; }
             LoopBar { width: 218px; group: root.group; size: root.deck.loop-size; }
             StereoMeter { group: root.group; }
             ControlFader {
@@ -1176,20 +1197,29 @@ component StackChannel inherits Rectangle {
             height: 34px;
             background: Theme.wave-well;
             clip: true;
-            Image { width: 100%; height: 100%; source: root.deck.overview; image-fit: fill; }
+            TrackWave { deck: root.deck; overview: true; }
             Rectangle { x: 0; width: parent.width * root.deck.playhead; background: #00000066; }
             Rectangle { x: parent.width * root.deck.playhead - 1px; width: 2px; background: #fff; visible: root.deck.loaded; }
-            LoopRegion { deck: root.deck; overview: true; }
             WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
         }
     }
 }
 
 global CueInk {
+    // Use the same two endpoints and millisecond tolerance as the engine.
+    // A plain cue at loop-in alone does not identify a saved loop.
+    public pure function playing-loop(group: string, n: int) -> bool {
+        return Controls.value(Controls.resolve(group, "loop_enabled"), Controls.tick) > 0
+            && Controls.value(Controls.resolve(group, "hotcue_" + n + "_type"), Controls.tick) == 4
+            && abs(Controls.value(Controls.resolve(group, "hotcue_" + n + "_position"), Controls.tick)
+                - Controls.value(Controls.resolve(group, "loop_start_position"), Controls.tick)) < 0.001
+            && abs(Controls.value(Controls.resolve(group, "hotcue_" + n + "_endposition"), Controls.tick)
+                - Controls.value(Controls.resolve(group, "loop_end_position"), Controls.tick)) < 0.001;
+    }
     // RX-style bright pads and matching timeline flags.
     out property <[color]> swatches: [
-        #ff3441, #00dfff, #b6fa00, #ac46ff, #29de39, #ff7600, #2167fa, #ffee00,
-        #ff3441, #00dfff, #b6fa00, #ac46ff, #29de39, #ff7600, #2167fa, #ffee00
+        #23e163, #00dfff, #b6fa00, #ac46ff, #ff3441, #ff7600, #2167fa, #ffee00,
+        #23e163, #00dfff, #b6fa00, #ac46ff, #ff3441, #ff7600, #2167fa, #ffee00
     ];
 }
 
@@ -1268,7 +1298,11 @@ component DeckSidebar inherits Rectangle {
                 viewbox-width: 16; viewbox-height: 20; stroke: #efefef; stroke-width: 1.5px;
                 commands: "M4 1 H12 V7 H4 Z M2 7 H14 V17 L12 19 H4 L2 17 Z M6 3 V5 M10 3 V5 M8 10 V16 M8 14 L5 12 M8 13 L11 11";
             }
-            RxLabel { x: 36px; width: parent.width - 40px; horizontal-alignment: left; text: root.deck.loaded ? root.deck.source-name : "–"; font-size: 20px; }
+            RxLabel {
+                x: 36px; width: parent.width - 42px; height: parent.height - 2px;
+                horizontal-alignment: left; text: root.deck.loaded ? root.deck.source-name : "–";
+                font-size: min(18px, max(12px, self.width / 7.5)); wrap: word-wrap;
+            }
             Rectangle { y: parent.height - 1px; height: 1px; background: #404040; }
             TouchArea { clicked => { root.select(); } }
         }
@@ -1300,14 +1334,14 @@ component DeckSidebar inherits Rectangle {
             TouchArea { clicked => { root.select(); jump-menu.show(); } }
         }
         if root.loop-visible: Rectangle {
-            height: root.cell; background: #191919;
+            height: root.cell; background: root.deck.looping ? #ff850d : #191919;
             Rectangle { height: 1px; y: 0; background: #383838; }
             RxLabel {
                 x: 12px; width: parent.width - 16px; horizontal-alignment: left;
                 text: root.deck.loaded ? "↩  " + root.deck.loop-size : "";
-                color: root.deck.looping ? #ffd528 : #9b9b9b; font-size: 17px;
+                color: root.deck.looping ? #150b00 : #9b9b9b; font-size: 17px; font-weight: root.deck.looping ? 700 : 500;
             }
-            StepperPart { text: ""; font-size: 1px; index: Controls.resolve(root.group,"beatloop_activate"); }
+            StepperPart { text: ""; background: transparent; font-size: 1px; index: Controls.resolve(root.group,"beatloop_activate"); }
         }
     }
     if root.active: Rectangle { border-width: 1px; border-color: #ccc; }
@@ -1331,8 +1365,7 @@ component LiveWave inherits Rectangle {
         }
         Rectangle {
             horizontal-stretch: 1; clip: true; background: black;
-            Image { source: root.deck.wave; width: 100%; height: 100%; image-fit: fill; }
-            LoopRegion { deck: root.deck; cursor: 0.25; }
+            TrackWave { deck: root.deck; cursor: 0.25; }
             for i in 16: Rectangle {
                 property <string> cue: "hotcue_" + (i + 1);
                 property <float> seconds: Controls.value(Controls.resolve(root.group, cue + "_position"), Controls.tick);
@@ -1368,16 +1401,17 @@ component RxPads inherits Rectangle {
         property <string> key: "hotcue_" + (n + 1);
         property <bool> enabled-cue: Controls.value(Controls.resolve(root.group,key + "_enabled"),Controls.tick) > 0;
         property <color> tint: CueInk.swatches[self.n];
+        property <bool> active-loop: enabled-cue && CueInk.playing-loop(root.group, n + 1);
         x: mod(i,4) * root.width / 4 + 3px;
         width: root.width / 4 - 6px;
         height: (root.height - 20px) / 2 - 4px;
         y: 20px + floor(i / 4) * (self.height + 4px);
-        background: enabled-cue ? tint.with-alpha(0.35) : #262626;
+        background: active-loop ? #ff7900 : enabled-cue ? tint.with-alpha(0.35) : #262626;
         Rectangle {
             width: 19px; height: min(parent.height, 21px); background: parent.tint;
             RxLabel { text: ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][root.bank + i]; font-weight: 700; font-size: 13px; color: #090909; }
         }
-        StepperPart { index: Controls.resolve(root.group,parent.key + "_activate"); text: ""; font-size: 1px; }
+        StepperPart { index: Controls.resolve(root.group,parent.key + "_activate"); text: ""; background: transparent; font-size: 1px; }
     }
 }
 // Reference-style track address. Downward markers indicate stored cues,
@@ -1388,7 +1422,7 @@ component Address inherits Rectangle {
     callback seek(float);
     background: #000;
     clip: true;
-    Image { y: 6px; height: parent.height - 18px; width: parent.width; source: root.deck.overview; image-fit: fill; }
+    TrackWave { y: 6px; height: parent.height - 18px; deck: root.deck; overview: true; }
     Rectangle { x: 0px; y: 6px; width: parent.width * root.deck.playhead; height: parent.height - 18px; background: #00000060; }
     Rectangle { y: parent.height - 11px; height: 4px; background: #efefef;
         Rectangle { x: 0; width: parent.width * root.deck.playhead; background: #ff3300; } }
@@ -1404,7 +1438,6 @@ component Address inherits Rectangle {
         Rectangle { x: 0; y: 0; width: 11px; height: 11px; background: CueInk.swatches[i];
             RxLabel { text: ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][i]; color: #000; font-size: 9px; } }
     }
-    LoopRegion { deck: root.deck; overview: true; }
     Rectangle { x: parent.width * root.deck.playhead - 1px; width: 2px; background: #ff1818;
         Path { x: -4px; y: 0px; width: 10px; height: 6px; viewbox-width: 10; viewbox-height: 6; fill: red; commands: "M0 0 H10 L5 6 Z"; } }
     WaveTouch { deck: root.deck; overview: true; seek(at) => { root.seek(at); } }
@@ -1413,15 +1446,16 @@ component BpmBox inherits Rectangle {
     in property <DeckView> deck;
     in property <string> group;
     property <bool> leader: Controls.value(Controls.resolve(group, "sync_leader"), Controls.tick) > 0;
-    property <color> tint: leader ? #ff7300 : white;
+    property <bool> synced: Controls.value(Controls.resolve(group, "sync_enabled"), Controls.tick) > 0;
+    property <color> tint: leader ? #ff7300 : synced ? #4bcfff : white;
     background: black;
     border-width: 1px; border-color: root.tint;
     Rectangle {
         x: 1px; y: 1px; height: 15px; width: parent.width - 2px;
         RxLabel { x: 0; width: 33px; text: "BPM"; font-size: 11px; }
-        if root.leader: Rectangle {
+        if root.leader || root.synced: Rectangle {
             x: 33px; width: parent.width - 33px; background: root.tint;
-            RxLabel { text: "MASTER"; color: black; font-size: min(12px,parent.width / 4.6); font-weight: 650; }
+            RxLabel { text: root.leader ? "MASTER" : "SYNC"; color: black; font-size: min(12px,parent.width / 4.6); font-weight: 650; }
         }
     }
     Rectangle {
@@ -1559,7 +1593,7 @@ component Transport inherits Rectangle {
         padding-top: 5px; padding-bottom: 4px; spacing: 5px;
         PlayButton { playing: root.deck.playing; tint: #42d788; toggle => { root.play(); } }
         Button { text: "CUE"; lit: root.deck.cue-lit; tint: Theme.cue; down => { root.cue(true); } up => { root.cue(false); } }
-        SyncButton { width: 67px; group: root.group; font-size: 13px; radius: Theme.radius; }
+        TabletSync { width: 67px; group: root.group; font-size: 13px; radius: Theme.radius; }
         LoopBar { horizontal-stretch: 1; group: root.group; size: root.deck.loop-size; }
         VerticalLayout { alignment: center; CueHeadphones { group: root.group; } }
     }
@@ -1612,6 +1646,7 @@ export component AppWindow inherits Window {
     in property <bool> speaker-override;
     in property <string> speaker-error;
     in property <string> speaker-notice;
+    in property <string> stem-notice;
     callback speaker-pick(bool);
     callback play(int);
     callback cue(int, bool);
@@ -2004,7 +2039,46 @@ export component AppWindow inherits Window {
         x: (root.width - self.width) / 2; y: 6px;
         dial: root.dial;
     }
+    // The app clears this notice after a short timeout. Keep touches
+    // flowing through the readout and leave room for a connected drive.
+    if root.stem-notice != "": Rectangle {
+        property <length> available: root.width - (SourceUi.shown ? 426px : 0px);
+        width: min(540px, self.available - 24px); height: 38px;
+        x: min((root.width - self.width) / 2, self.available - self.width - 12px);
+        y: root.dial.title == "" ? nav.height + 4px : 80px;
+        background: #081825f7; border-color: #2d98ce;
+        border-width: 1px; border-radius: 5px;
+        RxLabel {
+            width: parent.width - 16px; font-size: 17px; font-weight: 600;
+            text: root.stem-notice;
+        }
+    }
     SourcePrompt { width: 100%; height: 100%; }
+
+    property <bool> source-banner;
+    Timer {
+        running: root.source-banner;
+        interval: 2400ms;
+        triggered => { root.source-banner = false; }
+    }
+    if root.source-banner && !SourceUi.shown && root.stem-notice == "" && root.source-name != "": Rectangle {
+        x: root.width - self.width - 12px; y: nav.height + 7px;
+        width: min(410px, max(165px, source-title.preferred-width + 44px)); height: 42px;
+        background: #16191cf7;
+        Rectangle { x: 0; width: 4px; background: #00bdec; }
+        source-title := RxLabel {
+            x: 14px; width: parent.width - 24px; font-size: 19px; font-weight: 600;
+            text: root.source-name;
+        }
+    }
+
+    public function source-open() {
+        root.source-banner = true;
+        root.panel = 0;
+        root.show-queue = false;
+        library.close-search();
+        library.open-category(5);
+    }
 
     // Keeps the picked row in view when the controller's browse knob moves it.
     public function show-row(index: int) {

@@ -14,8 +14,14 @@
 use opendj_engine::{Track, Waveform};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
-/// The screen and the waveform backing share a pure black level.
-const WELL: [f32; 3] = [0.; 3];
+/// Slint supplies black or the active loop's orange behind the waveform.
+/// The same raster is reusable while a paused deck's loop changes.
+const CLEAR: Rgba8Pixel = Rgba8Pixel {
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 0,
+};
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// RGB's palettes, as low, mid and high (`RGB_PALETTES`): deep red, amber
@@ -26,7 +32,7 @@ const RGB_PALETTES: [[[f32; 3]; 3]; 2] = [
 ];
 /// 3-Band's colours, as low, mid and high (`BAND_PALETTES`): blue, orange
 /// and white.
-const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x005CFF), rgb(0xFFA400), WHITE];
+const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x00BFFF), rgb(0xFFA400), WHITE];
 /// Mono's tint: the accent, lilac.
 const MONO_TINT: [f32; 3] = rgb(0xB69CFF);
 
@@ -431,13 +437,17 @@ fn blend(p: &mut Rgba8Pixel, c: [f32; 3], a: f32) {
     if a >= 1.0 {
         *p = pixel(c);
     } else if a > 0.0 {
-        *p = pixel(mix(unpixel(*p), c, a));
+        // Image::from_rgba8 expects straight alpha. Keep grid ticks and
+        // antialiased wave edges clean on either background.
+        let opacity = a + (1.0 - a) * (p.a as f32 / 255.0);
+        *p = pixel(mix(unpixel(*p), c, a / opacity));
+        p.a = (opacity * 255.0).round() as u8;
     }
 }
 
 fn blank(width: u32, height: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     let mut buffer = SharedPixelBuffer::new(width.max(1), height.max(1));
-    buffer.make_mut_slice().fill(pixel(WELL));
+    buffer.make_mut_slice().fill(CLEAR);
     buffer
 }
 
@@ -637,8 +647,19 @@ mod tests {
     }
 
     #[test]
+    fn translucent_grid_and_opaque_wave_keep_their_own_colour() {
+        let mut p = CLEAR;
+        blend(&mut p, WHITE, 0.5);
+        assert_eq!((p.r, p.g, p.b, p.a), (255, 255, 255, 128));
+        blend(&mut p, [0., 0., 1.], 0.5);
+        assert_eq!((p.r, p.g, p.b, p.a), (85, 85, 255, 192));
+        blend(&mut p, BAND_PALETTE[0], 1.);
+        assert_eq!(p, pixel(BAND_PALETTE[0]));
+    }
+
+    #[test]
     fn column_fills_its_rows_only() {
-        let mut px = vec![pixel(WELL); 10 * 40];
+        let mut px = vec![CLEAR; 10 * 40];
         let ink = Ink::Shape {
             reach: 0.5,
             colour: [1.0, 0.0, 0.0],
@@ -648,9 +669,9 @@ mod tests {
         let at = |y: usize| px[y * 10 + 3];
         assert!(at(20).r > 200 && at(20).g == 0);
         assert!(at(12).r < at(20).r, "darker towards the edge");
-        assert_eq!(at(0), pixel(WELL));
-        assert_eq!(at(39), pixel(WELL));
-        assert_eq!(px[20 * 10 + 2], pixel(WELL));
+        assert_eq!(at(0), CLEAR);
+        assert_eq!(at(39), CLEAR);
+        assert_eq!(px[20 * 10 + 2], CLEAR);
     }
 
     #[test]
@@ -660,7 +681,7 @@ mod tests {
             let look = Look { style, palette: 0 };
             let img = detail(&t, look, 5.0, 4.0, 400, 100);
             assert_eq!((img.width(), img.height()), (400, 100));
-            assert!(row(&img, 50).iter().any(|p| *p != pixel(WELL)));
+            assert!(row(&img, 50).iter().any(|p| *p != CLEAR));
         }
     }
 
@@ -669,7 +690,7 @@ mod tests {
         let t = track();
         let img = detail(&t, Look::default(), 5.0, 4.0, 400, 100);
         // The top rows only have the grid's lines, never the waveform.
-        let lit = row(&img, 4).iter().filter(|p| **p != pixel(WELL)).count();
+        let lit = row(&img, 4).iter().filter(|p| **p != CLEAR).count();
         assert!(lit < 20, "{lit} pixels lit in the headroom");
     }
 
@@ -679,8 +700,8 @@ mod tests {
         let img = detail(&t, Look::default(), 0.0, 4.0, 400, 100);
         // Away from the centre line, the first half is empty.
         let r = row(&img, 40);
-        assert!(r[..190].iter().all(|p| *p == pixel(WELL)));
-        assert!(r[210..].iter().any(|p| *p != pixel(WELL)));
+        assert!(r[..190].iter().all(|p| *p == CLEAR));
+        assert!(r[210..].iter().any(|p| *p != CLEAR));
     }
 
     #[test]
@@ -765,6 +786,6 @@ mod tests {
         let mut t = track();
         t.waveform = Arc::new(Waveform::default());
         let img = overview(&t, Look::default(), 100, 20);
-        assert!(img.as_slice().iter().all(|p| *p == pixel(WELL)));
+        assert!(img.as_slice().iter().all(|p| *p == CLEAR));
     }
 }

@@ -16,6 +16,7 @@ function rig() {
     const messages = [];
     const writes = [];
     const timers = new Set();
+    const watchers = new Map();
     let id = 0;
     const get = (group, key) => values.get(group+key) ?? (key === "num_samplers" ? 16 : 0);
     const set = (group, key, value) => {
@@ -27,7 +28,9 @@ function rig() {
     };
     const native = {
         get, set, getParameter: get, setParameter: set, log() {},
-        watch: () => ++id, unwatch() {}, softTakeover() {}, softTakeoverIgnoreNextValue() {},
+        watch(group, key) { watchers.set(++id, [group, key]); return id; },
+        unwatch(id) { watchers.delete(id); },
+        softTakeover() {}, softTakeoverIgnoreNextValue() {},
         timerStart() { timers.add(++id); return id; },
         timerStop(n) { timers.delete(n); },
         send: msg => messages.push(Array.from(msg)),
@@ -55,7 +58,17 @@ function rig() {
         // Release velocity is legal and must never count as an extra tap.
         send("8" + midi.slice(1), 64);
     }
-    return {context, send, tap, set, get, messages, writes,
+    // Exercise the prelude's native callback path for engine/UI changes.
+    function update(group, key, value) {
+        set(group, key, value);
+        for (const [id, [g, k]] of [...watchers]) {
+            if (group === g && key === k) hooks.fire(id, value);
+        }
+    }
+    function light(status, note) {
+        return messages.findLast(m => m[0] === status && m[1] === note)?.[2];
+    }
+    return {context, send, tap, set, get, messages, writes, update, light,
         finishTimers() { for (const timer of timers) hooks.timer(timer); }};
 }
 
@@ -171,12 +184,180 @@ test("NS6II shift, stutter, grid movement and protected strip search", () => {
     assert.equal(read("beats_translate_by"), offset);
     send("80 1F",0);
     assert.equal(read("slip_enabled"), 0);
-    tap("90 1F");
+    assert.equal(read("stem_mode"), 0);
+    tap("94 04");
     assert.equal(read("slip_enabled"), 1);
     tap("90 10");
     assert.equal(read("reverseroll"), 1);
     tap("90 10");
     assert.equal(read("reverseroll"), 0);
+});
+
+test("NS6II VIEW closes a touch-opened browser even after a lost Shift release", () => {
+    const {send, tap, get, update, light} = rig();
+    update("[Master]", "maximize_library", 1);
+    assert.equal(light(0x9F, 0x0E), 127);
+    send("90 20");
+    tap("9F 0E");
+    assert.equal(get("[Master]", "maximize_library"), 0);
+    assert.equal(light(0x9F, 0x0E), 0);
+    assert.equal(get("[Library]", "sort_column_toggle"), 0);
+    send("9F 0E");
+    send("9F 0E", 0);
+    assert.equal(get("[Master]", "maximize_library"), 1);
+    assert.equal(light(0x9F, 0x0E), 127);
+});
+
+test("NS6II SYNC and AUTO follow engine feedback and the selected layer on all decks", () => {
+    const {send, tap, get, update, light} = rig();
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const pad = "9" + (4 + i) + " ";
+        const status = 0x94 + i;
+        send("9" + i + " 08");
+        tap("9" + i + " 02");
+        assert.equal(get(deck, "beatsync"), 1);
+        for (const note of [2, 3]) assert.equal(light(0x90 + i, note), 127);
+        tap("9" + i + " 03");
+        assert.equal(light(0x90 + i, 2), 0);
+        update(deck, "sync_enabled", 1);
+        assert.equal(light(0x90 + i, 2), 127);
+        update(deck, "sync_enabled", 0);
+        assert.equal(light(0x90 + i, 2), 0);
+
+        tap(pad + "10");
+        update(deck, "beatloop_4_enabled", 1);
+        assert.equal(light(status, 0x17), 12);
+        assert.equal(light(status, 0x1F), 12);
+        update(deck, "beatloop_4_enabled", 0);
+        update(deck, "beatloop_8_enabled", 1);
+        assert.equal(light(status, 0x17), 16);
+        assert.equal(light(status, 0x18), 12);
+        tap(pad + "28");
+        assert.equal(light(status, 0x18), 16);
+        assert.equal(light(status, 0x19), 12);
+        tap(pad + "00");
+        update(deck, "beatloop_8_enabled", 0);
+        assert.equal(light(status, 0x19), 0, "hidden bank does not paint over cues");
+    }
+});
+
+test("NS6II PC handoff replays the active deck lamps and VIEW without changing controls", () => {
+    const {tap, send, set, light, messages, writes} = rig();
+    send("92 08");
+    tap("96 10");
+    set("[Channel3]", "sync_enabled", 1);
+    set("[Channel3]", "beatloop_4_enabled", 1);
+    set("[Channel3]", "stem_count", 4);
+    tap("92 1F");
+    tap("9F 0E");
+    messages.length = 0;
+    writes.length = 0;
+    tap("9F 3C");
+    assert.deepEqual(writes, []);
+    assert.equal(light(0x92, 0x02), 127);
+    assert.equal(light(0x96, 0x17), 12);
+    assert.equal(light(0x92, 0x1F), 127);
+    assert.equal(light(0x98, 0x00), 127);
+    assert.equal(light(0x9F, 0x0E), 127);
+    assert.equal(light(0x90, 0x02), undefined);
+});
+
+test("NS6II LOOP highlights only a matching saved loop on both banks", () => {
+    const {tap, set, update, light} = rig();
+    const deck = "[Channel1]";
+    for (const slot of [9, 13]) {
+        const prefix = "hotcue_" + slot;
+        tap("94 0E");
+        set(deck, prefix + "_enabled", 1);
+        set(deck, prefix + "_position", 0);
+        update(deck, prefix + "_endposition", -1);
+        assert.equal(light(0x94, 0x14), 0);
+        update(deck, prefix + "_endposition", 2);
+        assert.equal(light(0x94, 0x14), 3);
+        set(deck, "loop_end_position", 2);
+        update(deck, "loop_enabled", 1);
+        assert.equal(light(0x94, 0x14), 12);
+        assert.equal(light(0x94, 0x1C), 12);
+        update(deck, "loop_end_position", 4);
+        assert.equal(light(0x94, 0x14), 3);
+        update(deck, "loop_enabled", 0);
+        assert.equal(light(0x94, 0x1A), 0);
+    }
+});
+
+test("NS6II SLIP stem layer routes both FX rows, preserves FX and follows 1/3 and 2/4", () => {
+    const {send, tap, update, get, context, light, finishTimers} = rig();
+    for (const side of [0, 1]) {
+        const deck = "[Channel" + (1 + side) + "]";
+        const alt = "[Channel" + (3 + side) + "]";
+        const stem = n => "[Channel" + (1 + side) + "_Stem" + n + "]";
+        const unit = "[EffectRack1_EffectUnit" + (side + 1);
+        const fx = "9" + (8 + side) + " ";
+        const key = "9" + side + " ";
+        const row = 0x98 + side;
+        send("9F 59");
+        send(fx + "20");
+        tap(key + "1F");
+        assert.equal(get(unit + "_Effect1]", "enabled"), 0, "releases Touch FX");
+        assert.equal(get(deck, "stem_mode"), 1);
+        assert.equal(get(deck, "prepare_stems"), 1);
+        assert.equal(light(0x90 + side, 0x1F), 127);
+        tap(fx + "00");
+        assert.equal(get(stem(4), "mute"), 0, "no mutes before stems arrive");
+        assert.equal(light(row, 0), 0);
+        update(deck, "stem_count", 5);
+        for (const [note, part] of [[0, 4], [1, 3], [2, 2], [4, 1]]) {
+            assert.equal(light(row, note), 127);
+            tap(fx + "0" + note);
+            assert.equal(get(stem(part), "mute"), 1);
+            assert.equal(light(row, note), 0);
+        }
+        assert.equal(get(stem(5), "mute"), 1);
+        assert.equal(get(unit + "]", "bpm_tap"), 0);
+        assert.equal(get(unit + "_Effect1]", "enabled"), 0);
+        update(stem(4), "mute", 0);
+        assert.equal(light(row, 0), 127);
+        update(unit + "_Effect2]", "enabled", 1);
+        assert.equal(light(row, 1), 0, "FX callbacks cannot overwrite stem lamps");
+        send("9" + (side + 2) + " 08");
+        assert.equal(get(deck, "stem_mode"), 0);
+        assert.equal(get(alt, "stem_mode"), 1);
+        assert.equal(get(alt, "prepare_stems"), 0);
+        assert.equal(light(row, 0), 0);
+        update(alt, "stem_count", 4);
+        tap(fx + "04");
+        assert.equal(get("[Channel" + (3 + side) + "_Stem1]", "mute"), 1);
+        assert.equal(get("[Channel" + (3 + side) + "_Stem5]", "mute"), 0);
+        update("[Controller]", side ? "deck4" : "deck3", 0);
+        assert.equal(get(deck, "stem_mode"), 1);
+        assert.equal(get(alt, "stem_mode"), 0);
+        tap(fx + "04");
+        assert.equal(get(stem(1), "mute"), 0);
+        assert.equal(get(stem(5), "mute"), 0);
+        tap(key + "1F");
+        assert.equal(get(deck, "stem_mode"), 0);
+        assert.equal(light(row, 1), 127);
+        tap(fx + "04");
+        assert.equal(get(unit + "]", "bpm_tap"), 1);
+        tap(key + "1F");
+    }
+    send("90 20");
+    tap("98 0B");
+    tap("98 04");
+    assert.equal(get("[EffectRack1_EffectUnit1_Effect1]", "next_effect"), 1);
+    assert.equal(get("[EffectRack1_EffectUnit1]", "focused_effect"), 1);
+    send("94 04");
+    finishTimers();
+    send("84 04", 64);
+    assert.equal(get("[Channel1]", "quantize"), 1);
+    assert.equal(get("[Channel1]", "slip_enabled"), 0);
+    tap("94 04");
+    assert.equal(get("[Channel1]", "slip_enabled"), 1);
+    assert.equal(get("[Channel1]", "stem_mode"), 1);
+    context.NS6II.shutdown();
+    assert.equal(get("[Channel1]", "stem_mode"), 0);
+    assert.equal(get("[Channel2]", "stem_mode"), 0);
 });
 
 test("NS6II filter roll, FX assignment, touch release, beat divider and single FX", () => {

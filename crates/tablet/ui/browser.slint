@@ -22,9 +22,9 @@ export component CategoryRail inherits Rectangle {
         background: #151719;
         Rectangle { y: 0px; height: 4px; background: #1edce3; }
         Text {
-            x: 4px; width: parent.width - 8px; height: parent.height;
-            color: #fcfcfc; font-size: 14px; font-weight: 700;
-            text: root.source-name; overflow: elide;
+            x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 5px;
+            color: #fcfcfc; font-size: 13px; font-weight: 700;
+            text: root.source-name; wrap: word-wrap; overflow: elide;
             horizontal-alignment: center; vertical-alignment: center;
         }
     }

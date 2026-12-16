@@ -2,12 +2,15 @@
 //! the UI and audio threads. Results follow the file through sorts, rather
 //! than being delivered to a row number which could now be another song.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 
 struct Request {
     generation: u64,
     path: PathBuf,
     album: String,
+    analysis: Option<PathBuf>,
+    cancelled: Arc<AtomicBool>,
 }
 
 struct Artwork {
@@ -26,7 +29,7 @@ pub struct BrowserImages {
     visible: Rc<Cell<(usize, usize)>>,
     previous: std::ops::Range<usize>,
     generation: u64,
-    pending: HashSet<PathBuf>,
+    pending: HashMap<PathBuf, Arc<AtomicBool>>,
     cache: HashMap<PathBuf, Images>,
     send: SyncSender<Request>,
     results: Receiver<Artwork>,
@@ -63,18 +66,84 @@ fn mini(bins: &[[u8; 4]]) -> Option<Image> {
     Some(Image::from_rgba8(img))
 }
 
+/// With no exported preview and no local analysis, stream into a fixed
+/// number of buckets. The decoder never holds a whole song in memory.
+fn from_audio(request: &Request) -> Option<Vec<[u8; 4]>> {
+    let decoder = opendj_engine::decode::Decoder::open(&request.path).ok()?;
+    let (_, frames) = decoder.frames()?;
+    if frames == 0 {
+        return None;
+    }
+    let mut peaks = [[0f32; 4]; 720];
+    let stride = frames.div_ceil(peaks.len() as u64);
+    let mut frame = 0u64;
+    let mut last = 0f32;
+    let mut low = 0f32;
+    decoder
+        .stream(|rate, samples| {
+            if request.cancelled.load(Ordering::Relaxed) {
+                return false;
+            }
+            let coeff = (1100.0 / rate as f32).min(1.);
+            for stereo in samples.chunks_exact(2) {
+                let v = if stereo[0].abs() > stereo[1].abs() {
+                    stereo[0]
+                } else {
+                    stereo[1]
+                };
+                low += (v - low) * coeff;
+                let hi = (v - last) * 0.5;
+                last = v;
+                let peak = &mut peaks[((frame / stride) as usize).min(719)];
+                peak[0] = peak[0].max(v.abs());
+                peak[1] += v * v;
+                peak[2] += (v - low - hi).abs();
+                peak[3] += hi.abs();
+                frame += 1;
+            }
+            true
+        })
+        .ok()?;
+    let n = stride as f32;
+    let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
+    Some(
+        peaks
+            .iter()
+            .map(|&[peak, power, mid, high]| {
+                let rms = (power / n).sqrt();
+                let total = n * rms.max(0.001);
+                [byte(peak), byte(rms), byte(mid / total), byte(high / total)]
+            })
+            .collect(),
+    )
+}
+
 impl BrowserImages {
     pub fn new(window: &AppWindow) -> Self {
         let visible = Rc::new(Cell::new((0, 18)));
         let cells = visible.clone();
         window.on_visible_rows(move |first, count| {
-            cells.set((first.max(0) as usize, count.clamp(1, 36) as usize))
+            cells.set((first.max(0) as usize, count.clamp(0, 36) as usize))
         });
         let (send, rx) = sync_channel::<Request>(6);
         let (tx, results) = sync_channel(6);
         std::thread::spawn(move || {
             while let Ok(request) = rx.recv() {
-                let bins = opendj_engine::cache::overview(&request.path).unwrap_or_default();
+                if request.cancelled.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let bins = request
+                    .analysis
+                    .as_deref()
+                    .and_then(usb_wave::exported)
+                    .or_else(|| {
+                        opendj_engine::cache::overview(&request.path).filter(|x| !x.is_empty())
+                    })
+                    .or_else(|| from_audio(&request))
+                    .unwrap_or_default();
+                if request.cancelled.load(Ordering::Relaxed) {
+                    continue;
+                }
                 let cover = opendj_engine::cover::find_sized(&request.path, &request.album, 90);
                 if tx
                     .send(Artwork {
@@ -93,19 +162,28 @@ impl BrowserImages {
             previous: 0..0,
             generation: 0,
             cache: HashMap::new(),
-            pending: HashSet::new(),
+            pending: HashMap::new(),
             send,
             results,
         }
     }
+    pub fn pause(&mut self) {
+        for flag in self.pending.values() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.pending.clear();
+    }
+
     pub fn update(&mut self, w: &AppWindow, state: &State) {
         if self.generation != state.scan_id {
             self.generation = state.scan_id;
             self.cache.clear();
-            self.pending.clear();
+            self.pause();
         }
         for data in self.results.try_iter().take(3) {
-            if data.request.generation != self.generation {
+            if data.request.generation != self.generation
+                || data.request.cancelled.load(Ordering::Relaxed)
+            {
                 continue;
             }
             let path = data.request.path;
@@ -125,6 +203,15 @@ impl BrowserImages {
         let (first, count) = self.visible.get();
         let rows = w.get_rows();
         let visible = first..first.saturating_add(count).min(rows.row_count());
+        self.pending.retain(|path, flag| {
+            let keep = visible.clone().any(|row| {
+                state.picked(row as i32).and_then(|t| path_of(t)) == Some(path.as_path())
+            });
+            if !keep {
+                flag.store(true, Ordering::Relaxed);
+            }
+            keep
+        });
         // A VecModel retains every row as the user scrolls. Drop GPU image
         // references on the way out so the cache bounds the working set.
         for i in std::mem::replace(&mut self.previous, visible.clone()) {
@@ -172,17 +259,18 @@ impl BrowserImages {
                         row.has_cover = true;
                     }
                 }
-            } else if !self.pending.contains(path)
-                && self
-                    .send
-                    .try_send(Request {
-                        generation: self.generation,
-                        path: path.to_owned(),
-                        album: t.album.clone(),
-                    })
-                    .is_ok()
-            {
-                self.pending.insert(path.to_owned());
+            } else if !self.pending.contains_key(path) {
+                let cancelled = Arc::new(AtomicBool::new(false));
+                let request = Request {
+                    generation: self.generation,
+                    path: path.to_owned(),
+                    album: t.album.clone(),
+                    analysis: state.analysis.get(path).cloned(),
+                    cancelled: cancelled.clone(),
+                };
+                if self.send.try_send(request).is_ok() {
+                    self.pending.insert(path.to_owned(), cancelled);
+                }
             }
             if old != (row.has_wave, row.has_cover) {
                 rows.set_row_data(i, row);

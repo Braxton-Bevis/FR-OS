@@ -8715,6 +8715,7 @@ dependencies = [
  "opendj-engine",
  "opendj-library",
  "opendj-waveform",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.11.3",
