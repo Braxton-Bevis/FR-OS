@@ -23,10 +23,11 @@ export global StemUi {
         info.stem-hq ? "HQ" : "FAST"
     }
     public pure function hq-label(info: DeckInfo, stacked: bool) -> string {
-        info.stem-hq ? "HQ"
+        info.stem-preparing && info.stem-ahead >= 0 ? (stacked ? "HQ\n" : "HQ ") + info.stem-ahead + "s"
         : info.stem-preparing ? (info.stem-status != "" ? info.stem-status
             : info.stem-progress >= 0 ? (stacked ? "HQ\n" : "HQ ") + min(99, round(info.stem-progress * 100)) + "%" : "HQ…")
-        : !info.can-prepare-hq ? "" : info.stem-status != "" ? "Retry" : "+ HQ"
+        : info.can-prepare-hq && info.stem-status != "" ? "Retry" : info.stem-hq ? "HQ"
+        : info.can-prepare-hq ? "+ HQ" : ""
     }
 }
 
@@ -50,7 +51,7 @@ export component StemWaiting inherits Rectangle {
     in property <string> group;
     in property <bool> loaded;
     in property <DeckInfo> info;
-    property <bool> retry: !info.stem-preparing && !info.stem-hq && info.stem-status != "";
+    property <bool> retry: !info.stem-preparing && info.can-prepare-hq && info.stem-status != "";
     property <bool> busy: Controls.value(Controls.resolve(group, "stem_busy"), Controls.tick) > 0;
     property <float> download: Controls.value(Controls.resolve(group, "stem_download"), Controls.tick);
     property <bool> fetching: loaded && busy && download >= 0;
@@ -67,7 +68,7 @@ export component StemWaiting inherits Rectangle {
             text: !root.loaded ? "Load a track to use stems"
                 : root.info.stem-preparing ? (root.info.stem-status != "" ? "Downloading HQ models  " + root.info.stem-status
                     : root.progress < 0 ? "HQ queued"
-                    : (root.progress < 0.60 ? "Separating vocals" : root.progress < 0.94 ? "Separating backing" : "Saving HQ stems")
+                    : (root.progress >= 0.97 ? "Saving HQ stems" : root.info.stem-hq ? "Preparing next section" : "Preparing HQ stems")
                         + "  " + min(99, round(root.progress * 100)) + "%")
                 : root.retry ? "Tap to retry HQ"
                 : root.fetching ? "Downloading stem model    " + round(root.download) + "%"
@@ -234,7 +235,7 @@ export component PlayerPads inherits Rectangle {
         x: 0; width: root.key; y: (parent.height + 3px) / 2; height: parent.height - self.y;
         label: StemUi.hq-label(root.info, false);
         compact-label: root.info.stem-preparing;
-        tint: root.info.can-prepare-hq && root.info.stem-status != "" ? #ffa64f : #ccadff;
+        tint: (root.info.can-prepare-hq && root.info.stem-status != "") || (root.info.stem-preparing && root.info.stem-ahead >= 0 && root.info.stem-ahead < 4) ? #ffa64f : #ccadff;
         on: root.info.stem-hq;
         accessible-label: "Deck " + (root.channel + 1) + " high quality stems " + self.label;
         hit => { if root.info.can-prepare-hq { root.make-hq(); } }

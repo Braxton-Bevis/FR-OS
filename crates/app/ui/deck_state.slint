@@ -46,6 +46,8 @@ export struct DeckInfo {
     stem-status: string,
     // High-quality stems play (HTDemucs, or an NI STEM file).
     stem-hq: bool,
+    // Whole seconds ready ahead during progressive separation, -1 elsewhere.
+    stem-ahead: int,
     // High-quality stems are being prepared.
     stem-preparing: bool,
     // How far preparing them is, 0 to 1; below 0 while waiting in line.

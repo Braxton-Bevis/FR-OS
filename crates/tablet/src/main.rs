@@ -731,11 +731,16 @@ fn hq_problem(reason: &str) -> &'static str {
 
 /// The stems part of a deck's info, as the desktop fills it: the stems
 /// playing, whether high-quality ones are being made, and how far along.
-fn stem_info(track: &Track) -> DeckInfo {
+fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
     use opendj_engine::stems::{self, Quality, Separation};
     let stems = track.audio.as_ref().and_then(|a| a.stems());
     let hq =
-        stems.is_some_and(|s| s.playing_quality() == Quality::High && s.current().is_complete());
+        stems.is_some_and(|s| s.playing_quality() == Quality::High && s.current().decoded() > 0);
+    let complete = hq && stems.is_some_and(|s| s.current().is_complete());
+    let ahead = stems.filter(|_| hq && !complete).and_then(|s| {
+        s.current()
+            .ready_seconds((seconds * f64::from(s.sample_rate)) as usize)
+    });
     let separation = path_of(track).and_then(stems::separation);
     // Done describes a previous job, not necessarily this playback. Its
     // cache could have been evicted since the last time we played the file.
@@ -763,7 +768,8 @@ fn stem_info(track: &Track) -> DeckInfo {
             _ => SharedString::new(),
         },
         stem_hq: hq,
-        stem_preparing: busy && !hq,
+        stem_ahead: ahead.map_or(-1, |n| n as i32),
+        stem_preparing: busy && !complete,
         stem_progress: path_of(track)
             .and_then(|path| {
                 stems::separating()
@@ -774,7 +780,7 @@ fn stem_info(track: &Track) -> DeckInfo {
         // An iOS deck starts directly from its source file. A native
         // STEM file is already mastered and loads through the decoder.
         can_prepare_hq: file
-            && !hq
+            && !complete
             && !busy
             && if cfg!(target_os = "ios") {
                 !path_of(track).is_some_and(stems::is_ni_stem)
@@ -1835,7 +1841,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 .read()
                 .ok()
                 .and_then(|t| t.get(d as usize).cloned().flatten());
-            if let Some(track) = track.filter(|t| stem_info(t).can_prepare_hq) {
+            if let Some(track) = track.filter(|t| stem_info(t, 0.).can_prepare_hq) {
                 engine.prepare_hq_stems(&track);
             }
         });
@@ -2267,10 +2273,10 @@ fn main() -> Result<(), slint::PlatformError> {
                                 .and_then(|a| a.stems())
                                 .is_some_and(|s| {
                                     s.playing_quality() == opendj_engine::stems::Quality::High
-                                        && s.current().is_complete()
+                                        && s.current().decoded() > 0
                                 }))
                     {
-                        deck_info[d] = (id, stem_info(track));
+                        deck_info[d] = (id, stem_info(track, seconds));
                     }
                     let bpm_text = if bpm > 0. && bpm.is_finite() {
                         format!("{bpm:.1}")

@@ -210,6 +210,25 @@ impl Stems {
                 .is_some_and(|up| up.has_around(frame, margin))
     }
 
+    /// Continuous prepared audio ahead of the cursor, excluding the
+    /// renderer's lookahead. Used only on the display thread.
+    pub fn ready_seconds(&self, frame: usize) -> Option<u32> {
+        if self.is_complete() || self.sample_rate == 0 || !self.ready_at(frame) {
+            return None;
+        }
+        let rate = self.sample_rate as usize;
+        let mut end = (frame / CHUNK + 1) * CHUNK;
+        while end < self.frames && end - frame < rate * 100 && self.has(end) {
+            end += CHUNK;
+        }
+        let end = if end >= self.frames {
+            self.frames
+        } else {
+            end.saturating_sub(rate / 3)
+        };
+        Some((end.saturating_sub(frame) / rate).min(99) as u32)
+    }
+
     /// Whether the frames from `margin` before `i` to `margin` after are
     /// there (the end of the track counts as there).
     pub(crate) fn has_around(&self, i: usize, margin: usize) -> bool {
@@ -1305,6 +1324,15 @@ fn separate_queued() {
             chunk_started = std::time::Instant::now();
         };
         let on_decks = live();
+        #[cfg(target_os = "ios")]
+        let result = crate::separation::prepare_decks(
+            &path,
+            &on_decks,
+            &|| live().first().map_or(0, |(_, at)| *at),
+            &mut progress,
+            &keep_going,
+        );
+        #[cfg(not(target_os = "ios"))]
         let result =
             crate::separation::separate_hq_watched(&path, &on_decks, &mut progress, &keep_going);
         drop(on_decks);
@@ -1583,6 +1611,9 @@ mod tests {
         let frame = [[2048; 2], [4096; 2], [8192; 2], [1024; 2], [512; 2]];
         stems.fill(0, vec![frame; CHUNK].into_boxed_slice());
         assert!(stems.ready_at(0));
+        assert_eq!(stems.ready_seconds(0), Some(1));
+        assert_eq!(stems.ready_seconds(CHUNK - 1), None);
+        assert_eq!(stems.ready_seconds(CHUNK + 25000), None);
         assert!(!stems.ready_at(CHUNK - 1));
         assert!(!stems.ready_at(CHUNK + 25000));
         let mix = |g| stems.tablet_mix(None, 0., 0, &g, || [0.8; 2]);

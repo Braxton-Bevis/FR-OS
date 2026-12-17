@@ -276,16 +276,9 @@ component CompactChannel inherits Rectangle {
     }
 }
 
-// The shared button still handles toggling, Shift sync and the quantize
-// menu. Use the same active colour here and on the follower's BPM display.
+// Keep the same touch target and control binding in both SYNC states.
 component TabletSync inherits SyncButton {
-    if Controls.value(Controls.resolve(root.group, "sync_enabled"), Controls.tick) > 0: Rectangle {
-        border-radius: root.radius; background: #4bcfff;
-        Text {
-            text: "SYNC"; color: #07121a; font-weight: 800; font-size: root.font-size;
-            horizontal-alignment: center; vertical-alignment: center;
-        }
-    }
+    active-fill: #4bcfff;
 }
 
 // The loop unit, as the desktop's in the deck's bottom bar but sized for

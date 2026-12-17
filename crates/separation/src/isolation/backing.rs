@@ -138,3 +138,19 @@ pub fn rhythm(
     check(keep_going)?;
     Ok(output)
 }
+
+/// One training window, with the same residual correction as the offline
+/// pass. Adjacent windows crossfade after both networks have run.
+pub(super) fn window(
+    net: &dyn SegmentNet,
+    mix: [&[f32]; 2],
+    keep_going: &dyn Fn() -> bool,
+) -> Result<[Stereo; 2], String> {
+    debug_assert_eq!(mix[0].len(), WINDOW);
+    let mut tile = Default::default();
+    append(net, mix, 0, normalization(mix)?, &mut tile)?;
+    check(keep_going)?;
+    projection::project(mix, &mut tile, keep_going)?;
+    let [drums, bass, _] = tile;
+    Ok([drums, bass])
+}

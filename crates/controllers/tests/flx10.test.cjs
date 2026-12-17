@@ -43,6 +43,44 @@ test("FLX10 controls resolve and every JS row has a handler", () => {
     }
 });
 
+test("FLX10 BEAT SYNC toggles the live deck state and immediately updates both lights", () => {
+    const {send, get, set, script, lights, writes} = rig();
+    for (let d = 0; d < 4; d++) {
+        const group = "[Channel" + (d + 1) + "]";
+        const sync = "9" + d + " 58";
+        const lamp = value => {
+            for (const [status, note] of [[0x90 + d, 0x58], [0x9F, 0x1C + d]]) {
+                assert.equal(lights.findLast(([s,n]) => s === status && n === note)?.[2], value);
+            }
+        };
+        send(sync);
+        assert.equal(get(group, "sync_enabled"), 1);
+        lamp(127);
+        send(sync, 0);
+        set(group, "play", 0);
+        set(group, "jog", -0.1);
+        set(group, "jog", 0);
+        lamp(127);
+        const beforeOff = writes.length;
+        send(sync);
+        lamp(0);
+        send("9" + d + " 78");
+        send("9" + d + " 78", 0);
+        script.syncPressed(d, 0x58, 64, 0x80 + d, group);
+        assert.equal(get(group, "sync_enabled"), 0);
+        assert.deepEqual(writes.slice(beforeOff), [[group, "sync_enabled", 0]]);
+        lamp(0);
+        set(group, "sync_enabled", 1);
+        send(sync);
+        send(sync, 0);
+        assert.equal(get(group, "sync_enabled"), 0);
+        lamp(0);
+        send("9" + d + " 5C");
+        assert.equal(get(group, "sync_leader"), 2);
+        assert.equal(get(group, "sync_enabled"), 0);
+    }
+});
+
 test("CALL, MEMORY, DELETE, vinyl, reverse and queue bindings", () => {
     for (let d = 0; d < 4; d++) {
         for (const [note, key] of Object.entries({"51":"memory_prev","53":"memory_next",

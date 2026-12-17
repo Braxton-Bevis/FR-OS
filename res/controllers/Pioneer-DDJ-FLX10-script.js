@@ -896,24 +896,19 @@ PioneerDDJFLX10.cueLoopCallRight = function(_channel, _control, value, _status, 
 };
 
 //
-// BEAT SYNC
-//
-// Note that the controller sends different signals for a short press and a long
-// press of the same button.
-//
-
-// openDJ: a press turns sync on, as the SYNC button on screen does, and
-// another turns it off.
-PioneerDDJFLX10.syncPressed = function(channel, control, value, status, group) {
-    if (value > 0) {
-        script.toggleControl(group, "sync_enabled");
+// BEAT SYNC (D6). Only the ordinary button press toggles. Treat the
+// separate long-press notification and either kind of release as feedback,
+// so holding the key cannot re-enable a deck that was just switched off.
+PioneerDDJFLX10.syncPressed = function(_channel, control, value, status, group) {
+    if (control === 0x58 && (status & 0xF0) === 0x90 && value > 0) {
+        const enabled = engine.getValue(group, "sync_enabled") > 0;
+        engine.setValue(group, "sync_enabled", enabled ? 0 : 1);
     }
-};
-
-PioneerDDJFLX10.syncLongPressed = function(channel, control, value, status, group) {
-    if (value) {
-        engine.setValue(group, "sync_enabled", 1);
-    }
+    // Keep the key and jog display in step immediately. Mapping outputs
+    // and syncDisplay's connection handle subsequent touchscreen changes.
+    const sync = engine.getValue(group, "sync_enabled");
+    midi.sendShortMsg(PioneerDDJFLX10.deckStatus(group), 0x58, sync > 0 ? 0x7F : 0);
+    PioneerDDJFLX10.syncDisplay(sync, group);
 };
 
 PioneerDDJFLX10.cycleTempoRange = function(_channel, _control, value, _status, group) {

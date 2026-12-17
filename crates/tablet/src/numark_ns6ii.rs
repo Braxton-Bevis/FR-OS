@@ -94,6 +94,18 @@ fn deck_layers_transport_library_and_displays() {
     press(&mut map, 0x90, 0x02);
     assert!(ch("sync_enabled").get_bool());
     assert!(map.take_output().contains(&vec![0x90, 0x02, 127]));
+    // Plain SYNC must turn off immediately, even with a nonzero release
+    // velocity, without issuing another one-shot match to the engine.
+    let before_off = ch("beatsync").version();
+    map.receive(&[0x90, 0x02, 127]);
+    assert!(!ch("sync_enabled").get_bool());
+    assert!(map.take_output().contains(&vec![0x90, 0x02, 0]));
+    map.receive(&[0x80, 0x02, 64]);
+    assert!(!ch("sync_enabled").get_bool());
+    assert_eq!(ch("beatsync").version(), before_off);
+    press(&mut map, 0x90, 0x02);
+    assert!(ch("sync_enabled").get_bool());
+    assert!(map.take_output().contains(&vec![0x90, 0x02, 127]));
     map.receive(&[0x90, 0x20, 127]);
     for (note, column) in [(0x13, 15.), (0x12, 2.), (0x1e, 20.), (0x14, 1.)] {
         press(&mut map, 0x9f, note);
@@ -102,6 +114,11 @@ fn deck_layers_transport_library_and_displays() {
     press(&mut map, 0x90, 0x03);
     assert!(!ch("sync_enabled").get_bool());
     assert!(map.take_output().contains(&vec![0x90, 0x02, 0]));
+    press(&mut map, 0x90, 0x03);
+    assert!(
+        !ch("sync_enabled").get_bool(),
+        "Shift + SYNC always disables"
+    );
     let before = ch("quantize").get_bool();
     press(&mut map, 0x94, 0x04);
     assert!(ch("slip_enabled").get_bool());

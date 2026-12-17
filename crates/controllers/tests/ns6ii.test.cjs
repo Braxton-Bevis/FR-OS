@@ -286,6 +286,45 @@ test("NS6II VIEW closes a touch-opened browser even after a lost Shift release",
     assert.equal(light(0x9F, 0x0E), 127);
 });
 
+test("NS6II plain SYNC toggles sticky sync without firing a second beat match", () => {
+    const {send, tap, get, update, light, writes} = rig({tablet: true});
+    for (let i = 0; i < 4; i++) {
+        const deck = "[Channel" + (i + 1) + "]";
+        const midi = "9" + i + " ";
+        const lamp = value => {
+            for (const note of [2, 3]) assert.equal(light(0x90 + i, note), value);
+        };
+        send(midi + "08");
+        update(deck, "play", 1);
+        send(midi + "02");
+        assert.equal(get(deck, "sync_enabled"), 1);
+        lamp(127);
+        send("8" + i + " 02", 64);
+        update(deck, "play", 0);
+        update(deck, "jog", 0.02);
+        update(deck, "jog", 0);
+        lamp(127);
+        const beforeOff = writes.length;
+        send(midi + "02");
+        assert.equal(get(deck, "sync_enabled"), 0);
+        lamp(0);
+        send(midi + "02", 0);
+        assert.equal(get(deck, "sync_enabled"), 0);
+        assert.ok(!writes.slice(beforeOff).some(([, key, v]) => key === "beatsync" && v));
+        lamp(0);
+        // A touchscreen change before the next MIDI press must be respected.
+        update(deck, "sync_enabled", 1);
+        tap(midi + "02");
+        lamp(0);
+        tap(midi + "03");
+        assert.equal(get(deck, "sync_enabled"), 0);
+        tap(midi + "02");
+        lamp(127);
+        tap(midi + "03");
+        lamp(0);
+    }
+});
+
 test("NS6II SYNC and AUTO follow engine feedback and the selected layer on all decks", () => {
     const {send, tap, get, update, light} = rig();
     for (let i = 0; i < 4; i++) {

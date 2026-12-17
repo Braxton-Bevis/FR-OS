@@ -181,11 +181,15 @@ impl Bank {
             let ready = audio.stems().is_some_and(|s| {
                 s.ready_at(frame)
                     && (!cfg!(target_os = "ios")
-                        || (s.playing_quality() == opendj_engine::stems::Quality::High
-                            && s.current().is_complete()))
+                        || s.playing_quality() == opendj_engine::stems::Quality::High)
             });
             let was_ready = side.usable.get_bool();
             side.usable.set_bool(ready);
+            if !switched && was_ready && !ready && cfg!(target_os = "ios") {
+                notice = Some(format!(
+                    "DECK {deck}   Outside prepared HQ audio · Original mix"
+                ));
+            }
             if changed && !switched {
                 let view = if original {
                     "Original waveform"

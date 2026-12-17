@@ -791,6 +791,11 @@ fn load_cached_hq(
         return Err("stem decoding cancelled".into());
     }
     match audio.stems() {
+        Some(s) if s.quality == stems::Quality::High && !s.is_complete() => {
+            // A failed or cancelled live job may already have published
+            // some validated chunks. A retry fills only the remaining ones.
+            s.fill_missing(&decoded);
+        }
         Some(s) if s.quality == stems::Quality::Fast => {
             s.set_upgrade(decoded);
         }

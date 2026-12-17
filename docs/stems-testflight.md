@@ -1,18 +1,24 @@
 # Testing higher-isolation stems on iPhone and iPad
 
-Build 13 prepares HQ directly on iPhone and iPad. The public submission stays on its existing version. Build 12 ran Spleeter first and required a separate upgrade.
+Build 14 prioritizes the cue or current playback position on iPhone and iPad. Build 13 waited for the whole track before enabling the pads. Both use Kim Vocal 2 and HTDemucs without Spleeter. Completed HQ caches remain compatible.
 
 ## Listening check
 
 1. Load a local track and press the unshifted NS6II SLIP button, or open STATUS → STEMS. On a first install, cancel the download, confirm the original song still plays and request it again. Choose DOWNLOAD + HQ on Wi-Fi. A controller press alone cannot approve a model download.
-2. Keep FR-OS open through the vocal, backing and cache stages. An uncached song needs full-track processing before the stem controls light up. The original mix remains available. A failed job should explain how to retry.
+2. Keep FR-OS open. Note the time to the first lit pad separately from the time to finish caching the track. While the other sections process, HQ 12s means twelve seconds of source audio are ready ahead. Below four seconds the display turns amber. Wait for steady HQ for whole-track isolation.
 3. After HQ appears, press FX1 and FX2 to leave vocals. Listen for hi-hats and synth notes between syllables. TAP restores all parts. Press FX1 and FX3 to leave instruments. Check bright notes, sustained chords and the stereo image. Leave effects off, EQ neutral and tempo at zero for comparisons.
-4. Toggle SLIP twice and seek while isolated. The audible parts should stay unchanged. Restore with TAP. Check a second deck while the first is processing. A cached reload should bypass separation.
+4. Toggle SLIP twice while isolated. The audible parts should stay unchanged. Seek within and beyond the prepared section. Outside that section the deck can return to the original mix while the new audio prepares. Check that the chosen parts return once ready. Restore with TAP. Check a second deck while the first is processing. A cached reload should bypass separation.
 5. Replace a track mid-job. The new track should start unmuted, with no previous track’s stem data. Check responsiveness, temperature, memory and audio continuity on a phone and iPad.
 
 ## Checking an iPad mini 6
 
-Start with a single 44.1 kHz local song. The first download can total 540 MB. A five-minute track requires about 1.58 GB of additional available app memory to pass the preflight check. This estimate includes working space for both models. If the memory warning appears, unload other decks and try a shorter song. Time the first run from the start of vocal separation until HQ appears, then time the cached reload separately.
+Use an uncached three-minute, 44.1 kHz local song with the model files already installed. Leave the deck paused at the cue and try again on another song during playback. The progressive path checks for about 1.72 GB of available app memory on a three-minute track. When there is less memory, FR-OS can run the two models separately and wait for completion. Clips shorter than 7.8 seconds also take the whole-track path. These are estimates and iPadOS can change the memory budget mid-job.
+
+## Build 14 checks
+
+On an M1 Mac, two ordered Metal submissions in flight cut median warm vocal inference from 3.664 to 3.225 seconds per eight-second window. The reconstructed stereo PCM matched exactly. This measures only the vocal pass. For a three-minute track the new schedule uses 29 vocal and 29 backing predictions, down from 44 and 31 respectively. The first cue at the start of a paused track normally needs one pair. A seek near a join may need neighbouring windows too.
+
+Independent MLX and PyTorch simulations used five 16-second clips. Average vocal SI-SDR was 14.86 dB with the previous HQ method and 14.82 dB with the progressive method. Instrument SI-SDR was 11.18 and 11.19 dB respectively. This small sample includes two difficult excerpts with audible bleed. The tests cover crossfade boundaries, reconstruction, out-of-order publication and cancellation. Physical iPad timing, memory pressure, controller lamps and audio continuity during a live set still need checking.
 
 ## Build 13 simulator check
 
@@ -23,8 +29,8 @@ The run covered first-use cancellation, confirmation, queuing a second deck, see
 ## Implementation
 
 - The tablet requests the HQ worker directly from the player, mixer or mapped stem controls. Embedded NI STEM files retain their native parts. The iOS loader and on-demand bank both skip Fast.
-- A separate worker converts the stereo source to 44.1 kHz. Rust performs a centered 2048-point periodic Hann transform with hop 441. Each 8-second window uses 801 frames. Overlapping predictions have complementary edge ramps and are normalized by accumulated weight.
-- Apple Metal and Metal Performance Shaders run a fixed model using half-precision weights and float reductions. All shaders are in the signed app. The download contains tensors only. The hash and length are validated before inference. The worker releases the model before the next stage.
+- A separate worker converts the stereo source to 44.1 kHz. Rust performs a centered 2048-point periodic Hann transform with hop 441. Each 8-second window uses 801 frames. The progressive path applies the backing model to 7.8 seconds per window. The windows advance by at most 6.3 seconds. Complementary 1.2-second ramps combine the corrected estimates. Only complete, immutable playback chunks are published.
+- Apple Metal and Metal Performance Shaders run a fixed model using half-precision weights and float reductions. All shaders are in the signed app. The download contains tensors only. The hash and length are validated before inference. The two models share a worker. The lower-memory path releases the vocal model before loading the backing model.
 - Subtract the isolated voice from the original mix first. HTDemucs estimates drums, bass and instruments from this backing. Distribute residual energy using a shared stereo estimate of local power, then derive instruments from the difference so the four outputs sum back to the mix before playback quantization.
 - Write aligned cache files only after separation succeeds. A version marker distinguishes old HTDemucs-only output. The audio thread never waits for model loading. Resource or prediction errors leave the original mix playable. The available-memory check is an estimate, not a guarantee against iOS memory pressure.
 - The waveform uses per-part energy, peaks and attack highlights. Drum attacks are blue, bass magenta, instruments warm red and vocals mint. The view stays selected as new tiles arrive. [Algoriddim's waveform options](https://help.algoriddim.com/user-manual/djay-ios/mixing-basics/waveform-options) and the supplied images informed the visual design.

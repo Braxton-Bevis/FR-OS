@@ -513,6 +513,7 @@ export component ControlButton inherits Rectangle {
     // The lit button: filled lilac while on, plain grey while off. Takes
     // over from the looks above.
     in property <bool> pill: false;
+    in property <color> pill-tint: Theme.accent;
     in property <length> radius: pill ? Theme.corner(6px) : Theme.radius;
     // Draw a headphone icon instead of the text, for headphone cue (PFL).
     in property <bool> headphones: false;
@@ -541,7 +542,7 @@ export component ControlButton inherits Rectangle {
     preferred-width: 28px;
     preferred-height: 22px;
     border-radius: radius;
-    background: pill ? (lit ? (touch.has-hover ? Theme.accent.brighter(0.08) : Theme.accent) : touch.pressed ? Theme.control-pressed : touch.has-hover ? Theme.segment-pick : Theme.segment-on)
+    background: pill ? (lit ? (touch.has-hover ? pill-tint.brighter(0.08) : pill-tint) : touch.pressed ? Theme.control-pressed : touch.has-hover ? Theme.segment-pick : Theme.segment-on)
         : lit && fill-when-lit ? root.tint
         : touch.pressed ? Theme.control-pressed
         : lit && !outline-when-lit ? root.tint.with-alpha(0.14)
@@ -1213,6 +1214,7 @@ export component PitchReset inherits Rectangle {
 export component SyncButton inherits Rectangle {
     // Names it for the guided tour (see TourMark).
     in property <string> tour-id;
+    in property <color> active-fill: Theme.accent;
     in property <string> group;
     in property <color> tint: Theme.accent;
     in property <length> font-size: Theme.font-normal;
@@ -1234,6 +1236,7 @@ export component SyncButton inherits Rectangle {
         text: "SYNC";
         tint: tint;
         pill: true;
+        pill-tint: root.active-fill;
         radius: root.radius;
         font-size: root.font-size;
         right-clicked => { menu.show(); }

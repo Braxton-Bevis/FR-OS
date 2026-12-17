@@ -478,8 +478,8 @@ pub fn separate_hq(path: &Path) -> Result<StemSource, String> {
 /// there and works outwards, and each stretch of the stems plays as soon
 /// as it is separated (see [`Stems::set_upgrade`]), so a deck has
 /// high-quality stems seconds after asking rather than once the whole
-/// track is done. On iOS the upgrade waits until the two-pass separation
-/// and stereo-linked residual correction finish successfully.
+/// track is done. iOS publishes only regions which have completed both
+/// models, stereo-linked correction and the crossfade with their neighbours.
 pub fn separate_hq_watched(
     path: &Path,
     live: &[(Arc<Audio>, usize)],
@@ -488,7 +488,8 @@ pub fn separate_hq_watched(
 ) -> Result<StemSource, String> {
     #[cfg(target_os = "ios")]
     {
-        let result = caught(|| ios::run(path, live, progress, keep_going));
+        let at = || live.first().map_or(0, |(_, at)| *at);
+        let result = caught(|| ios::run(path, live, &at, progress, keep_going));
         if !keep_going() {
             return Err(opendj_separation::htdemucs::STOPPED.into());
         }
@@ -498,6 +499,17 @@ pub fn separate_hq_watched(
     {
         desktop_hq(path, live, progress, keep_going)
     }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn prepare_decks(
+    path: &Path,
+    live: &[(Arc<Audio>, usize)],
+    playhead: &dyn Fn() -> usize,
+    progress: &mut dyn FnMut(usize, usize),
+    keep: &dyn Fn() -> bool,
+) -> Result<StemSource, String> {
+    caught(|| ios::run(path, live, playhead, progress, keep))
 }
 
 #[cfg(not(target_os = "ios"))]
@@ -775,10 +787,8 @@ fn attach(live: &[(Arc<Audio>, usize)], track: &Audio) -> Option<(Arc<Stems>, us
 
 /// Merged stretches of samples.
 #[derive(Default)]
-#[cfg(not(target_os = "ios"))]
 struct Stretches(Vec<std::ops::Range<usize>>);
 
-#[cfg(not(target_os = "ios"))]
 impl Stretches {
     fn add(&mut self, r: std::ops::Range<usize>) {
         self.0.push(r);

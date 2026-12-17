@@ -1,6 +1,5 @@
-//! iOS keeps the original mix playing until a complete, validated two-pass
-//! separation can be swapped in. In particular, HTDemucs's fourth
-//! output here is a prediction on the vocal-reduced mix, never the vocal.
+//! On supported devices each complete HQ section can play during separation.
+//! HTDemucs sees the vocal-reduced mix and never replaces the vocal estimate.
 
 use std::path::Path;
 use std::sync::{atomic::Ordering, Arc};
@@ -8,14 +7,15 @@ use std::sync::{atomic::Ordering, Arc};
 use opendj_separation::{
     burn::prelude::Backend,
     htdemucs::{HtDemucs, SegmentNet, STOPPED},
-    isolation,
+    isolation::{self, progressive},
     rates::Rates,
     Cpu, Gpu, SAMPLE_RATE,
 };
 
 use super::{
-    cache_hq, caught, channels, gpu_off, model_or_fetch, with_gpu_model, Audio, StemSource,
-    GPU_FAILED, GPU_MODEL, HTDEMUCS, MEL_ROFORMER, MODELS,
+    cache_hq, caught, channels, default_info, gpu_off, model_or_fetch, split_drums, stem_frames,
+    with_gpu_model, Audio, Quality, StemSource, Stems, Stretches, CHUNK, GPU_FAILED, GPU_MODEL,
+    HTDEMUCS, MEL_ROFORMER, MODELS, SPLIT_LEAD,
 };
 
 const VOCAL_MODEL: [(&str, &str); 1] = [(
@@ -77,21 +77,11 @@ fn remove_vocals(
     Ok(())
 }
 
-/// Try both HTDemucs backends on the very same vocal-reduced waveform.
-/// Never fall through to a command-line separator on the original song.
-fn backing_stems(
+fn with_backing<T>(
     weights: &Path,
-    backing: [&[f32]; 2],
-    progress: &mut dyn FnMut(usize, usize),
     keep_going: &dyn Fn() -> bool,
-) -> Result<[[Vec<f32>; 2]; 2], String> {
-    let mut separate = |net: &dyn SegmentNet| {
-        let out = isolation::rhythm(net, backing, progress, keep_going)?;
-        if !out.iter().all(|s| valid(s, backing[0].len())) {
-            return Err("HTDemucs returned invalid samples".into());
-        }
-        Ok(out)
-    };
+    mut separate: impl FnMut(&dyn SegmentNet) -> Result<T, String>,
+) -> Result<T, String> {
     if !gpu_off() {
         let mut result = caught(|| with_gpu_model(weights, |m| separate(m)));
         // The next +HQ starts with a different model. Don't retain the
@@ -129,9 +119,98 @@ fn backing_stems(
     separate(&model)
 }
 
+/// Only the worker writes these chunks. Sharing one sparse bank between
+/// identical tracks avoids allocating a second copy of the live output.
+struct Live<'a> {
+    track: &'a Audio,
+    targets: &'a [(Arc<Audio>, usize)],
+    back: Option<Rates>,
+    bank: Arc<Stems>,
+    spans: Stretches,
+}
+
+impl<'a> Live<'a> {
+    fn new(track: &'a Audio, targets: &'a [(Arc<Audio>, usize)], back: Option<Rates>) -> Self {
+        let mut info = default_info();
+        split_drums(&mut info);
+        // A retry can safely finish the same immutable HQ windows.
+        let bank = track.stems().cloned().unwrap_or_else(|| {
+            Arc::new(Stems::separated(
+                info,
+                track.sample_rate,
+                track.len(),
+                Quality::High,
+            ))
+        });
+        Self {
+            track,
+            targets,
+            back,
+            bank,
+            spans: Stretches::default(),
+        }
+    }
+
+    fn publish(
+        &mut self,
+        stable: std::ops::Range<usize>,
+        parts: &progressive::Parts,
+        keep: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        self.spans.add(stable);
+        let len = self.track.len();
+        let n = parts[0][0].len();
+        for k in 0..len.div_ceil(CHUNK) {
+            let start = k * CHUNK;
+            if self.bank.has(start) {
+                continue;
+            }
+            let lead = start.min(SPLIT_LEAD);
+            let out = start - lead..(start + CHUNK).min(len);
+            let need = self
+                .back
+                .map_or_else(|| out.clone(), |b| b.input_for(out.clone(), n));
+            if !self.spans.covers(&need) {
+                continue;
+            }
+            check_job(keep)?;
+            let channel = |v: &Vec<f32>| match self.back {
+                Some(b) => b.resample_part(&v[need.clone()], need.start, out.clone()),
+                None => v[out.clone()].to_vec(),
+            };
+            let [drums, bass, vocal] = parts.each_ref().map(|p| p.each_ref().map(channel));
+            let mut other = [vec![0.; out.len()], vec![0.; out.len()]];
+            for (i, j) in out.clone().enumerate() {
+                let mix = self.track.frame(j);
+                for c in 0..2 {
+                    other[c][i] = mix[c] - (drums[c][i] + bass[c][i] + vocal[c][i]);
+                }
+            }
+            if !valid(&other, out.len()) {
+                return Err("Nonfinite live HQ samples".into());
+            }
+            let p = [&drums, &bass, &other, &vocal].map(|v| [v[0].as_slice(), v[1].as_slice()]);
+            self.bank.fill(
+                k,
+                stem_frames(&p, [0, 1, 2, 3], lead, self.track.sample_rate),
+            );
+        }
+        if self.bank.decoded() != 0 {
+            for (audio, _) in self.targets {
+                if audio.is_complete() && audio.len() == len && audio.stems().is_none() {
+                    audio.set_stems(self.bank.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn prepare(
     path: &Path,
     track: &Audio,
+    live: &[(Arc<Audio>, usize)],
+    playhead: &dyn Fn() -> usize,
     progress: &mut dyn FnMut(usize, usize),
     keep_going: &dyn Fn() -> bool,
 ) -> Result<StemSource, String> {
@@ -150,6 +229,16 @@ fn prepare(
     check_job(keep_going)?;
     // Other decks may have loaded during the downloads.
     check_memory(n, track.len())?;
+    // For the cue-first path both models are resident. Budget for the
+    // 32-byte model-rate working set plus the 20-byte live stem frames.
+    // Keep the sequential path available for long songs and memory pressure.
+    let extra = (n as u64)
+        .saturating_mul(32)
+        .saturating_add((track.len() as u64).saturating_mul(20))
+        .saturating_add(1250 << 20);
+    // SAFETY: no arguments or borrowed data cross this boundary.
+    let can_stream =
+        n >= progressive::WINDOW && !live.is_empty() && unsafe { fr_available_memory() } >= extra;
     let back = (rate != SAMPLE_RATE).then(|| Rates::new(SAMPLE_RATE, rate));
     let mut backing = channels(track);
     if back.is_some() {
@@ -160,6 +249,48 @@ fn prepare(
     }
     if !valid(&backing, n) {
         return Err("Invalid decoded HQ audio".into());
+    }
+    if can_stream {
+        let mut active = Live::new(track, live, back);
+        let cursor = || {
+            // Publish the entire chunk under the needle, including the
+            // preceding lookahead and filter history. Targeting the needle
+            // alone can postpone a chunk crossing a join until wraparound.
+            let at = playhead().min(track.len() - 1);
+            let chunk = at.saturating_sub(rate as usize / 3) / CHUNK * CHUNK;
+            let start = chunk.saturating_sub(SPLIT_LEAD);
+            back.map_or(start, |b| b.input_for(start..start + 1, n).start)
+        };
+        let mut furthest = 0;
+        let [drums, bass, voice] = with_backing(&ht, keep_going, |net| {
+            // The overlap history belongs to one attempt. Already published
+            // chunks remain immutable even if Metal has to retry on CPU.
+            active.spans = Stretches::default();
+            progressive::separate(
+                &mel,
+                net,
+                [&backing[0], &backing[1]],
+                cursor(),
+                keep_going,
+                |stable, parts, done, total| {
+                    active.publish(stable, parts, keep_going)?;
+                    furthest = furthest.max(94 * done / total);
+                    progress(furthest, 100);
+                    Ok(cursor())
+                },
+            )
+        })?;
+        drop(backing);
+        check_job(keep_going)?;
+        if active.bank.decoded() != track.len() {
+            return Err("Incomplete HQ playback".into());
+        }
+        progress(97, 100);
+        let stems = vec![drums, bass, Default::default(), voice];
+        let result = cache_hq(path, track, stems, back, 1, keep_going)
+            .map_err(|e| format!("HQ cache: {e}"))?;
+        active.bank.finish();
+        return Ok(result);
     }
     let vocals = isolation::vocals(
         &mel,
@@ -172,15 +303,21 @@ fn prepare(
     remove_vocals(&mut backing, &vocals, n)?;
     let input = [backing[0].as_slice(), backing[1].as_slice()];
     let mut furthest = 60;
-    let [drums, bass] = backing_stems(
-        &ht,
-        input,
-        &mut |done, total| {
-            furthest = furthest.max(60 + 34 * done / total.max(1));
-            progress(furthest, 100);
-        },
-        keep_going,
-    )
+    let [drums, bass] = with_backing(&ht, keep_going, |net| {
+        let out = isolation::rhythm(
+            net,
+            input,
+            &mut |done, total| {
+                furthest = furthest.max(60 + 34 * done / total.max(1));
+                progress(furthest, 100);
+            },
+            keep_going,
+        )?;
+        if !out.iter().all(|s| valid(s, n)) {
+            return Err("HTDemucs returned invalid samples".into());
+        }
+        Ok(out)
+    })
     .map_err(|e| format!("HQ backing: {e}"))?;
     drop(backing);
     check_job(keep_going)?;
@@ -193,6 +330,7 @@ fn prepare(
 pub(super) fn run(
     path: &Path,
     live: &[(Arc<Audio>, usize)],
+    playhead: &dyn Fn() -> usize,
     progress: &mut dyn FnMut(usize, usize),
     keep_going: &dyn Fn() -> bool,
 ) -> Result<StemSource, String> {
@@ -204,11 +342,10 @@ pub(super) fn run(
             Some((a, _)) => a.clone(),
             None => Arc::new(crate::decode::decode(path)?),
         };
-        prepare(path, &track, progress, keep_going)?
+        prepare(path, &track, live, playhead, progress, keep_going)?
     };
-    // Decode exactly what the next deck load will use, including the
-    // reconstructed Other channel and kick/hat split. load_stems only
-    // publishes the upgrade once all of it is available.
+    // The live bank is already attached. Cached or sequential renders
+    // still need decoding and validation against the original track.
     for (audio, _) in live {
         check_job(keep_going)?;
         crate::loader::load_stems(audio, &source, keep_going)

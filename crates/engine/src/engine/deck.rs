@@ -101,7 +101,9 @@ pub(super) struct Deck {
     pub(super) hotcue_hold: Option<HotcueHold>,
     pub(super) eject_edge: Edge,
     pub(super) sync_edge: Edge,
-    pub(super) was_synced: bool,
+    /// Version of SYNC while it was enabled last buffer. An off/on between
+    /// buffers is a new request, even though the final value is the same.
+    pub(super) synced_version: Option<u32>,
     /// The key shift the KEY button set, while it holds.
     pub(super) key_matched_pitch: Option<f64>,
     /// Playing when sync last looked, so `sync_on_play` sees PLAY pressed.

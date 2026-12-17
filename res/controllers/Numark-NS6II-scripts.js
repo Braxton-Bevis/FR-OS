@@ -374,13 +374,17 @@ NS6II.Deck = function(channelOffset) {
         shiftOffset: 1,
         input: function(channel, control, value, status) {
             if (this.isPress(channel, control, value, status)) {
-                const sync = control !== 0x03;
-                if (sync) {
+                // Pause and jog can temporarily suspend phase correction while
+                // the deck remains synced. Toggle that live latch, not playback.
+                const shifted = control === 0x03 || NS6II.shiftHeld[channelOffset % 2];
+                const enable = !shifted && !engine.getValue(theDeck.group, "sync_enabled");
+                if (enable) {
                     engine.setValue(theDeck.group, "beatsync", 1);
                 }
-                engine.setValue(theDeck.group, "sync_enabled", sync);
+                engine.setValue(theDeck.group, "sync_enabled", enable ? 1 : 0);
             }
-            // Reassert on key-up, including a re-sync with no state change.
+            // Mirror both lamps on press and release, even for Shift + SYNC
+            // when the deck was already off.
             this.trigger();
         },
     });

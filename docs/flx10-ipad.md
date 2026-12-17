@@ -12,7 +12,10 @@ Open **INFO → CONTROLLER** on the waveform screen to check the MIDI
 mapping. Check **MENU → Audio Output** separately for available channels.
 With two tracks playing, engage SYNC on the second deck. Pause and resume
 that deck, then jog, release and listen for the return to the beat.
-Repeat with the master paused and resumed.
+Repeat with the master paused and resumed. Press the lit BEAT SYNC key
+again and hold through release. Confirm the key and jog display stay off,
+then change the other deck’s tempo to check independence. SHIFT + BEAT
+SYNC still selects the master.
 
 Compare the [instruction manual](https://pioneer-support.zendesk.com/hc/en-us/articles/16716272919193-How-to-use-your-DDJ-FLX10-controller-Instruction-Manual)
 (pp. 15–20, 78–103), [control diagram](https://www.pioneerdj.com/-/media/pioneerdj/software-info/controller/ddj-flx10/ddj-flx10_hardwarediagram_rekordbox_e1.pdf#page=2)

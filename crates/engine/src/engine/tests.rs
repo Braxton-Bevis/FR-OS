@@ -2587,6 +2587,83 @@ fn sync_relock_keeps_the_pair_through_master_pause_and_releases_on_disable() {
 }
 
 #[test]
+fn sync_relock_releases_a_two_way_pair_from_either_button() {
+    for released in [0, 1] {
+        let (reg, mut engine, _input) = master_rules_setup();
+        let ch = |d: usize, k: &str| reg.get(&crate::deck_group(d), k).unwrap();
+        reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+        ch(0, "play").set_bool(true);
+        ch(1, "play").set_bool(true);
+        ch(1, "sync_enabled").toggle();
+        run(&mut engine, 0.05);
+        ch(0, "sync_enabled").toggle();
+        run(&mut engine, 0.05);
+        assert_eq!(engine.sync_leader, Some(0));
+        assert!(engine.decks[1].following);
+
+        // Even a simultaneous one-shot must not move a newly freed fader.
+        ch(released, "sync_enabled").toggle();
+        ch(released, "beatsync").set_bool(true);
+        ch(released, "rate").set(0.5);
+        run(&mut engine, 0.05);
+        ch(released, "beatsync").set_bool(false);
+        assert_eq!(ch(released, "rate").get(), 0.5);
+        assert_eq!(engine.sync_leader, None);
+        for i in 0..2 {
+            assert!(!ch(i, "sync_enabled").get_bool());
+            assert_eq!(ch(i, "sync_leader").get(), 0.);
+            assert!(!engine.decks[i].following);
+            assert_eq!(engine.decks[i].sync_speed, None);
+            assert_eq!(engine.decks[i].sync_bend, 0.);
+        }
+        let held = 1 - released;
+        let tempo = ch(held, "bpm").get();
+        ch(0, "play").set_bool(false);
+        run(&mut engine, 0.05);
+        ch(0, "play").set_bool(true);
+        ch(released, "rate").set(-0.5);
+        run(&mut engine, 0.05);
+        assert!((ch(held, "bpm").get() - tempo).abs() < 0.01);
+        assert_eq!(engine.sync_leader, None);
+
+        // A subsequent press is an ordinary one-sided sync again.
+        ch(released, "sync_enabled").toggle();
+        run(&mut engine, 0.05);
+        assert_eq!(engine.sync_leader, Some(held));
+        assert!(engine.decks[released].following);
+        assert!(phase_gap(&engine) < 0.01);
+    }
+}
+
+#[test]
+fn sync_relock_preserves_a_group_and_a_fresh_request_between_buffers() {
+    let (reg, mut engine, mut input) = master_rules_setup();
+    let ch = |d: usize, k: &str| reg.get(&crate::deck_group(d), k).unwrap();
+    reg.get("[Master]", "sync_relock").unwrap().set_bool(true);
+    load(&mut input, 2, short_track(126., 30.));
+    run(&mut engine, 0.02);
+    for i in 0..3 {
+        ch(i, "play").set_bool(true);
+        ch(i, "sync_enabled").set_bool(true);
+    }
+    run(&mut engine, 0.05);
+    ch(2, "sync_enabled").toggle();
+    run(&mut engine, 0.05);
+    assert!(ch(0, "sync_enabled").get_bool());
+    assert!(ch(1, "sync_enabled").get_bool());
+    assert!(engine.decks[1].following);
+    assert!(!engine.decks[2].following);
+
+    ch(0, "sync_enabled").toggle();
+    ch(1, "sync_enabled").toggle();
+    ch(1, "sync_enabled").toggle();
+    run(&mut engine, 0.05);
+    assert!(!ch(0, "sync_enabled").get_bool());
+    assert!(ch(1, "sync_enabled").get_bool());
+    assert!(engine.decks[1].following);
+}
+
+#[test]
 fn sync_relock_does_not_chase_replacement_music_or_a_parked_deck() {
     let (reg, mut engine, mut input) = setup();
     load(&mut input, 0, short_track(90., 30.));

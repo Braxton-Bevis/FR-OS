@@ -951,7 +951,7 @@ impl Engine {
             hotcue_hold: None,
             eject_edge: Edge::default(),
             sync_edge: Edge::default(),
-            was_synced: false,
+            synced_version: None,
             key_matched_pitch: None,
             played_for_sync: false,
             following: false,
@@ -1632,13 +1632,18 @@ impl Engine {
     /// while playing, or beatsync, lines the beats up at once. With Link on,
     /// the master deck also leads the Link session (see [`Engine::lead_link`]).
     fn sync(&mut self, link: Option<Moment>) {
-        let synced: [bool; NUM_DECKS] =
+        let versions: [u32; NUM_DECKS] =
+            std::array::from_fn(|i| self.decks[i].c.sync_enabled.version());
+        let mut synced: [bool; NUM_DECKS] =
             std::array::from_fn(|i| self.decks[i].c.sync_enabled.get_bool());
         let relock = self.master.sync_relock.get_bool();
-        self.pick_sync_leader(synced);
-        let changed = self.pick_master_deck();
         let source = LeaderSource::from_value(self.leader_source.get());
         let external = self.external_leader(source, link);
+        if relock && external.is_none() {
+            self.release_sync_pair(&mut synced);
+        }
+        self.pick_sync_leader(synced);
+        let changed = self.pick_master_deck();
         // Link follows the master deck, unless the decks follow Link.
         if let Some(m) = link.filter(|_| source != LeaderSource::Link) {
             self.lead_link(m, changed);
@@ -1690,15 +1695,18 @@ impl Engine {
                 d.key_matched_pitch = None;
             }
             d.c.key_matched.set_bool(d.key_matched_pitch.is_some());
-            let just_synced = synced[i] && !self.decks[i].was_synced;
+            let was_synced = self.decks[i].synced_version.is_some();
+            let just_synced = synced[i] && !was_synced;
             let following = synced[i] && self.sync_leader != Some(i);
             let d = &mut self.decks[i];
-            d.was_synced = synced[i];
+            d.synced_version = synced[i].then_some(versions[i]);
             let was_following = std::mem::replace(&mut d.following, following);
             let playing = d.c.play.get_bool();
             let started = playing && !std::mem::replace(&mut d.played_for_sync, playing);
             let once = d.sync_edge.pressed(&d.c.beatsync)
                 || (started && !synced[i] && self.master.sync_on_play.get_bool());
+            // A deliberate release wins over a simultaneous one-shot.
+            let once = once && !(relock && was_synced && !synced[i]);
             // Set again below while following.
             let previous_speed = d.sync_speed.take();
             d.sync_bend = 0.0;
@@ -1845,6 +1853,43 @@ impl Engine {
                 // SYNC_MAX_BEND, which is too little to hear.
                 d.sync_bend = behind.clamp(-SYNC_MAX_BEND, SYNC_MAX_BEND);
             }
+        }
+    }
+
+    /// In standalone mode, explicitly leaving a two-way pair breaks it.
+    /// Otherwise the one remaining SYNC would immediately select the deck
+    /// just switched off as its leader. Keep single-deck requests, larger
+    /// groups and a freshly re-armed SYNC independent.
+    fn release_sync_pair(&self, synced: &mut [bool; NUM_DECKS]) {
+        let Some(leader) = self.sync_leader else {
+            return;
+        };
+        if self.decks[leader].synced_version.is_none()
+            || synced.iter().filter(|&&on| on).count() != 1
+        {
+            return;
+        }
+        let mut followers = (0..NUM_DECKS).filter(|&i| self.decks[i].following);
+        let Some(follower) = followers.next() else {
+            return;
+        };
+        if followers.next().is_some() {
+            return;
+        }
+        let (held, released) = if synced[leader] {
+            (leader, follower)
+        } else if synced[follower] {
+            (follower, leader)
+        } else {
+            return;
+        };
+        let d = &self.decks[held];
+        let button = &d.c.sync_enabled;
+        if !self.decks[released].c.sync_enabled.get_bool()
+            && d.synced_version == Some(button.version())
+            && button.set_if_unchanged(1.0, 0.0).is_some()
+        {
+            synced[held] = false;
         }
     }
 
@@ -2901,6 +2946,13 @@ impl Engine {
             let capture = d.stem_fx.capture_seconds(beat);
             let mut send_to = [0.0f32; MAX_STEMS];
             let stem_gains = stems.map(|s| {
+                // Ramp into the original mix before an unfinished region.
+                // Preserve the switches so a seek into prepared audio returns
+                // smoothly to the DJ's selection, including an all-muted deck.
+                let buffering = cfg!(target_os = "ios")
+                    && s.is_separated()
+                    && !s.is_complete()
+                    && !s.ready_at(d.pos.max(0.) as usize);
                 // Separated drums play as kick (stem 1) and hi-hats (stem
                 // 5), but stem 1 is Drums to the pads, the Stems bar and
                 // controllers: muting it, or echoing it out, takes the
@@ -2927,6 +2979,11 @@ impl Engine {
                     }
                     gain
                 });
+                let to = if buffering && to.iter().any(|&gain| gain != 0.) {
+                    [1.; MAX_STEMS]
+                } else {
+                    to
+                };
                 (d.stem_gains, to)
             });
             // The stems sent into the stem effect, gliding like the gains.

@@ -3,6 +3,7 @@
 //! [`rhythm`] using HTDemucs and stereo-linked residual correction.
 
 mod backing;
+pub mod progressive;
 mod projection;
 mod spectral;
 
@@ -83,11 +84,17 @@ pub fn vocals(
     if channels[0].is_empty() || channels[0].len() != channels[1].len() {
         return Err("Expected equal, nonempty stereo audio".into());
     }
+    let mut model = open(path)?;
+    blend(channels, progress, keep_going, |x, y| model.predict(x, y))
+}
+
+fn open(path: &Path) -> Result<Model, String> {
     let path = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
     // SAFETY: the path is NUL-terminated and alive through model destruction.
     let handle = unsafe { fr_mel_create(path.as_ptr()) };
-    let mut model = Model(NonNull::new(handle).ok_or("Could not load vocal model")?);
-    blend(channels, progress, keep_going, |x, y| model.predict(x, y))
+    Ok(Model(
+        NonNull::new(handle).ok_or("Could not load vocal model")?,
+    ))
 }
 
 fn blend(

@@ -703,11 +703,15 @@
     },
     {
       "control": "deck1.sync",
-      "bind": "[Channel1],sync_enabled",
-      "options": [
-        "button"
-      ],
-      "description": "BEAT SYNC (DECK1) - press - Beat Sync to Master deck"
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel1]",
+      "description": "BEAT SYNC (DECK1) - press to toggle beat sync"
+    },
+    {
+      "control": "deck1.sync.long_press",
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel1]",
+      "description": "BEAT SYNC (DECK1) - hold to retain the selected sync state"
     },
     {
       "control": "deck1.sync.shift",
@@ -958,11 +962,15 @@
     },
     {
       "control": "deck2.sync",
-      "bind": "[Channel2],sync_enabled",
-      "options": [
-        "button"
-      ],
-      "description": "BEAT SYNC (DECK2) - press - Beat Sync to Master deck"
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel2]",
+      "description": "BEAT SYNC (DECK2) - press to toggle beat sync"
+    },
+    {
+      "control": "deck2.sync.long_press",
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel2]",
+      "description": "BEAT SYNC (DECK2) - hold to retain the selected sync state"
     },
     {
       "control": "deck2.sync.shift",
@@ -1213,11 +1221,15 @@
     },
     {
       "control": "deck1.sync.deck_3",
-      "bind": "[Channel3],sync_enabled",
-      "options": [
-        "button"
-      ],
-      "description": "BEAT SYNC (DECK3) - press - Beat Sync to Master deck"
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel3]",
+      "description": "BEAT SYNC (DECK3) - press to toggle beat sync"
+    },
+    {
+      "control": "deck1.sync.deck_3_long_press",
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel3]",
+      "description": "BEAT SYNC (DECK3) - hold to retain the selected sync state"
     },
     {
       "control": "deck1.sync.deck_3_shift",
@@ -1468,11 +1480,15 @@
     },
     {
       "control": "deck2.sync.deck_4",
-      "bind": "[Channel4],sync_enabled",
-      "options": [
-        "button"
-      ],
-      "description": "BEAT SYNC (DECK4) - press - Beat Sync to Master deck"
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel4]",
+      "description": "BEAT SYNC (DECK4) - press to toggle beat sync"
+    },
+    {
+      "control": "deck2.sync.deck_4_long_press",
+      "js": "PioneerDDJFLX10.syncPressed",
+      "group": "[Channel4]",
+      "description": "BEAT SYNC (DECK4) - hold to retain the selected sync state"
     },
     {
       "control": "deck2.sync.deck_4_shift",

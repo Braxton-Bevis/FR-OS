@@ -37,6 +37,39 @@ namespace {
 void require(bool ok,NSString *reason) {
     if (!ok) @throw [NSException exceptionWithName:@"FRIsolation" reason:reason userInfo:nil];
 }
+// These commands share tracked scratch buffers on a single ordered Metal
+// queue. Encode the next batch while the GPU runs, without accumulating an
+// entire prediction's worth of MPS resources or losing asynchronous errors.
+struct Submissions {
+    static constexpr unsigned limit=2;
+    Command pending[limit]={};
+    unsigned next=0;
+
+    static void check(Command c) {
+        require(c.status==MTLCommandBufferStatusCompleted,
+                c.error.localizedDescription ?: @"Interrupted isolation");
+    }
+
+    void submit(Command c) {
+        require(c!=nil,@"Command queue unavailable");
+        if (Command previous=pending[next]) {
+            [previous waitUntilCompleted];
+            check(previous);
+        }
+        [c commit];
+        pending[next]=c;
+        next=(next+1)%limit;
+    }
+
+    void drain() {
+        for (Command c:pending) if (c) [c waitUntilCompleted];
+    }
+
+    void verify() {
+        for (Command c:pending) if (c) check(c);
+    }
+};
+
 struct Model {
     id<MTLDevice> device=MTLCreateSystemDefaultDevice();
     id<MTLCommandQueue> queue;
@@ -182,12 +215,7 @@ struct Model {
         multiply(c,a,weight([p stringByAppendingString:@".weight"],n*inner),out,m,n,inner,1,true,1,offset);
     }
 
-    void run(Command c) {
-        require(c!=nil,@"Command queue unavailable");
-        [c commit]; [c waitUntilCompleted];
-        require(c.status==MTLCommandBufferStatusCompleted,c.error.localizedDescription ?: @"Interrupted isolation");
-    }
-    void axis(unsigned layer,unsigned axis) {
+    void axis(unsigned layer,unsigned axis,Submissions &commands) {
         NSString *prefix=[NSString stringWithFormat:@"layers.%u.%u",layer,axis];
         NSString *a=[prefix stringByAppendingString:@".layers.0.0."];
         NSString *f=[prefix stringByAppendingString:@".layers.0.1.net."];
@@ -216,14 +244,12 @@ struct Model {
             kernel(c,@"activation",m*1536,{ff,fw(@"1.bias",1536)},{0});
             dense(c,ff,y,[f stringByAppendingString:@"4"],m,384,1536);
             kernel(c,@"finish_axis",m*32,{x,y,fw(@"4.bias",384),weight([prefix stringByAppendingString:@".norm.gamma"],384),h2},{first,time,rows});
-            run(c);
+            commands.submit(c);
         }
         std::swap(h,h2);
     }
 
-    void predict(const float *in,float *out) {
-        memcpy(mix.contents,in,samples*4);
-        memset(output.contents,0,samples*4);
+    void encode(Submissions &commands) {
         for(unsigned first=0;first<bands;first+=6) @autoreleasepool {
             Command c=[queue commandBuffer];
             for(unsigned b=first;b<first+6;++b) {
@@ -233,11 +259,11 @@ struct Model {
                 dense(c,x,y,[p stringByAppendingString:@"1"],frames,384,w);
                 kernel(c,@"split_bias",frames*384,{y,weight([p stringByAppendingString:@"1.bias"],384),h},{b*frames*384});
             }
-            run(c);
+            commands.submit(c);
         }
         for(unsigned i=0;i<6;i++) {
-            axis(i,0);
-            axis(i,1);
+            axis(i,0,commands);
+            axis(i,1,commands);
         }
         for(unsigned first=0;first<bands;first+=4) @autoreleasepool {
             Command c=[queue commandBuffer];
@@ -252,8 +278,21 @@ struct Model {
                 dense(c,tmp,ff,[p stringByAppendingString:@"4"],frames,w,1536);
                 kernel(c,@"masks",frames*w/4,{ff,bias(@"4.bias",w),mix,output,inv},{w/4,start[b]});
             }
-            run(c);
+            commands.submit(c);
         }
+    }
+
+    void predict(const float *in,float *out) {
+        memcpy(mix.contents,in,samples*4);
+        memset(output.contents,0,samples*4);
+        Submissions commands;
+        @try {
+            encode(commands);
+        } @finally {
+            // Never leave GPU work touching shared buffers after a failure.
+            commands.drain();
+        }
+        commands.verify();
         memcpy(out,output.contents,samples*4);
     }
 };

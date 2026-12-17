@@ -193,3 +193,194 @@ fn rhythm_stops_after_cancellation_and_rejects_invalid_input() {
     });
     assert_eq!(result.unwrap_err(), STOPPED);
 }
+
+mod progressive_render {
+    use super::progressive::{render, WINDOW};
+    use super::{close, signal, TestNet, BLOCK, RATE, STOPPED};
+    use std::cell::Cell;
+
+    const STRIDE: usize = WINDOW - RATE * 3 / 2;
+    const HALF_JOIN: usize = RATE * 3 / 5;
+
+    // Distinct predictions on either side of each join make early publication,
+    // a one-sample trim error and accidentally reusing a window observable.
+    fn voice(channels: [&[f32]; 2]) -> Result<[Vec<f32>; 2], String> {
+        Ok(channels.map(|ch| ch.iter().map(|&x| x * 0.25 + ch[0] * 0.125).collect()))
+    }
+
+    #[test]
+    fn seeks_change_priority_without_changing_any_published_samples() {
+        let n = WINDOW + 4 * STRIDE;
+        let l = signal(n, 88);
+        let r = signal(n, 43);
+        let mix = [l.as_slice(), r.as_slice()];
+        let reference = render(mix, 0, &|| true, |_, _, _, _| Ok(0), voice, &TestNet).unwrap();
+        let cut = |i| i * STRIDE + (WINDOW - STRIDE) / 2;
+        let f = HALF_JOIN;
+        // Check the raised-cosine blend independently of processing order.
+        for (src, dst) in mix.into_iter().zip(&reference[2]) {
+            let anchor = |i: usize| {
+                let start = (i * STRIDE).saturating_sub((BLOCK - WINDOW) / 2);
+                src[start.min(n - BLOCK)] as f64
+            };
+            for i in 1..=4 {
+                for (k, j) in (cut(i) - f..cut(i) + f).enumerate() {
+                    let phase = std::f64::consts::PI * k as f64 / (2 * f - 1) as f64;
+                    let w = 0.5 * (1. - phase.cos());
+                    let bias = (1. - w) * anchor(i - 1) + w * anchor(i);
+                    let expected = src[j] as f64 * 0.25 + bias * 0.125;
+                    assert!(
+                        (dst[j] as f64 - expected).abs() < 3e-6,
+                        "join {i}, frame {j}"
+                    );
+                }
+            }
+        }
+
+        // Middle, last, first, then back to an already rendered middle
+        // window. Seek past the end again to wrap to the only gap.
+        let middle = n / 2;
+        let seeks = [usize::MAX, 0, middle, usize::MAX, 0];
+        let spans = [
+            cut(2) + f..cut(3) - f,
+            cut(4) + f..n,
+            0..cut(1) - f,
+            cut(3) - f..cut(4) + f,
+            cut(1) - f..cut(2) + f,
+        ];
+        let mut calls = 0;
+        let result = render(
+            mix,
+            middle,
+            &|| true,
+            |range, parts, step, total| {
+                assert_eq!((step, total), (calls + 1, spans.len()));
+                assert_eq!(range, spans[calls]);
+                calls += 1;
+                // Every ready slice must be final on first publication,
+                // including both channels of both projected backing stems.
+                for (a, b) in parts.iter().flatten().zip(reference.iter().flatten()) {
+                    for published in &spans[..calls] {
+                        assert!(a[published.clone()] == b[published.clone()]);
+                    }
+                }
+                Ok(seeks[step - 1])
+            },
+            voice,
+            &TestNet,
+        )
+        .unwrap();
+        assert_eq!(calls, spans.len());
+        assert!(result == reference);
+    }
+
+    #[test]
+    fn reverse_order_covers_single_windows_and_one_sample_tails_exactly_once() {
+        for (n, count) in [(WINDOW, 1), (WINDOW + 1, 2), (WINDOW + STRIDE + 1, 3)] {
+            let l = signal(n, 18);
+            let r = signal(n, 44);
+            let mix = [l.as_slice(), r.as_slice()];
+            let mut stop = n;
+            let mut calls = 0;
+            let parts = render(
+                mix,
+                n - 1,
+                &|| true,
+                |range, parts, step, total| {
+                    calls += 1;
+                    assert_eq!((step, total), (calls, count));
+                    assert_eq!(range.end, stop);
+                    assert!(!range.is_empty());
+                    for (source, isolated) in mix.into_iter().zip(&parts[2]) {
+                        close(&source[range.clone()], &isolated[range.clone()]);
+                    }
+                    stop = range.start;
+                    Ok(stop.saturating_sub(1))
+                },
+                |ch| Ok(ch.map(<[f32]>::to_vec)),
+                &TestNet,
+            )
+            .unwrap();
+            assert_eq!((calls, stop), (count, 0));
+            for (source, isolated) in mix.into_iter().zip(&parts[2]) {
+                close(source, isolated);
+            }
+            assert!(parts[..2].iter().flatten().flatten().all(|&x| x == 0.));
+        }
+    }
+
+    #[test]
+    fn cue_in_a_join_waits_for_both_windows_and_honors_a_rejected_publication() {
+        let x = signal(WINDOW + 2 * STRIDE, 28);
+        let cue = (WINDOW + STRIDE) / 2;
+        let mut predictions = 0;
+        let result = render(
+            [&x; 2],
+            cue,
+            &|| true,
+            |range, _, step, count| {
+                assert_eq!(count, 3);
+                if step == 1 {
+                    assert_eq!(range, 0..cue - HALF_JOIN);
+                    return Ok(cue);
+                }
+                assert_eq!(step, 2);
+                assert_eq!(range, cue - HALF_JOIN..cue + STRIDE - HALF_JOIN);
+                assert!(range.contains(&cue));
+                Err("deck replaced".into())
+            },
+            |ch| {
+                predictions += 1;
+                voice(ch)
+            },
+            &TestNet,
+        );
+        assert_eq!(result.unwrap_err(), "deck replaced");
+        assert_eq!(predictions, 2);
+    }
+
+    #[test]
+    fn cancelled_or_invalid_windows_never_publish_stale_audio() {
+        let x = signal(WINDOW + 1, 3);
+        for mix in [[&x[..WINDOW - 1]; 2], [&x[..], &x[..WINDOW]]] {
+            assert!(render(
+                mix,
+                0,
+                &|| true,
+                |_, _, _, _| unreachable!(),
+                |_| unreachable!(),
+                &TestNet,
+            )
+            .is_err());
+        }
+        // Cancel before work, between the two models, after the first
+        // publication and at the final callback. No cancelled run succeeds.
+        for (start, between, n, expected) in [
+            (false, false, WINDOW, (0, 0)),
+            (true, true, WINDOW, (1, 0)),
+            (true, false, WINDOW + 1, (1, 1)),
+            (true, false, WINDOW, (1, 1)),
+        ] {
+            let active = Cell::new(start);
+            let (mut predictions, mut published) = (0, 0);
+            let result = render(
+                [&x[..n]; 2],
+                0,
+                &|| active.get(),
+                |_, _, _, _| {
+                    published += 1;
+                    active.set(false);
+                    Ok(n - 1)
+                },
+                |ch| {
+                    predictions += 1;
+                    active.set(!between);
+                    voice(ch)
+                },
+                &TestNet,
+            );
+            assert_eq!(result.unwrap_err(), STOPPED);
+            assert_eq!((predictions, published), expected);
+        }
+    }
+}

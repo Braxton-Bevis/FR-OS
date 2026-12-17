@@ -60,8 +60,10 @@ tempo and loading settings. **MENU → Waveform** controls display colors.
 
 The SYNC button lights when synchronization is active. **SYNC** stays paired
 while a deck pauses. The follower returns to the grid on resume or after a jog,
-scratch or scrub. It can take a few beats to settle. Tap SYNC off to keep a
-deliberate offset. The engine needs an accurate beat grid on each track.
+scratch or scrub. It can take a few beats to settle. Press a lit SYNC key
+on the screen, NS6II or DDJ-FLX10 to switch it off. If both decks were
+linked together, switching either off releases the pair. The matched tempo
+can remain until you move a tempo fader. The engine needs an accurate beat grid on each track.
 Changing tracks can change the leader.
 
 On the NS6II, the first two **LOOP** pages and the default **AUTO** page
@@ -182,11 +184,17 @@ When prompted, choose **DOWNLOAD + HQ** on Wi-Fi. The vocal model uses
 456 MB and the backing model uses 84 MB. Existing downloads are reused.
 Cancel leaves the song untouched. Tap the waiting area to request HQ again.
 
-While FR-OS prepares the full track, the original mix stays available.
-Keep the app open. Allow time before a set, especially with a long track.
-When **HQ** appears and the controls light, use the stem buttons to mute
-or solo parts. The first request doesn't schedule a delayed mute. SLIP
-toggles the display while preserving the mix. A new track starts unmuted.
+Keep the app open. Leave the deck paused at the cue while FR-OS prepares
+that section first. As soon as the controls light, use the stem buttons to
+mute or solo parts. **HQ 12s** means twelve seconds are prepared ahead.
+Amber warns that fewer than four seconds remain. If you seek or play past
+the prepared section, the original mix can return until the new section
+is ready. Muting all parts keeps the deck silent. The first request
+doesn't schedule a delayed mute.
+
+Wait for a steady **HQ** before relying on isolation throughout a set.
+Short clips and songs with limited memory can still require full-track prep.
+**SLIP** toggles the display while preserving the mix. A new track starts unmuted.
 Completed separations load from the cache. NI STEM files keep their
 embedded parts. A failed job offers a retry and leaves the mix intact.
 
