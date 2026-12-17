@@ -1,15 +1,16 @@
-//! The iOS +HQ job keeps fast playback active until a complete, validated
-//! two-pass separation can be swapped in. In particular, HTDemucs's fourth
+//! iOS keeps the original mix playing until a complete, validated two-pass
+//! separation can be swapped in. In particular, HTDemucs's fourth
 //! output here is a prediction on the vocal-reduced mix, never the vocal.
 
 use std::path::Path;
 use std::sync::{atomic::Ordering, Arc};
 
 use opendj_separation::{
-    htdemucs::{self, HtDemucs, SegmentNet, STOPPED},
+    burn::prelude::Backend,
+    htdemucs::{HtDemucs, SegmentNet, STOPPED},
     isolation,
     rates::Rates,
-    Cpu, SAMPLE_RATE,
+    Cpu, Gpu, SAMPLE_RATE,
 };
 
 use super::{
@@ -26,13 +27,18 @@ unsafe extern "C" {
     fn fr_available_memory() -> u64;
 }
 
-fn check_memory(samples: usize) -> Result<(), String> {
-    // Backing, vocal and four estimates at stereo fp32, plus space for
-    // model weights, intermediate tensors and overlap windows.
+fn check_memory(samples: usize, original_samples: usize) -> Result<(), String> {
+    // Backing, vocals, drums and bass at stereo fp32. The HT overlap and
+    // projection scratch now have fixed sizes. Also account for the
+    // original-rate PCM while resampling, especially on 96/192 kHz files.
     const MIB: u64 = 1 << 20;
-    let needed = (samples as u64)
-        .saturating_mul(48)
-        .saturating_add(1100 * MIB);
+    let model_frames = samples as u64;
+    let source_frames = original_samples as u64;
+    let work = model_frames.saturating_mul(32);
+    let resampling = source_frames
+        .saturating_mul(16)
+        .saturating_add(model_frames.saturating_mul(16));
+    let needed = work.max(resampling).saturating_add(1100 * MIB);
     // SAFETY: the bundled bridge takes no arguments, owns no Rust memory
     // and returns UINT64_MAX if this device cannot provide an estimate.
     let available = unsafe { fr_available_memory() };
@@ -78,22 +84,39 @@ fn backing_stems(
     backing: [&[f32]; 2],
     progress: &mut dyn FnMut(usize, usize),
     keep_going: &dyn Fn() -> bool,
-) -> Result<Vec<[Vec<f32>; 2]>, String> {
+) -> Result<[[Vec<f32>; 2]; 2], String> {
     let mut separate = |net: &dyn SegmentNet| {
-        let out = htdemucs::separate_from(net, backing, 0, progress, keep_going, &mut |_, _| {})?;
-        if out.len() != 4 || !out.iter().all(|s| valid(s, backing[0].len())) {
+        let out = isolation::rhythm(net, backing, progress, keep_going)?;
+        if !out.iter().all(|s| valid(s, backing[0].len())) {
             return Err("HTDemucs returned invalid samples".into());
         }
         Ok(out)
     };
     if !gpu_off() {
-        let result = caught(|| with_gpu_model(weights, |m| separate(m)));
+        let mut result = caught(|| with_gpu_model(weights, |m| separate(m)));
         // The next +HQ starts with a different model. Don't retain the
         // HTDemucs weights throughout that prediction on a phone.
-        GPU_MODEL.lock().unwrap_or_else(|e| e.into_inner()).take();
+        // The CubeCL server outlives a model. Return unused pooled pages
+        // after synchronization, including between consecutive tracks.
+        let model = GPU_MODEL.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(model) = model {
+            let cleanup = caught(|| {
+                drop(model);
+                let device = Default::default();
+                Gpu::sync(&device).map_err(|e| e.to_string())?;
+                Gpu::memory_cleanup(&device);
+                Ok(())
+            });
+            if let Err(e) = cleanup {
+                result = Err(e);
+            }
+        }
         check_job(keep_going)?;
         match result {
-            Ok(out) => return Ok(out),
+            Ok(out) => {
+                eprintln!("HTDemucs backing complete on Metal");
+                return Ok(out);
+            }
             Err(e) => {
                 eprintln!("HTDemucs GPU unavailable: {e}. Retrying on CPU.");
                 GPU_FAILED.store(true, Ordering::Relaxed);
@@ -118,19 +141,25 @@ fn prepare(
     }
     let there = Rates::new(rate, SAMPLE_RATE);
     let n = there.out_len(track.len());
-    check_memory(n)?;
+    check_memory(n, track.len())?;
     check_job(keep_going)?;
     let mel =
         model_or_fetch(MEL_ROFORMER, &VOCAL_MODEL).map_err(|e| format!("HQ vocal model: {e}"))?;
     check_job(keep_going)?;
     let ht = model_or_fetch(HTDEMUCS, &MODELS).map_err(|e| format!("HQ backing model: {e}"))?;
     check_job(keep_going)?;
-    // The fast bank can have grown during the downloads.
-    check_memory(n)?;
+    // Other decks may have loaded during the downloads.
+    check_memory(n, track.len())?;
     let back = (rate != SAMPLE_RATE).then(|| Rates::new(SAMPLE_RATE, rate));
     let mut backing = channels(track);
     if back.is_some() {
-        backing = backing.map(|c| there.resample_all(&c, 1));
+        for channel in &mut backing {
+            check_job(keep_going)?;
+            *channel = opendj_separation::resample(channel, rate, SAMPLE_RATE)?;
+        }
+    }
+    if !valid(&backing, n) {
+        return Err("Invalid decoded HQ audio".into());
     }
     let vocals = isolation::vocals(
         &mel,
@@ -143,7 +172,7 @@ fn prepare(
     remove_vocals(&mut backing, &vocals, n)?;
     let input = [backing[0].as_slice(), backing[1].as_slice()];
     let mut furthest = 60;
-    let mut stems = backing_stems(
+    let [drums, bass] = backing_stems(
         &ht,
         input,
         &mut |done, total| {
@@ -153,12 +182,10 @@ fn prepare(
         keep_going,
     )
     .map_err(|e| format!("HQ backing: {e}"))?;
-    isolation::fuse(input, vocals, &mut stems, keep_going)
-        .map_err(|e| format!("HQ stem correction: {e}"))?;
     drop(backing);
-    if !stems.iter().all(|s| valid(s, n)) {
-        return Err("HQ correction returned invalid audio".into());
-    }
+    check_job(keep_going)?;
+    // cache_hq always skips Other. Its exact value is derived on playback.
+    let stems = vec![drums, bass, Default::default(), vocals];
     progress(97, 100);
     cache_hq(path, track, stems, back, 1, keep_going).map_err(|e| format!("HQ cache: {e}"))
 }

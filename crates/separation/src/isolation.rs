@@ -1,7 +1,8 @@
 //! Offline high-isolation pass at 44.1 kHz. Run only on a separation worker.
 //! First isolate voice, release its model, then separate the backing with
-//! HTDemucs and call [`fuse`] to distribute the remaining energy.
+//! [`rhythm`] using HTDemucs and stereo-linked residual correction.
 
+mod backing;
 mod projection;
 mod spectral;
 
@@ -13,6 +14,7 @@ use std::ptr::NonNull;
 use crate::htdemucs::STOPPED;
 use spectral::{reflected, Transform, BINS, HOP, PAD, SIZE};
 
+pub use backing::rhythm;
 pub use projection::fuse;
 
 const RATE: usize = crate::SAMPLE_RATE as usize;

@@ -12,10 +12,44 @@ pub mod rates;
 pub mod spleeter;
 pub mod stft;
 
-/// burn's GPU backend: Metal on macOS, Vulkan elsewhere.
+/// Burn uses Metal on Apple devices and Vulkan on Linux and Windows.
 pub type Gpu = burn::backend::Wgpu;
 /// burn's CPU backend, multi-threaded.
 pub type Cpu = burn::backend::NdArray<f32>;
+
+/// CubeCL 0.9 selects Vulkan by default on iOS. Use Metal and the WGSL
+/// compiler. Its memory manager marks buffers for indirect execution,
+/// a feature missing on some adapters including the iOS simulator.
+/// Signal CPU retry before WGPU would raise a validation error.
+#[cfg(target_os = "ios")]
+pub fn init_ios_metal() -> Result<(), String> {
+    use burn::backend::wgpu::{
+        graphics::Metal, init_setup, MemoryConfiguration, RuntimeOptions, WgpuDevice,
+    };
+    static METAL: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    METAL
+        .get_or_init(|| {
+            // The default sliced pools size their pages from Metal's maximum
+            // buffer length, which can consume most of the app's memory budget.
+            // Allocate by tensor size and submit smaller batches on mobile.
+            let options = RuntimeOptions {
+                memory_config: MemoryConfiguration::ExclusivePages,
+                tasks_max: 8,
+            };
+            let setup = init_setup::<Metal>(&WgpuDevice::default(), options);
+            let adapter = &setup.adapter;
+            let caps = adapter.get_downlevel_capabilities();
+            if !caps
+                .flags
+                .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION)
+            {
+                return Err("Metal adapter lacks indirect execution".into());
+            }
+            eprintln!("HTDemucs using Metal on {}", adapter.get_info().name);
+            Ok(())
+        })
+        .clone()
+}
 
 /// The sample rate both models were trained at.
 pub const SAMPLE_RATE: u32 = 44_100;

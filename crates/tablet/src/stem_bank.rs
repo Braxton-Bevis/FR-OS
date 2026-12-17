@@ -1,5 +1,7 @@
 //! On-demand controller and touch stem bank. Requests follow the decoded audio rather
 //! than a deck number, so replacing a song cancels its pending work.
+mod hq;
+
 use crate::{AppWindow, DECKS};
 use opendj_control::{ControlHandle, ControlRegistry};
 use opendj_engine::{deck_group, separation, Audio, LoadedTracks};
@@ -21,7 +23,6 @@ struct Side {
     pending: bool,
     queued: bool,
     failed: bool,
-    slip_hq: bool,
 }
 
 struct Job {
@@ -67,21 +68,24 @@ impl Bank {
         reg.free("[Master]", "tablet_stems").set_bool(true);
         let (jobs, rx) = mpsc::sync_channel::<Job>(DECKS);
         let (tx, errors) = mpsc::channel();
-        // One model at a time even when several decks enter stem mode.
-        let _ = std::thread::Builder::new()
-            .name("tablet-stems".into())
-            .stack_size(8 << 20)
-            .spawn(move || {
-                while let Ok(job) = rx.recv() {
-                    let result =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
-                            .unwrap_or_else(|_| Err("Stem prediction failed".to_string()));
-                    if let Err(e) = result {
-                        eprintln!("Stem preparation failed: {e}");
-                        let _ = tx.send(job.audio);
+        // The iOS engine owns the HQ queue. Only other platforms run
+        // the legacy quick-separation worker.
+        if !cfg!(target_os = "ios") {
+            let _ = std::thread::Builder::new()
+                .name("tablet-stems".into())
+                .stack_size(8 << 20)
+                .spawn(move || {
+                    while let Ok(job) = rx.recv() {
+                        let result =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
+                                .unwrap_or_else(|_| Err("Stem prediction failed".to_string()));
+                        if let Err(e) = result {
+                            eprintln!("Stem preparation failed: {e}");
+                            let _ = tx.send(job.audio);
+                        }
                     }
-                }
-            });
+                });
+        }
         Self {
             waves: crate::stem_wave::Waves::new(reg),
             sides: std::array::from_fn(|deck| {
@@ -105,7 +109,6 @@ impl Bank {
                     pending: false,
                     queued: false,
                     failed: false,
-                    slip_hq: false,
                 }
             }),
             jobs,
@@ -136,11 +139,12 @@ impl Bank {
         };
         self.waves.update(&tracks);
         for (i, side) in self.sides.iter_mut().enumerate() {
-            side.download.set(if side.queued {
-                f64::from(crate::models::fast_download())
-            } else {
-                -1.
-            });
+            side.download
+                .set(if !cfg!(target_os = "ios") && side.queued {
+                    f64::from(crate::models::fast_download())
+                } else {
+                    -1.
+                });
             let original = side.original.get_bool();
             let changed = original != side.last_original;
             side.last_original = original;
@@ -155,7 +159,6 @@ impl Bank {
                 side.requested = Weak::new();
                 side.pending = false;
                 side.queued = false;
-                side.slip_hq = false;
                 side.busy.set_bool(false);
                 side.usable.set_bool(false);
                 if press {
@@ -170,18 +173,17 @@ impl Bank {
                 side.requested = weak.clone();
                 side.pending = false;
                 side.queued = false;
-                side.slip_hq = false;
                 side.usable.set_bool(false);
-            }
-            if slip || original {
-                // A controller gesture never authorizes a large download.
-                // Queue one upgrade after fast stems first become usable.
-                side.slip_hq = cfg!(target_os = "ios") && !original && !w.get_hq_needs_download();
             }
             let requested = press || (panel && switched) || (slip && !original);
             let frame =
                 (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
-            let ready = audio.stems().is_some_and(|s| s.ready_at(frame));
+            let ready = audio.stems().is_some_and(|s| {
+                s.ready_at(frame)
+                    && (!cfg!(target_os = "ios")
+                        || (s.playing_quality() == opendj_engine::stems::Quality::High
+                            && s.current().is_complete()))
+            });
             let was_ready = side.usable.get_bool();
             side.usable.set_bool(ready);
             if changed && !switched {
@@ -195,12 +197,11 @@ impl Bank {
                 notice = Some(format!("DECK {deck}    {view}"));
             }
             if ready {
-                if std::mem::take(&mut side.slip_hq) {
-                    w.invoke_make_hq(i as i32);
-                }
                 if requested || (!was_ready && (panel || side.queued)) {
                     notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
+                    } else if cfg!(target_os = "ios") {
+                        format!("DECK {deck}   HQ stems ready")
                     } else {
                         format!("DECK {deck}   Stems ready")
                     });
@@ -208,6 +209,34 @@ impl Bank {
                 side.busy.set_bool(false);
                 side.pending = false;
                 side.queued = false;
+                continue;
+            }
+            if cfg!(target_os = "ios") {
+                // SLIP, the NS6II stem keys and touch pads all request the
+                // same bank. Never expose Fast between request and completion.
+                let track = tracks[i].as_ref().expect("loaded audio");
+                let path = crate::path_of(track);
+                let status = path.and_then(opendj_engine::stems::separation);
+                use opendj_engine::stems::Separation;
+                let busy = matches!(status, Some(Separation::Waiting | Separation::Running));
+                let native = path.is_some_and(opendj_engine::stems::is_ni_stem);
+                let failed = matches!(status, Some(Separation::Failed(_)));
+                let action = hq::action(
+                    requested,
+                    path.is_some() && !busy && !native,
+                    w.get_hq_needs_download(),
+                    failed,
+                );
+                match action {
+                    hq::Action::Confirm => w.invoke_confirm_hq(i as i32),
+                    hq::Action::Prepare => {
+                        w.invoke_make_hq(i as i32);
+                        notice = Some(format!("DECK {deck}   Preparing HQ stems…"));
+                    }
+                    hq::Action::Idle => {}
+                }
+                side.queued = busy || action == hq::Action::Prepare;
+                side.busy.set_bool(side.queued);
                 continue;
             }
             if side.failed && audio.stems().is_some() {

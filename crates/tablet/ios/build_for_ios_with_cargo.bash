@@ -35,7 +35,14 @@ for ARCH in $ARCHS; do
         x86_64) TARGET=x86_64-apple-ios ;;
         *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
     esac
-    cargo build --locked -p opendj-tablet --profile "$PROFILE" --target "$TARGET" --bin "$1" "${@:2}"
+    # HTDemucs instantiates its generic convolution code in opendj-engine.
+    # Keep inference optimized even in lower-optimization internal archives.
+    cargo build --locked -p opendj-tablet --profile "$PROFILE" --target "$TARGET" \
+        --config 'profile.release.package.opendj-engine.opt-level=3' \
+        --config 'profile.release.package.opendj-separation.opt-level=3' \
+        --config 'profile.release.package.burn-ndarray.opt-level=3' \
+        --config 'profile.release.package.demucs-core.opt-level=3' \
+        --bin "$1" "${@:2}"
     EXECUTABLES+=("$CARGO_TARGET_DIR/$TARGET/$PROFILE/$1")
 done
 

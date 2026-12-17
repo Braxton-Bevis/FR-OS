@@ -1059,16 +1059,10 @@ impl AudioEngine {
         let Source::File(path) = &track.source else {
             return;
         };
-        // On iOS the separation worker checks the cache. The deck's
-        // button handler must not wait on a removable drive.
+        // Explicit HQ is independent of auto preparation and doesn't need
+        // a Fast layer. The worker checks the USB file and cache off the UI.
         #[cfg(target_os = "ios")]
-        if stems::is_ni_stem(path)
-            || track
-                .audio
-                .as_ref()
-                .and_then(|a| a.stems())
-                .is_some_and(|s| s.playing_quality() == stems::Quality::High)
-        {
+        if stems::is_ni_stem(path) || track.audio.as_deref().is_some_and(loader::has_complete_hq) {
             return;
         }
         #[cfg(not(target_os = "ios"))]

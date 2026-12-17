@@ -709,8 +709,23 @@ pub fn find(path: &Path) -> Option<StemSource> {
 const ALIGNED: &str = "aligned";
 
 /// Written only after successful Mel-RoFormer + HTDemucs separation.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 pub(crate) const ISOLATED_HQ: &str = "mel-kim-v2-ht-linked-v1";
+
+/// Make a damaged generated cache eligible for fresh separation. Only
+/// retire our own marker inside the engine's stem cache.
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn invalidate_hq(source: &StemSource) {
+    let StemSource::Files(files) = source else {
+        return;
+    };
+    let Some(dir) = files.first().and_then(|p| p.parent()) else {
+        return;
+    };
+    if crate::cache::stems_root().is_some_and(|root| dir.parent() == Some(root.as_path())) {
+        let _ = std::fs::remove_file(dir.join(ISOLATED_HQ));
+    }
+}
 
 /// Marks the stems in `dir` as made at the track's own rate, sample for
 /// sample with it, and not on the Neural Engine (the mark says "2"; see
@@ -922,6 +937,15 @@ impl Decode {
                 let any = self.inputs.iter().any(|i| !i.queue.is_empty());
                 if !(all && any) {
                     break;
+                }
+                // The app's three cached files must cover exactly the same
+                // samples. Padding a short vocal with silence would put that
+                // portion of the original voice straight back into Other.
+                if cfg!(target_os = "ios")
+                    && self.derive
+                    && self.inputs.iter().any(|i| i.queue.is_empty())
+                {
+                    return Err("HQ cache contains a truncated stem".into());
                 }
                 let mut frame = [[0i16; 2]; MAX_STEMS];
                 for (k, i) in self.places.iter().zip(self.inputs.iter_mut()) {
@@ -1249,12 +1273,18 @@ fn separate_queued() {
             }
         };
         let stop = STOPS.load(Ordering::Relaxed);
-        let keep_going = || STOPS.load(Ordering::Relaxed) == stop;
+        // iOS requests belong to the song currently on a deck. Desktop
+        // library and batch jobs also run with no live deck by design.
+        let keep_going = || {
+            STOPS.load(Ordering::Relaxed) == stop
+                && (!cfg!(target_os = "ios") || !live().is_empty())
+        };
         background::wait_while_held(Task::Stems, keep_going);
         // A track loading (often this one) first: it reads the file and
         // analyses it, and the deck takes these stems once it has it.
         wait_for_loads(keep_going);
         if !keep_going() {
+            forget_job(&path);
             continue;
         }
         // One heavy job across openDJ processes: a command-line batch
@@ -1278,6 +1308,15 @@ fn separate_queued() {
         let result =
             crate::separation::separate_hq_watched(&path, &on_decks, &mut progress, &keep_going);
         drop(on_decks);
+        // A deck may have loaded the same song again during inference.
+        // Report success only after the current audio has its HQ layer.
+        #[cfg(target_os = "ios")]
+        let result = result.and_then(|source| {
+            for (audio, _) in live() {
+                crate::loader::load_stems(&audio, &source, keep_going)?;
+            }
+            Ok(source)
+        });
         *RUNNING.lock().unwrap() = None;
         if !keep_going() {
             forget_job(&path);

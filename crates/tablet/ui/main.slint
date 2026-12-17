@@ -439,16 +439,18 @@ component PadBlock inherits Rectangle {
             for b in 2: Rectangle {
                 vertical-stretch: 1;
                 property <bool> on: root.tab == 0 && root.bank == b;
-                // On the Stems page, the top cell is high-quality stems:
-                // lilac once playing, a tap to make them.
-                property <bool> hq-cell: root.tab == 5 && b == 0;
+                // Upgrade controls above, current quality below.
+                property <bool> hq-cell: root.tab == 5 && b == 0 && !root.info.stem-hq;
+                property <bool> quality-cell: root.tab == 5 && b == 1 && root.info.loaded && StemUi.ready(root.group);
                 background: on ? Theme.pad-fill-lit : bank-touch.pressed ? Theme.control-pressed : Theme.pad-fill-empty;
                 Text {
                     text: root.tab == 0 ? (b == 0 ? "A" : "B")
-                        : !parent.hq-cell ? ""
-                        : StemUi.hq-label(root.info);
-                    color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
-                    font-size: parent.hq-cell ? 11px : 14px;
+                        : parent.quality-cell ? StemUi.quality(root.info)
+                        : parent.hq-cell ? StemUi.hq-label(root.info, true) : "";
+                    color: parent.quality-cell ? (root.info.stem-hq ? Theme.lilac-text : #72ffd5)
+                        : parent.on ? Theme.text : Theme.text-dim;
+                    horizontal-alignment: center; vertical-alignment: center;
+                    font-size: root.tab == 5 ? 11px : 14px;
                     font-weight: 700;
                 }
                 bank-touch := TouchArea {
@@ -573,16 +575,18 @@ component PadBlock inherits Rectangle {
             for b in 2: Rectangle {
                 vertical-stretch: 1;
                 property <bool> on: root.tab == 0 && root.bank == b;
-                // On the Stems page, the top cell is high-quality stems:
-                // lilac once playing, a tap to make them.
-                property <bool> hq-cell: root.tab == 5 && b == 0;
+                // Upgrade controls above, current quality below.
+                property <bool> hq-cell: root.tab == 5 && b == 0 && !root.info.stem-hq;
+                property <bool> quality-cell: root.tab == 5 && b == 1 && root.info.loaded && StemUi.ready(root.group);
                 background: on ? Theme.pad-fill-lit : bank-touch-b.pressed ? Theme.control-pressed : Theme.pad-fill-empty;
                 Text {
                     text: root.tab == 0 ? (b == 0 ? "A" : "B")
-                        : !parent.hq-cell ? ""
-                        : StemUi.hq-label(root.info);
-                    color: parent.on ? Theme.text : parent.hq-cell && root.info.stem-hq ? Theme.lilac-text : Theme.text-dim;
-                    font-size: parent.hq-cell ? 11px : 14px;
+                        : parent.quality-cell ? StemUi.quality(root.info)
+                        : parent.hq-cell ? StemUi.hq-label(root.info, true) : "";
+                    color: parent.quality-cell ? (root.info.stem-hq ? Theme.lilac-text : #72ffd5)
+                        : parent.on ? Theme.text : Theme.text-dim;
+                    horizontal-alignment: center; vertical-alignment: center;
+                    font-size: root.tab == 5 ? 11px : 14px;
                     font-weight: 700;
                 }
                 bank-touch-b := TouchArea {
@@ -600,7 +604,7 @@ component PadBlock inherits Rectangle {
     if root.tab == 5 && !StemUi.ready(root.group): StemWaiting {
         x: root.mirrored ? 37px : 0px; y: 30px;
         width: parent.width - 37px; height: parent.height - 30px;
-        group: root.group; loaded: root.info.loaded;
+        group: root.group; loaded: root.info.loaded; info: root.info;
     }
 }
 
@@ -1446,6 +1450,18 @@ component BpmBox inherits Rectangle {
         }
     }
 }
+// Keep playback quality beside the deck number even on the smallest
+// screen. The + HQ key remains a separate action and progress indicator.
+component DeckCaption inherits RxLabel {
+    in property <int> channel;
+    in property <DeckView> deck;
+    property <bool> showing: deck.loaded && StemUi.player[channel]
+        && StemUi.ready("[Channel" + (channel + 1) + "]");
+    text: showing ? StemUi.quality(deck.info) : "DECK";
+    color: !showing ? #c7c7c7 : deck.info.stem-hq ? Theme.lilac-text : #72ffd5;
+    font-weight: showing ? 750 : 400;
+}
+
 component PlayerStrip inherits Rectangle {
     in property <int> channel;
     in property <DeckView> deck;
@@ -1476,7 +1492,11 @@ component PlayerStrip inherits Rectangle {
     Rectangle {
         x: 1px; y: 3px; width: root.rail - 2px; height: root.small ? 25px : root.head - 3px;
         background: #191919;
-        RxLabel { y: 0; height: root.small ? parent.height : parent.height * 0.40; font-size: 12px; text: root.small ? "DECK " + (root.channel + 1) : "DECK"; }
+        if root.small: RxLabel { text: "DECK " + (root.channel + 1); font-size: 12px; }
+        if !root.small: DeckCaption {
+            y: 0; height: parent.height * 0.40; font-size: 12px;
+            deck: root.deck; channel: root.channel;
+        }
         if !root.small: Rectangle {
             y: parent.height * 0.38; height: parent.height * 0.6;
             RxLabel { text: "" + (root.channel + 1); font-size: min(25px, parent.height); }
@@ -1583,7 +1603,7 @@ component PhonePlayer inherits Rectangle {
     Rectangle { y: 0; height: 2px; background: root.active ? #24c3e5 : #007c95; }
     Rectangle {
         x: 0; width: 44px;
-        RxLabel { text: "DECK"; y: 4px; height: 15px; font-size: 10px; color: #c7c7c7; }
+        DeckCaption { y: 4px; height: 15px; font-size: 10px; deck: root.deck; channel: root.channel; }
         RxLabel { text: "" + (root.channel + 1); y: 17px; height: 34px; font-size: 24px; color: root.deck.playing ? #55e4a5 : white; }
         TouchArea { clicked => { root.swap(); } }
     }
@@ -1723,11 +1743,20 @@ export component AppWindow inherits Window {
     pure function stem-revision(d: int) -> float {
         Controls.value(Controls.resolve("[Channel" + (d + 1) + "]", "stem_revision"), Controls.tick)
     }
-    function request-hq(d: int) {
-        if root.hq-needs-download || root.decks[d].info.stem-status != "" {
+    property <bool> confirming-hq;
+    public function confirm-hq(d: int) {
+        // Opening the pad surface and pressing SLIP can arrive a frame
+        // apart. Keep consent tied to the original deck and track.
+        if !root.confirming-hq {
+            root.confirming-hq = true;
             root.hq-deck = d;
             root.hq-revision = root.stem-revision(d);
             hq-prompt.show();
+        }
+    }
+    function request-hq(d: int) {
+        if root.hq-needs-download || root.decks[d].info.stem-status != "" {
+            root.confirm-hq(d);
         } else {
             root.make-hq(d);
         }
@@ -2236,7 +2265,7 @@ export component AppWindow inherits Window {
         x: root.left-pad + (root.usable-w - self.width) / 2;
         y: root.top-pad + (root.usable-h - self.height) / 2;
         width: min(480px, root.usable-w - 20px); height: 218px;
-        close-policy: close-on-click-outside;
+        close-policy: no-auto-close;
         hq-body := Rectangle {
             background: #11151b; border-color: #505965; border-width: 1px; border-radius: 6px;
             property <bool> changed-track: root.stem-revision(root.hq-deck) != root.hq-revision;
@@ -2252,18 +2281,19 @@ export component AppWindow inherits Window {
                     text: hq-body.changed-track ? "Track changed. Choose HQ again on the new track."
                         : (hq-body.problem != "" ? hq-body.problem + " " : "")
                         + (root.hq-needs-download
-                        ? "Download the vocal model (456 MB) and backing model (84 MB) once. Wi-Fi recommended. After installation, SLIP also prepares HQ."
-                        : "Fast stems remain available.");
+                        ? "Download HQ stems models once (up to 540 MB). Use Wi-Fi. Your song keeps playing while FR-OS separates it on this device."
+                        : "Your original track stays available while HQ prepares.");
                 }
                 HorizontalLayout {
                     height: 44px; spacing: 10px;
-                    RxKey { label: "CANCEL"; hit => { hq-prompt.close(); } }
+                    RxKey { label: "CANCEL"; hit => { root.confirming-hq = false; hq-prompt.close(); } }
                     if !hq-body.changed-track: RxKey {
                         label: root.hq-needs-download ? "DOWNLOAD + HQ" : "RETRY HQ"; on: true;
                         hit => {
                             if root.stem-revision(root.hq-deck) == root.hq-revision {
                                 root.make-hq(root.hq-deck);
                             }
+                            root.confirming-hq = false;
                             hq-prompt.close();
                         }
                     }

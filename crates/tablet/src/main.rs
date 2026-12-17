@@ -734,7 +734,8 @@ fn hq_problem(reason: &str) -> &'static str {
 fn stem_info(track: &Track) -> DeckInfo {
     use opendj_engine::stems::{self, Quality, Separation};
     let stems = track.audio.as_ref().and_then(|a| a.stems());
-    let hq = stems.is_some_and(|s| s.playing_quality() == Quality::High);
+    let hq =
+        stems.is_some_and(|s| s.playing_quality() == Quality::High && s.current().is_complete());
     let separation = path_of(track).and_then(stems::separation);
     // Done describes a previous job, not necessarily this playback. Its
     // cache could have been evicted since the last time we played the file.
@@ -770,8 +771,16 @@ fn stem_info(track: &Track) -> DeckInfo {
                     .map(|(_, done)| done)
             })
             .unwrap_or(-1.0),
-        // Require a usable fast layer before requesting the upgrade.
-        can_prepare_hq: file && !hq && !busy && stems.is_some_and(|s| s.decoded() > 0),
+        // An iOS deck starts directly from its source file. A native
+        // STEM file is already mastered and loads through the decoder.
+        can_prepare_hq: file
+            && !hq
+            && !busy
+            && if cfg!(target_os = "ios") {
+                !path_of(track).is_some_and(stems::is_ni_stem)
+            } else {
+                stems.is_some_and(|s| s.decoded() > 0)
+            },
         ..Default::default()
     }
 }
@@ -1302,8 +1311,8 @@ fn main() -> Result<(), slint::PlatformError> {
     if cfg!(target_os = "ios") {
         opendj_engine::separation::set_on_load(false);
     }
-    // High-quality stems only when asked for (+ HQ on the Stems pads): on a
-    // tablet they take minutes of GPU and memory the decks need.
+    // Processing starts on a stem request. Merely loading a track should
+    // not queue a whole-song job on every deck.
     opendj_engine::separation::set_hq_auto(false);
     let output = Rc::new(RefCell::new(session::output()));
     let registry = ControlRegistry::new();
@@ -2249,7 +2258,18 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     // Prepare/status and model progress don't need 60 Hz
                     // polling or a new pair of Slint lists on every tick.
-                    if deck_info[d].0 != id || frames.is_multiple_of(12) {
+                    if deck_info[d].0 != id
+                        || frames.is_multiple_of(12)
+                        || (!deck_info[d].1.stem_hq
+                            && track
+                                .audio
+                                .as_ref()
+                                .and_then(|a| a.stems())
+                                .is_some_and(|s| {
+                                    s.playing_quality() == opendj_engine::stems::Quality::High
+                                        && s.current().is_complete()
+                                }))
+                    {
                         deck_info[d] = (id, stem_info(track));
                     }
                     let bpm_text = if bpm > 0. && bpm.is_finite() {

@@ -18,10 +18,14 @@ export global StemUi {
     public function prepare(group: string) {
         Controls.set-value(Controls.resolve(group, "prepare_stems"), 1);
     }
-    public pure function hq-label(info: DeckInfo) -> string {
+    // Quality refers to playable audio. Processing progress is separate.
+    public pure function quality(info: DeckInfo) -> string {
+        info.stem-hq ? "HQ" : "FAST"
+    }
+    public pure function hq-label(info: DeckInfo, stacked: bool) -> string {
         info.stem-hq ? "HQ"
         : info.stem-preparing ? (info.stem-status != "" ? info.stem-status
-            : info.stem-progress >= 0 ? round(info.stem-progress * 100) + "%" : "HQ…")
+            : info.stem-progress >= 0 ? (stacked ? "HQ\n" : "HQ ") + min(99, round(info.stem-progress * 100)) + "%" : "HQ…")
         : !info.can-prepare-hq ? "" : info.stem-status != "" ? "Retry" : "+ HQ"
     }
 }
@@ -45,9 +49,13 @@ export component StemBinding inherits Rectangle {
 export component StemWaiting inherits Rectangle {
     in property <string> group;
     in property <bool> loaded;
+    in property <DeckInfo> info;
+    property <bool> retry: !info.stem-preparing && !info.stem-hq && info.stem-status != "";
     property <bool> busy: Controls.value(Controls.resolve(group, "stem_busy"), Controls.tick) > 0;
     property <float> download: Controls.value(Controls.resolve(group, "stem_download"), Controls.tick);
     property <bool> fetching: loaded && busy && download >= 0;
+    property <float> progress: root.fetching ? root.download / 100
+        : root.info.stem-preparing ? root.info.stem-progress : -1;
     property <bool> hardware: Controls.value(Controls.resolve(group, "stem_controller"), Controls.tick) > 0;
     background: #13191e;
     border-width: 1px; border-color: #34404d;
@@ -57,19 +65,26 @@ export component StemWaiting inherits Rectangle {
             color: root.busy ? #66caff : #eee;
             font-size: 14px; font-weight: 650; horizontal-alignment: center;
             text: !root.loaded ? "Load a track to use stems"
+                : root.info.stem-preparing ? (root.info.stem-status != "" ? "Downloading HQ models  " + root.info.stem-status
+                    : root.progress < 0 ? "HQ queued"
+                    : (root.progress < 0.60 ? "Separating vocals" : root.progress < 0.94 ? "Separating backing" : "Saving HQ stems")
+                        + "  " + min(99, round(root.progress * 100)) + "%")
+                : root.retry ? "Tap to retry HQ"
                 : root.fetching ? "Downloading stem model    " + round(root.download) + "%"
                 : root.busy ? "Preparing stems…" : "Tap to prepare stems";
         }
         if root.loaded: Text {
             color: #bcc8d3; font-size: 12px; horizontal-alignment: center;
-            text: root.hardware ? "FX1 Bass + Drums  ·  FX2 Instruments  ·  FX3 Vocals  ·  TAP All"
-                : root.busy ? "Vocals · Instruments · Bass · Drums" : "First use needs a model download";
+            text: root.info.stem-preparing ? "Original mix · Keep FR-OS open"
+                : root.retry ? root.info.stem-status
+                : root.hardware ? "FX1 Bass + Drums  ·  FX2 Instruments  ·  FX3 Vocals  ·  TAP All"
+                : root.busy ? "Vocals · Instruments · Bass · Drums" : "Vocals · Instruments · Bass · Drums";
             wrap: word-wrap; overflow: elide;
         }
     }
-    if root.fetching: Rectangle {
+    if root.progress >= 0: Rectangle {
         x: 4px; y: parent.height - 6px; height: 3px;
-        width: (parent.width - 8px) * clamp(root.download / 100, 0, 1); background: #49c8ff;
+        width: (parent.width - 8px) * clamp(root.progress, 0, 1); background: #49c8ff;
     }
     TouchArea {
         clicked => { if root.loaded && !root.busy { StemUi.prepare(root.group); } }
@@ -80,6 +95,7 @@ component StemKey inherits Rectangle {
     in property <string> label;
     in property <string> state;
     in property <string> hardware-key;
+    in property <bool> compact-label;
     in property <bool> on;
     in property <color> tint: #49c8ff;
     callback hit();
@@ -102,7 +118,7 @@ component StemKey inherits Rectangle {
             + (root.hardware-key == "" ? 0px : 7px);
         height: 21px; vertical-alignment: center; horizontal-alignment: center;
         color: root.on || touch.pressed ? #101215 : #d0d5d9;
-        font-size: root.width >= 99px ? 15px : root.width >= 79px ? 13px : 11px;
+        font-size: root.compact-label && root.width < 54px ? 10px : root.width >= 99px ? 15px : root.width >= 79px ? 13px : 11px;
         text: root.label; font-weight: 700; overflow: elide;
     }
     if root.state != "": Text {
@@ -202,7 +218,7 @@ export component PlayerPads inherits Rectangle {
     property <bool> stems: StemUi.player[channel];
     property <string> group: "[Channel" + (channel + 1) + "]";
     property <length> key: clamp(root.width * 0.118, 47px, 76px);
-    property <bool> show-hq: root.stems && root.loaded && StemUi.hq-label(root.info) != "";
+    property <bool> show-hq: root.stems && root.loaded && StemUi.hq-label(root.info, false) != "";
     StemKey {
         x: 0; y: 0; width: root.key;
         height: root.show-hq ? (parent.height - 3px) / 2 : parent.height;
@@ -216,7 +232,8 @@ export component PlayerPads inherits Rectangle {
     }
     if root.show-hq: StemKey {
         x: 0; width: root.key; y: (parent.height + 3px) / 2; height: parent.height - self.y;
-        label: StemUi.hq-label(root.info);
+        label: StemUi.hq-label(root.info, false);
+        compact-label: root.info.stem-preparing;
         tint: root.info.can-prepare-hq && root.info.stem-status != "" ? #ffa64f : #ccadff;
         on: root.info.stem-hq;
         accessible-label: "Deck " + (root.channel + 1) + " high quality stems " + self.label;
@@ -229,7 +246,7 @@ export component PlayerPads inherits Rectangle {
             channel: root.channel;
         }
         if root.visible && root.stems && (!root.loaded || !StemUi.ready(root.group)): StemWaiting {
-            group: root.group; loaded: root.loaded;
+            group: root.group; loaded: root.loaded; info: root.info;
         }
     }
 }

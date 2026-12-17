@@ -6,9 +6,10 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-demucs-core = { path = "../../third_party/demucs-core", features = ["ndarray", "wgpu", "fusion", "autotune"] }
-burn = { version = "0.20.1", default-features = false, features = ["std", "ndarray", "simd", "wgpu", "fusion", "autotune", "cubecl"] }
-burn-ndarray = { version = "0.22.1", features = ["multi-threads"] }
+demucs-core = { path = "../../third_party/demucs-core", features = ["ndarray", "wgpu", "fusion"] }
+burn = { version = "0.20.1", default-features = false, features = ["std", "ndarray", "simd", "wgpu", "fusion", "cubecl"] }
+# Match Burn above so the CPU retry gets parallel convolution kernels.
+burn-ndarray = { version = "0.20.1", default-features = false, features = ["multi-threads"] }
 realfft = "3.5"
 matrixmultiply = { version = "0.3", features = ["std"] }
 safetensors = "0.8"
@@ -16,6 +17,11 @@ half = "2"
 pollster = "1.0"
 # Burn's own wgpu, to see which GPUs it could pick (lib.rs).
 wgpu = "26"
+
+# The iOS device should begin inference without first benchmarking each
+# kernel shape. Preserve the desktop autotuning behaviour.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+burn = { version = "0.20.1", default-features = false, features = ["autotune"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 burn = { version = "0.20.1", default-features = false, features = ["metal"] }

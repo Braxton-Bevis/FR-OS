@@ -22,6 +22,7 @@ use crate::key;
 use crate::key_changes;
 use crate::phrases;
 use crate::scan;
+#[cfg(not(target_os = "ios"))]
 use crate::separation;
 use crate::stems::{self, StemSource};
 use crate::synth;
@@ -675,6 +676,7 @@ fn edit_grid(
 /// Separates `audio` into stems with Spleeter in the background (see
 /// [`separation::separate_fast`]), one track at a time, stopping if the
 /// deck loads another track meanwhile.
+#[cfg(not(target_os = "ios"))]
 fn separate_on_load(
     shared: &Arc<Shared>,
     deck: usize,
@@ -709,6 +711,10 @@ pub(crate) fn load_stems(
     source: &StemSource,
     keep_going: impl Fn() -> bool,
 ) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    if matches!(source, StemSource::Files(_)) {
+        return load_cached_hq(audio, source, keep_going);
+    }
     // High-quality stems this deck already has, or has had filled as
     // they were separated: what is missing (if anything, after a separation
     // that fell back to the Demucs command) comes from the cache.
@@ -738,6 +744,66 @@ pub(crate) fn load_stems(
         return Err("the stems don't match the track".into());
     }
     Ok(())
+}
+
+#[cfg(any(target_os = "ios", test))]
+pub(crate) fn has_complete_hq(audio: &Audio) -> bool {
+    audio.stems().is_some_and(|s| {
+        let current = s.current();
+        current.quality == stems::Quality::High
+            && current.is_complete()
+            && current.sample_rate == audio.sample_rate
+            && current.decoded() == audio.len()
+    })
+}
+
+/// The iOS worker and a simultaneous deck reload can both find the same
+/// finished cache. Publish one complete HQ layer, even on a bare deck.
+#[cfg(any(target_os = "ios", test))]
+fn load_cached_hq(
+    audio: &Arc<Audio>,
+    source: &StemSource,
+    keep_going: impl Fn() -> bool,
+) -> Result<(), String> {
+    if has_complete_hq(audio) {
+        return Ok(());
+    }
+    if !audio.is_complete() || audio.is_empty() {
+        return Err("Wait for the track to finish loading before preparing HQ".into());
+    }
+    let decode = || {
+        let decoded = stems::Decode::open(source)?
+            .with_original(audio.clone())
+            .run(&keep_going)?;
+        if decoded.sample_rate != audio.sample_rate || decoded.decoded() != audio.len() {
+            return Err("HQ cache length or sample rate differs from the track".to_owned());
+        }
+        Ok(decoded)
+    };
+    let decoded = decode().inspect_err(|_| {
+        // Leave source audio untouched. A failed read must not trap Retry
+        // in a loop reopening the same damaged set of FLAC files.
+        if keep_going() {
+            stems::invalidate_hq(source);
+        }
+    })?;
+    if !keep_going() {
+        return Err("stem decoding cancelled".into());
+    }
+    match audio.stems() {
+        Some(s) if s.quality == stems::Quality::Fast => {
+            s.set_upgrade(decoded);
+        }
+        None => {
+            audio.set_stems(decoded);
+        }
+        _ => {}
+    }
+    if has_complete_hq(audio) {
+        Ok(())
+    } else {
+        Err("The HQ stems could not be attached to the track".into())
+    }
 }
 
 pub(crate) fn run(
@@ -916,7 +982,10 @@ fn load(
         None => t,
     };
     let analysis = std::thread::scope(|scope| -> Result<Analysis, String> {
-        if let Some(source) = path.and_then(stems::find) {
+        let cached_stems = || {
+            let Some(source) = path.and_then(stems::find) else {
+                return;
+            };
             if let StemSource::Files(files) = &source {
                 // Used now, so the cache limit keeps them longest.
                 if let Some(dir) = files.first().and_then(|f| f.parent()) {
@@ -929,7 +998,9 @@ fn load(
                     eprintln!("could not load stems: {e}");
                 }
             });
-        }
+        };
+        #[cfg(not(target_os = "ios"))]
+        cached_stems();
         if let Some(path) = path {
             scope.spawn(|| {
                 if let Some(c) = cover::find(path, &base.album) {
@@ -964,7 +1035,13 @@ fn load(
                 latest()
             })?;
         }
-        // A file without stems is separated now, from the cue point.
+        // Compare the cached HQ against the actual decoded length, not
+        // the container's provisional duration. iOS never starts Spleeter.
+        #[cfg(target_os = "ios")]
+        if latest() {
+            cached_stems();
+        }
+        #[cfg(not(target_os = "ios"))]
         if separation::on_load() && path.is_some_and(|p| stems::find(p).is_none()) {
             let from = (first.first_beat.max(0.0) * audio.sample_rate as f64) as usize;
             separate_on_load(shared, deck, generation, audio.clone(), from);
@@ -1118,6 +1195,47 @@ mod tests {
     use crate::key::Key;
     use opendj_control::ControlRegistry;
     use std::sync::mpsc;
+
+    #[test]
+    fn direct_hq_attaches_without_fast_and_reloads_the_same_cache() {
+        let dir = cache::test_dir().join("usb-hq");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("track.wav");
+        let n = 12_000;
+        write_wav(&path, 48_000, 2, &vec![16_384; n * 2]);
+        let output = cache::stems_dir(&path).unwrap();
+        std::fs::create_dir_all(&output).unwrap();
+        let marker = output.join(stems::ISOLATED_HQ);
+        std::fs::write(&marker, b"1").unwrap();
+        for (part, level) in [("drums", 0.125), ("bass", 0.0625), ("vocals", 0.25)] {
+            let values = vec![level; n];
+            crate::recorder::write_flac(
+                &output.join(format!("{part}.flac")),
+                48_000,
+                [&values, &values],
+            )
+            .unwrap();
+        }
+        stems::mark_aligned(&output);
+        for _ in 0..2 {
+            let audio = Arc::new(decode(&path).unwrap());
+            let source = stems::find(&path).unwrap();
+            assert!(audio.stems().is_none());
+            load_cached_hq(&audio, &source, || true).unwrap();
+            assert!(has_complete_hq(&audio));
+            let bank = audio.stems().unwrap();
+            assert!(bank.ready_at(n - 1));
+            assert_eq!(bank.count(), 5);
+            assert!(bank.upgrade().is_none());
+            assert!((bank.preview_parts(n - 1).unwrap()[3][0] - 8192).abs() <= 1);
+        }
+        let wrong = Arc::new(Audio::from_frames(48_000, vec![[0.; 2]; n - 1]));
+        let source = stems::find(&path).unwrap();
+        assert!(load_cached_hq(&wrong, &source, || true).is_err());
+        assert!(wrong.stems().is_none() && !marker.exists() && path.exists());
+        std::fs::remove_dir_all(output).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_locked_grid_takes_no_edits_but_unlocking() {

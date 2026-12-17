@@ -675,6 +675,8 @@ fn with_gpu_model<T>(
         if let Some(dir) = crate::cache::cache_dir() {
             opendj_separation::set_gpu_cache_dir(dir.join("gpu"));
         }
+        #[cfg(target_os = "ios")]
+        opendj_separation::init_ios_metal()?;
         let bytes = std::fs::read(weights).map_err(|e| format!("{}: {e}", weights.display()))?;
         *model = Some(opendj_separation::htdemucs::HtDemucs::load(
             &bytes,
@@ -932,15 +934,21 @@ fn cache_hq(
             if !keep_going() {
                 return Err(opendj_separation::htdemucs::STOPPED.into());
             }
-            let fit = |x: Vec<f32>| -> Vec<f32> {
+            let fit = |x: Vec<f32>| -> Result<Vec<f32>, String> {
                 let mut y = match back {
+                    #[cfg(target_os = "ios")]
+                    Some(b) if threads == 1 => opendj_separation::resample(&x, b.from, b.to)?,
                     Some(b) => b.resample_all(&x, threads),
                     None => x,
                 };
+                #[cfg(target_os = "ios")]
+                if y.len() < len || !y.iter().all(|s| s.is_finite()) {
+                    return Err("Incomplete or invalid HQ output".into());
+                }
                 y.resize(len, 0.0);
-                y
+                Ok(y)
             };
-            let (sl, sr) = (fit(sl), fit(sr));
+            let (sl, sr) = (fit(sl)?, fit(sr)?);
             crate::recorder::write_flac(&work.join(format!("{name}.flac")), rate, [&sl, &sr])
                 .map_err(|e| e.to_string())?;
         }

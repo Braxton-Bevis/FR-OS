@@ -173,27 +173,26 @@ effects and restores each level to unity on that deck. Tap **SLIP** to prepare a
 
 As you mute, isolate or change the level of a part, the scrolling waveform
 and deck overview redraw for the selected mix, including while paused.
-The app processes areas near the playhead first. Other sections fill in
-as stems become available. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
+The waveform draws the area near the playhead first once HQ audio is ready. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
 represent the track, independent of the deck’s stem mix.
 
 On iPhone and iPad, press **SLIP** on the NS6II or open **STATUS → STEMS**
-for fast on-device separation with Spleeter, starting near the playhead.
-Pressing **SLIP** again switches to the original waveform and cue pads.
-Mute and solo choices stay in effect. Each deck has its own view.
+to request HQ separation. An unprepared deck’s stem buttons also start HQ.
+When prompted, choose **DOWNLOAD + HQ** on Wi-Fi. The vocal model uses
+456 MB and the backing model uses 84 MB. Existing downloads are reused.
+Cancel leaves the song untouched. Tap the waiting area to request HQ again.
 
-For higher isolation, wait for fast stems and tap **+ HQ** in that deck's
-stem controls or the mixer. Confirm **DOWNLOAD + HQ** on Wi-Fi. The optional
-vocal model is 456 MB and the backing model is 84 MB. Existing files are
-reused. After installation, switching into stem view with **SLIP** also
-requests HQ. Wait for the **HQ** label before comparing separation.
-Fast stems stay playable until HQ is ready. Allow time for a whole song
-and keep FR-OS in the foreground. The app can reuse completed HQ stems
-on later loads. NI STEM files keep their embedded parts.
+While FR-OS prepares the full track, the original mix stays available.
+Keep the app open. Allow time before a set, especially with a long track.
+When **HQ** appears and the controls light, use the stem buttons to mute
+or solo parts. The first request doesn't schedule a delayed mute. SLIP
+toggles the display while preserving the mix. A new track starts unmuted.
+Completed separations load from the cache. NI STEM files keep their
+embedded parts. A failed job offers a retry and leaves the mix intact.
 
-The app downloads Kim Vocal 2 from Hugging Face and Spleeter, HTDemucs and
-optional Beat This! analysis models from openDJ releases on GitHub. Downloads
-are checked against pinned SHA-256 digests. Music stays on device during
+The app downloads Kim Vocal 2 from Hugging Face, and HTDemucs and optional
+Beat This! analysis models from openDJ releases on GitHub. Downloads are
+checked against pinned SHA-256 digests. Music stays on device during
 analysis. Ordinary local playback works without these models.
 See [the isolation test notes](../../docs/stems-testflight.md).
 

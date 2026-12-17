@@ -31,7 +31,21 @@ pub fn fuse(
     {
         return Err("Mismatched stem lengths or count".into());
     }
+    if vocals.iter().flatten().any(|sample| !sample.is_finite()) {
+        return Err("Nonfinite vocal samples".into());
+    }
     stems[3] = vocals;
+    project(backing_mix, &mut stems[..3], keep_going)
+}
+
+/// Correct one complete or guarded interval in place, without allocating
+/// unused vocals or retaining instruments after the rhythm is finalized.
+pub(super) fn project(
+    backing_mix: [&[f32]; 2],
+    stems: &mut [Stereo],
+    keep_going: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let n = backing_mix[0].len();
     let mut fft = Transform::new();
     let mut power = [(); 5].map(|_| vec![[0.; 3]; BINS]);
     let mut residual = [(); 3].map(|_| [(); 2].map(|_| vec![Complex32::default(); BINS]));
@@ -87,7 +101,7 @@ pub fn fuse(
                 let drums = stems[0][ch][i] + correction[0][ch][j] / gain[j];
                 let bass = stems[1][ch][i] + correction[1][ch][j] / gain[j];
                 let other = mix[i] - (drums + bass);
-                if !other.is_finite() || !stems[3][ch][i].is_finite() {
+                if !other.is_finite() {
                     return Err("Nonfinite stem projection".into());
                 }
                 stems[0][ch][i] = drums;

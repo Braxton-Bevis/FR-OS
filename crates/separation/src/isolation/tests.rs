@@ -110,3 +110,86 @@ fn silent_estimates_send_all_residual_to_other() {
     )
     .is_err());
 }
+
+/// A deterministic network with different filters for each stereo source.
+/// Returning non-additive estimates also exercises the linked correction.
+struct TestNet;
+
+impl crate::htdemucs::SegmentNet for TestNet {
+    fn separate_segment(
+        &self,
+        left: &[f32],
+        right: &[f32],
+    ) -> Result<Vec<crate::htdemucs::Stem>, String> {
+        assert_eq!(left.len(), demucs_core::TRAINING_LENGTH);
+        assert_eq!(left.len(), right.len());
+        Ok(crate::htdemucs::HTDEMUCS
+            .stems
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| {
+                let gain = (i + 1) as f32 * 0.08;
+                crate::htdemucs::Stem {
+                    id,
+                    left: left.iter().map(|x| x * gain).collect(),
+                    right: right.iter().map(|x| x * (0.36 - gain)).collect(),
+                }
+            })
+            .collect())
+    }
+}
+
+#[test]
+fn guarded_rhythm_matches_whole_track_at_every_overlap_and_both_edges() {
+    // A final one-frame chunk exercises both the context and the timing
+    // of the last overlap. Use a pure side signal for the silent-mid case.
+    let n = 2 * demucs_core::CHUNK_STRIDE + 1;
+    let l = signal(n, 17);
+    let r: Vec<_> = l.iter().map(|x| -x).collect();
+    let mix = [l.as_slice(), r.as_slice()];
+    let mut progress = Vec::new();
+    let rhythm = rhythm(
+        &TestNet,
+        mix,
+        &mut |i, count| progress.push((i, count)),
+        &|| true,
+    )
+    .unwrap();
+    assert_eq!(progress, vec![(1, 3), (2, 3), (3, 3)]);
+    let mut stems: Vec<[Vec<f32>; 2]> = (0..4)
+        .map(|i| {
+            let gain = (i + 1) as f32 * 0.08;
+            [
+                l.iter().map(|x| x * gain).collect(),
+                r.iter().map(|x| x * (0.36 - gain)).collect(),
+            ]
+        })
+        .collect();
+    fuse(mix, [vec![0.; n], vec![0.; n]], &mut stems, &|| true).unwrap();
+    for (actual, expected) in rhythm.iter().flatten().zip(stems.iter().flatten()) {
+        close(actual, expected);
+    }
+}
+
+#[test]
+fn rhythm_stops_after_cancellation_and_rejects_invalid_input() {
+    let samples = [0.5, -0.2];
+    assert!(
+        rhythm(&TestNet, [&samples, &samples[..1]], &mut |_, _| {}, &|| {
+            true
+        })
+        .is_err()
+    );
+    assert!(rhythm(
+        &TestNet,
+        [&samples, &[0., f32::NAN]],
+        &mut |_, _| {},
+        &|| true
+    )
+    .is_err());
+    let stop = std::cell::Cell::new(false);
+    let result = rhythm(&TestNet, [&samples; 2], &mut |_, _| stop.set(true), &|| {
+        !stop.get()
+    });
+    assert_eq!(result.unwrap_err(), STOPPED);
+}
