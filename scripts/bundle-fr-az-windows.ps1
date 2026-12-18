@@ -31,3 +31,30 @@ if (Test-Path -LiteralPath $Destination) {
 $dest = (New-Item -ItemType Directory -Path $Destination).FullName
 Copy-Item -LiteralPath $Binary -Destination "$dest/FR-AZ.exe"
 Get-FileHash -Algorithm SHA256 -LiteralPath "$dest/FR-AZ.exe"
+
+# Test only in a disposable Windows runner. No DJ hardware or existing
+# library is opened. Start from the package directory so a dependency on
+# files in the repository cannot pass undetected.
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    $env:OPENDJ_MUSIC = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'empty-library')).FullName
+    $env:SLINT_BACKEND = 'winit-software'
+    $app = Start-Process -FilePath "$dest/FR-AZ.exe" -WorkingDirectory $dest -PassThru
+    try {
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            $app.Refresh()
+            if ($app.HasExited) {
+                throw "FR-AZ exited during startup with code $($app.ExitCode)"
+            }
+            if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+        }
+        if ($app.MainWindowHandle -eq 0 -or !$app.Responding) {
+            throw 'No responsive FR-AZ window after 20 seconds'
+        }
+        Write-Output 'FR-AZ opened a responsive player from the standalone executable.'
+    } finally {
+        if (!$app.HasExited -and (!$app.CloseMainWindow() -or !$app.WaitForExit(5000))) {
+            $app.Kill()
+        }
+    }
+}
