@@ -5,17 +5,35 @@ use opendj_engine::{AudioEngine, LoadedTracks, Source, Track};
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
 
+pub struct Grab {
+    deck: usize,
+    track: Arc<Track>,
+    data: Box<[f32]>,
+    rate: f32,
+}
+impl Grab {
+    pub fn install(self, engine: &AudioEngine) -> Result<String, String> {
+        let current = source(&engine.loaded_tracks(), self.deck)?;
+        if !matches!((&current.audio,&self.track.audio),(Some(a),Some(b)) if Arc::ptr_eq(a,b)) {
+            return Err("Deck changed · retry".into());
+        }
+        if !engine.producer().sample(0, self.data, self.rate) {
+            return Err("Sampler busy · retry".into());
+        }
+        Ok("Sample ready · C4".into())
+    }
+}
+
 pub fn capture(
     engine: &AudioEngine,
     deck: usize,
     beats: u8,
-    slot: u8,
-) -> mpsc::Receiver<Result<String, String>> {
+) -> mpsc::Receiver<Result<Grab, String>> {
     let (tx, rx) = mpsc::channel();
     let loaded = engine.loaded_tracks();
     let producer = engine.producer().clone();
     let result = (|| -> Result<(), String> {
-        if !producer.enabled() || slot > 16 || !matches!(beats, 1 | 2 | 4) {
+        if !producer.enabled() || !matches!(beats, 1 | 2 | 4) {
             return Err("Check sample settings".into());
         }
         let track = source(&loaded, deck)?;
@@ -24,17 +42,11 @@ pub fn capture(
         std::thread::Builder::new()
             .name("Producer sample".into())
             .spawn(move || {
-                let result = extract(&track, start, beats).and_then(|(data, rate)| {
-                    // Analysis can replace a track's metadata while it plays.
-                    // Its decoded audio stays the same unless another song loads.
-                    let current = source(&loaded, deck)?;
-                    if !matches!((&current.audio, &track.audio), (Some(a), Some(b)) if Arc::ptr_eq(a, b)) {
-                        return Err("Deck changed · retry".into());
-                    }
-                    if !producer.sample(slot, data, rate) {
-                        return Err("Sampler busy · retry".into());
-                    }
-                    Ok(if slot == 0 { "Sample ready · C4".into() } else { format!("Pad {slot} ready") })
+                let result = extract(&track, start, beats).map(|(data, rate)| Grab {
+                    deck,
+                    track,
+                    data,
+                    rate,
                 });
                 let _ = reply.send(result);
             })

@@ -25,7 +25,7 @@ struct Slot {
     name: String,
     online: bool,
     generation: u64,
-    #[cfg(any(target_os = "ios", test))]
+    #[cfg(any(target_os = "ios", windows, test))]
     saved: bool,
 }
 
@@ -53,7 +53,7 @@ fn owner(slots: &Slots, path: &Path) -> Option<usize> {
         .map(|(_, _, i)| i)
 }
 
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", windows, test))]
 fn destination(slots: &Slots, target: usize, path: &Path) -> usize {
     slots
         .iter()
@@ -63,7 +63,7 @@ fn destination(slots: &Slots, target: usize, path: &Path) -> usize {
 
 /// Only offer an unassigned slot on an unsolicited connection notice.
 /// An offline bookmark still belongs to the user who assigned it.
-#[cfg(any(target_os = "ios", test))]
+#[cfg(any(target_os = "ios", windows, test))]
 fn free_slot(slots: &Slots) -> Option<usize> {
     slots
         .iter()
@@ -101,7 +101,7 @@ pub fn generation(slot: usize) -> u64 {
 pub fn granted(slot: usize) -> Option<PathBuf> {
     let guard = SLOTS.lock().ok()?;
     let item = guard.as_ref()?.get(slot)?;
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", windows))]
     if !item.online {
         return None;
     }
@@ -125,12 +125,11 @@ pub fn take_picked() -> Option<Picked> {
     PICKED.lock().ok()?.take()
 }
 
-/// Whether this platform has a folder picker (the desktop uses
-/// `OPENDJ_MUSIC`).
-pub const CAN_PICK: bool = cfg!(target_os = "ios");
+/// Other desktop test harnesses can set `OPENDJ_MUSIC`.
+pub const CAN_PICK: bool = cfg!(any(target_os = "ios", windows));
 
 /// Slot zero keeps the original single-source bookmark across updates.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", windows))]
 fn config_file(name: &str) -> Option<PathBuf> {
     Some(
         opendj_engine::paths::config_base()?
@@ -250,12 +249,78 @@ pub fn is_here(path: &Path) -> bool {
 mod drive;
 
 #[cfg(target_os = "ios")]
+pub(crate) use ios::root_view_controller;
+#[cfg(target_os = "ios")]
 pub use ios::{download, monitor};
+
+#[cfg(any(target_os = "ios", windows))]
+fn publish(ui: &crate::SourceUi<'_>, active: Option<usize>, slots: Slots) {
+    // Keep cached counts for unchanged grants and transient ejects.
+    // Release the mutex before Slint can call back into slot_for.
+    let previous = SLOTS
+        .lock()
+        .ok()
+        .and_then(|mut cache| cache.replace(slots.clone()));
+    if let Some(old) = previous {
+        let changed = |i: usize| old[i].generation != slots[i].generation;
+        // Replacing a drive starts with the OneLibrary filter again.
+        // Preserve a choice made before assigning a previously empty slot.
+        if changed(0) {
+            if old[0].root.is_some() && old[0].root != slots[0].root {
+                ui.set_empty_one(false);
+                ui.set_mp3_one(false);
+            }
+            ui.set_usb1_tracks(-1);
+            ui.set_usb1_playlists(-1);
+        }
+        if changed(1) {
+            if old[1].root.is_some() && old[1].root != slots[1].root {
+                ui.set_empty_two(false);
+                ui.set_mp3_two(false);
+            }
+            ui.set_usb2_tracks(-1);
+            ui.set_usb2_playlists(-1);
+        }
+    }
+    ui.set_active_slot(active.map_or(-1, |i| i as i32));
+    ui.set_free_slot(free_slot(&slots).map_or(-1, |i| i as i32));
+    ui.set_usb1_name(slots[0].name.clone().into());
+    ui.set_usb2_name(slots[1].name.clone().into());
+    ui.set_usb1_online(slots[0].online);
+    ui.set_usb2_online(slots[1].online);
+}
+
+#[cfg(any(target_os = "ios", windows))]
+fn bind_source_button(window: &crate::AppWindow) {
+    use slint::ComponentHandle;
+    let weak = window.as_weak();
+    window.on_pick_folder(move || {
+        if let Some(w) = weak.upgrade() {
+            let ui = w.global::<crate::SourceUi>();
+            if !ui.get_shown() || ui.get_mode() != 0 {
+                ui.set_shown(true);
+                ui.set_mode(0);
+                ui.set_highlight(if ui.get_active_slot() < 0 {
+                    ui.get_free_slot()
+                } else {
+                    ui.get_active_slot()
+                });
+                ui.set_name(match ui.get_active_slot() {
+                    0 => ui.get_usb1_name(),
+                    1 => ui.get_usb2_name(),
+                    _ => "On this device".into(),
+                });
+            } else {
+                ui.set_shown(false);
+            }
+        }
+    });
+}
 
 #[cfg(target_os = "ios")]
 mod ios {
     use super::drive::{Change, Volumes, Watch};
-    use super::{Slot, Slots, SLOTS};
+    use super::{publish, Slot, Slots};
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
@@ -712,42 +777,6 @@ mod ios {
         }
     }
 
-    fn publish(ui: &crate::SourceUi<'_>, active: Option<usize>, slots: Slots) {
-        // Keep cached counts for unchanged grants and transient ejects.
-        // Release the mutex before Slint can call back into slot_for.
-        let previous = SLOTS
-            .lock()
-            .ok()
-            .and_then(|mut cache| cache.replace(slots.clone()));
-        if let Some(old) = previous {
-            let changed = |i: usize| old[i].generation != slots[i].generation;
-            // Replacing a drive starts with the OneLibrary filter again.
-            // Preserve a choice made before assigning a previously empty slot.
-            if changed(0) {
-                if old[0].root.is_some() && old[0].root != slots[0].root {
-                    ui.set_empty_one(false);
-                    ui.set_mp3_one(false);
-                }
-                ui.set_usb1_tracks(-1);
-                ui.set_usb1_playlists(-1);
-            }
-            if changed(1) {
-                if old[1].root.is_some() && old[1].root != slots[1].root {
-                    ui.set_empty_two(false);
-                    ui.set_mp3_two(false);
-                }
-                ui.set_usb2_tracks(-1);
-                ui.set_usb2_playlists(-1);
-            }
-        }
-        ui.set_active_slot(active.map_or(-1, |i| i as i32));
-        ui.set_free_slot(super::free_slot(&slots).map_or(-1, |i| i as i32));
-        ui.set_usb1_name(slots[0].name.clone().into());
-        ui.set_usb2_name(slots[1].name.clone().into());
-        ui.set_usb1_online(slots[0].online);
-        ui.set_usb2_online(slots[1].online);
-    }
-
     /// Probe both slots on a single worker, with at most one probe in flight.
     pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
         use slint::ComponentHandle;
@@ -792,28 +821,7 @@ mod ios {
                 }
             }
         });
-        let weak = window.as_weak();
-        window.on_pick_folder(move || {
-            if let Some(w) = weak.upgrade() {
-                let ui = w.global::<crate::SourceUi>();
-                if !ui.get_shown() || ui.get_mode() != 0 {
-                    ui.set_shown(true);
-                    ui.set_mode(0);
-                    ui.set_highlight(if ui.get_active_slot() < 0 {
-                        ui.get_free_slot()
-                    } else {
-                        ui.get_active_slot()
-                    });
-                    ui.set_name(match ui.get_active_slot() {
-                        0 => ui.get_usb1_name(),
-                        1 => ui.get_usb2_name(),
-                        _ => "On this device".into(),
-                    });
-                } else {
-                    ui.set_shown(false);
-                }
-            }
-        });
+        super::bind_source_button(window);
         ui.on_choose_slot(|i| {
             if (0..2).contains(&i) {
                 pick(i as usize);
@@ -884,7 +892,9 @@ mod ios {
     }
 
     /// The view controller the app's window shows, to present from.
-    fn root_view_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewController>> {
+    pub(crate) fn root_view_controller(
+        mtm: MainThreadMarker,
+    ) -> Option<Retained<UIViewController>> {
         let app = UIApplication::sharedApplication(mtm);
         for scene in app.connectedScenes().iter() {
             let Ok(scene) = scene.downcast::<UIWindowScene>() else {
@@ -938,8 +948,14 @@ mod ios {
     }
 }
 
-/// No picker on the desktop.
-#[cfg(not(target_os = "ios"))]
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub(crate) use windows::file_id;
+#[cfg(windows)]
+pub use windows::monitor;
+
+#[cfg(not(any(target_os = "ios", windows)))]
 pub fn monitor(_window: &crate::AppWindow) -> slint::Timer {
     slint::Timer::default()
 }

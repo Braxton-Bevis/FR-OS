@@ -2,14 +2,16 @@
 //! Transport changes snap to bar lines. Note starts have an optional grid.
 //! Storage is reserved at construction and retained across clears and resets.
 
-use super::voices::Voices;
+use super::voices::{Voices, INSTRUMENTS, PADS};
 
 const BAR: f64 = 4.0;
 const EPS: f64 = 1e-8;
 const SLOTS: usize = 4;
 const TAKES: usize = 8;
 const EVENTS: usize = 4096;
-const PADS: u8 = 4;
+// Quantization scratch space is shared by all passes. Each note start
+// initializes its entry before the matching key-up, even across a bar.
+type Gates = [[(f64, f64, u16); 128]];
 // A note and its release share a gate number unique within the slot.
 const RELEASED: u16 = u16::MAX;
 const _: () = assert!(EVENTS * TAKES <= RELEASED as usize);
@@ -103,7 +105,7 @@ impl Take {
         }
     }
 
-    fn close(&mut self, beat: f64, span: f64, live: &Live) {
+    fn close(&mut self, beat: f64, span: f64, live: &Live, gates: &mut Gates) {
         // Release any notes that extend past the punch-out. Do this only
         // on playback of this take. The player's live keys stay untouched.
         for (instrument, key, _) in live.held() {
@@ -116,15 +118,14 @@ impl Take {
             self.push(beat, Event::Bend(0.));
         }
         if self.grid > 0. && self.has_notes && !self.overflow {
-            self.quantize(span);
+            self.quantize(span, gates);
         }
         self.origin += span;
     }
 
-    fn quantize(&mut self, span: f64) {
+    fn quantize(&mut self, span: f64, held: &mut Gates) {
         // The keyboard and the carrier may share a pitch. Move each onset
         // and key-up together, independently for each instrument.
-        let mut held = [[(0., 0., 0u16); 128]; PADS as usize];
         for e in &mut self.events {
             let Event::Key(instrument, key, velocity) = e.event else {
                 continue;
@@ -165,7 +166,7 @@ enum Pending {
 }
 
 struct Live {
-    keys: [[u8; 128]; PADS as usize],
+    keys: Box<[[u8; 128]]>,
     pedal: bool,
     bend: f32,
 }
@@ -173,10 +174,16 @@ struct Live {
 impl Live {
     fn new() -> Self {
         Self {
-            keys: [[0; 128]; PADS as usize],
+            keys: vec![[0; 128]; INSTRUMENTS].into_boxed_slice(),
             pedal: false,
             bend: 0.,
         }
+    }
+
+    fn clear(&mut self) {
+        self.keys.fill([0; 128]);
+        self.bend = 0.;
+        self.pedal = false;
     }
 
     fn held(&self) -> impl Iterator<Item = (u8, u8, u8)> + '_ {
@@ -200,7 +207,7 @@ struct Slot {
     overflow: bool,
     silence: bool,
     /// A previous layer or shifted key-off mustn't choke a newer retrigger.
-    owner: [[u16; 128]; PADS as usize],
+    owner: Box<[[u16; 128]]>,
 }
 
 impl Slot {
@@ -215,7 +222,7 @@ impl Slot {
             next_event: f64::INFINITY,
             overflow: false,
             silence: false,
-            owner: [[RELEASED; 128]; PADS as usize],
+            owner: vec![[RELEASED; 128]; INSTRUMENTS].into_boxed_slice(),
         }
     }
 
@@ -265,7 +272,7 @@ impl Slot {
         self.next_event = beat;
     }
 
-    fn on_bar(&mut self, beat: f64, live: &Live, handoff: bool, grid: f64) {
+    fn on_bar(&mut self, beat: f64, live: &Live, handoff: bool, grid: f64, gates: &mut Gates) {
         let pending = std::mem::take(&mut self.pending);
         if self.capturing() {
             let span = self.span();
@@ -273,7 +280,7 @@ impl Slot {
             if !handoff && pending == Pending::None && beat < take.origin + span {
                 return;
             }
-            take.close(beat, span, live);
+            take.close(beat, span, live, gates);
             self.overflow = take.overflow;
             if take.has_notes && !take.overflow {
                 self.count += 1;
@@ -341,6 +348,7 @@ impl Slot {
 pub struct Looper {
     slots: [Slot; SLOTS],
     live: Live,
+    gates: Box<Gates>,
     now: f64,
     bar: f64,
     step: f64,
@@ -354,6 +362,7 @@ impl Looper {
         Self {
             slots: std::array::from_fn(|_| Slot::new()),
             live: Live::new(),
+            gates: vec![[(0., 0., 0); 128]; INSTRUMENTS].into_boxed_slice(),
             now: 0.,
             bar: 0.,
             step: 2. / 48_000.,
@@ -408,7 +417,7 @@ impl Looper {
         }
         let handoff = self.slots.iter().any(|s| s.pending == Pending::Capture);
         for slot in &mut self.slots {
-            slot.on_bar(self.bar, &self.live, handoff, self.grid);
+            slot.on_bar(self.bar, &self.live, handoff, self.grid, &mut self.gates);
         }
         self.bar += BAR;
     }
@@ -431,7 +440,7 @@ impl Looper {
     /// Observe live input. The live lane monitors and resolves the original
     /// instrument for key-up, even if the player has since changed patches.
     pub fn input(&mut self, instrument: u8, key: u8, velocity: u8) {
-        if instrument > PADS || key > 127 {
+        if instrument as usize >= INSTRUMENTS || key > 127 {
             return;
         }
         self.bar_if_due();
@@ -579,7 +588,7 @@ impl Looper {
 
     /// Immediately silence loop lanes, retaining only complete takes.
     pub fn panic(&mut self, voices: &mut Voices) {
-        self.live = Live::new();
+        self.live.clear();
         for (lane, slot) in self.slots.iter_mut().enumerate() {
             slot.stop();
             slot.release(lane as u8, voices);
@@ -589,7 +598,7 @@ impl Looper {
     /// Drop all takes without reallocating. The caller resets its voice bank.
     #[cfg(test)]
     pub fn reset(&mut self) {
-        self.live = Live::new();
+        self.live.clear();
         self.now = 0.;
         self.bar = 0.;
         for slot in &mut self.slots {
@@ -891,6 +900,34 @@ mod tests {
         assert_ne!(l.slots[0].owner[2][60], RELEASED);
         frames(&mut l, &mut v, 20);
         assert_eq!(l.slots[0].owner[2][60], RELEASED);
+    }
+
+    #[test]
+    fn program_identity_survives_grid_same_pitch_and_live_patch_changes() {
+        let (mut l, mut v) = pair();
+        l.begin_block(Some(3.5), 120., 100.);
+        l.set_grid(3);
+        l.command(0, 0, 1, &mut v);
+        let a = PADS + 1;
+        let b = INSTRUMENTS as u8 - 1;
+        l.input(a, 60, 96);
+        l.input(b, 60, 112);
+        l.input(b + 1, 60, 127);
+        frames(&mut l, &mut v, 25 + 10);
+        l.input(a, 60, 0);
+        frames(&mut l, &mut v, 20);
+        l.input(b, 60, 0);
+        frames(&mut l, &mut v, FRAME_BAR - 30 + 11);
+        assert_eq!(l.slots[0].owner[a as usize][60], RELEASED);
+        assert_ne!(l.slots[0].owner[b as usize][60], RELEASED);
+        assert_eq!(l.slots[0].takes[0].events.len(), 4);
+        frames(&mut l, &mut v, 20);
+        assert_eq!(l.slots[0].owner[b as usize][60], RELEASED);
+        l.input(b, 42, 100);
+        let ptr = l.live.keys.as_ptr();
+        l.panic(&mut v);
+        assert_eq!(l.live.keys.as_ptr(), ptr);
+        assert_eq!(l.live.held().count(), 0);
     }
 
     #[test]

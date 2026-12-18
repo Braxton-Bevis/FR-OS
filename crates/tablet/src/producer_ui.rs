@@ -1,11 +1,14 @@
 //! The keyboard subscription, metering timer and dedicated carrier output
 //! only run when Producer Mode is on. Never persist the hardware send.
 use crate::{
-    audio_setup, deck_group, producer_midi::Keyboard, producer_sample, session, settings,
-    AppWindow, AudioEngine, ControlHandle, ControlRegistry, LoopView, Role, Route, Studio, DECKS,
+    audio_setup, deck_group,
+    producer_bank::{Bank, Change},
+    producer_midi::Keyboard,
+    producer_sample, session, settings, AppWindow, AudioEngine, ControlHandle, ControlRegistry,
+    LoopView, Role, Route, Studio, DECKS,
 };
 use opendj_controllers::Controllers;
-use opendj_engine::key::Key;
+use opendj_engine::{key::Key, producer::PRESETS};
 use slint::{ComponentHandle, Model, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
@@ -23,7 +26,11 @@ struct Panel {
     held: Rc<VecModel<bool>>,
     loops: Rc<VecModel<LoopView>>,
     levels: Rc<VecModel<f32>>,
-    grab: RefCell<Option<Receiver<Result<String, String>>>>,
+    grab: RefCell<Option<Receiver<Result<producer_sample::Grab, String>>>>,
+    bank: RefCell<Bank>,
+    pads: Rc<VecModel<i32>>,
+    touches: Cell<u128>,
+    previous: Cell<i32>,
     timer: Timer,
     tick: Cell<u32>,
     four: Cell<bool>,
@@ -37,6 +44,37 @@ fn name(note: u8) -> String {
 }
 
 impl Panel {
+    fn release_touches(&self) {
+        let mut mask = self.touches.replace(0);
+        while mask != 0 {
+            let note = mask.trailing_zeros();
+            mask &= mask - 1;
+            self.engine.producer().note_off(note as u8);
+        }
+    }
+
+    fn choose(&self, w: &AppWindow, k: i32) {
+        if !(0..(5 + PRESETS.len() as i32)).contains(&k) {
+            return;
+        }
+        let s = w.global::<Studio>();
+        self.grab.borrow_mut().take();
+        self.bank.borrow_mut().cancel();
+        s.set_busy(self.bank.borrow().busy());
+        let p = self.engine.producer();
+        if k != 2 {
+            p.set_source(0);
+            self.previous.set(k);
+        }
+        if k >= 5 {
+            s.set_family((k - 5) / 8);
+        }
+        p.set_instrument(k as u8);
+        s.set_sound(k);
+        s.set_library(false);
+        s.set_status("".into());
+    }
+
     fn route(&self, pair: i32) {
         let p = self.engine.producer();
         let channels = self.output.borrow().channels;
@@ -86,7 +124,16 @@ impl Panel {
             w.set_four_channels(false);
             w.set_panel(3);
             p.set_enabled(true);
+            self.bank.borrow_mut().open();
+            self.keyboard.borrow().set_bank(s.get_fx());
             self.keyboard.borrow_mut().set_enabled(true);
+            s.invoke_sampler(
+                w.get_left_deck(),
+                false,
+                s.get_record_index(),
+                s.get_record_q(),
+                s.get_play_q(),
+            );
             s.set_enabled(true);
             self.refresh();
             let weak = Rc::downgrade(self);
@@ -98,6 +145,9 @@ impl Panel {
                 });
         } else {
             self.timer.stop();
+            self.release_touches();
+            self.bank.borrow_mut().cancel();
+            s.set_library(false);
             self.keyboard.borrow_mut().set_enabled(false);
             self.route(-1);
             p.set_enabled(false);
@@ -130,8 +180,12 @@ impl Panel {
                 self.loops.set_row_data(k, view);
             }
         }
-        for k in 0..8 {
-            let value = p.level_value(k);
+        for k in 0..12 {
+            let value = if k == 11 {
+                (p.pitch_value() + 1.) * 0.5
+            } else {
+                p.level_value(k)
+            };
             if self.levels.row_data(k) != Some(value) {
                 self.levels.set_row_data(k, value);
             }
@@ -210,10 +264,80 @@ impl Panel {
                 text.into()
             });
         }
+        if w.get_panel() != 3 || !s.get_keyboard() {
+            self.release_touches();
+        }
+        if s.get_record_deck() != w.get_left_deck() && s.get_record_deck() != w.get_right_deck() {
+            s.invoke_sampler(
+                w.get_left_deck(),
+                false,
+                s.get_record_index(),
+                s.get_record_q(),
+                s.get_play_q(),
+            );
+        }
+        if (w.get_panel() != 3 || s.get_page() != 1) && p.sampler_status().armed {
+            p.cancel_capture();
+        }
+        let sampler = p.sampler_status();
+        s.set_take(sampler.state.into());
+        s.set_pad(if sampler.pad < 16 {
+            sampler.pad.into()
+        } else {
+            -1
+        });
+        s.set_armed(sampler.armed);
+        s.set_progress(sampler.progress);
+        if s.get_message() != sampler.message {
+            s.set_message(sampler.message.into());
+        }
+        for i in 0..16 {
+            let bit = 1u16 << i;
+            let state = if sampler.queued & bit != 0 {
+                3
+            } else if sampler.playing & bit != 0 {
+                2
+            } else {
+                i32::from(sampler.loaded & bit != 0)
+            };
+            if self.pads.row_data(i) != Some(state) {
+                self.pads.set_row_data(i, state);
+            }
+        }
+        let change = self.bank.borrow_mut().poll(p);
+        if let Some(result) = change {
+            let names = self.bank.borrow().names();
+            match result {
+                Ok(Change::Loaded(index)) => {
+                    self.choose(&w, 3);
+                    if let Some(name) = names.get(index) {
+                        s.set_sample_name(name.into());
+                    }
+                }
+                Ok(Change::Removed(_index)) => s.set_status("Copy removed".into()),
+                Ok(Change::List) => s.set_status("".into()),
+                Err(err) => s.set_status(err.into()),
+            }
+            s.set_imports(
+                Rc::new(VecModel::from(
+                    names
+                        .into_iter()
+                        .map(slint::SharedString::from)
+                        .collect::<Vec<_>>(),
+                ))
+                .into(),
+            );
+        }
         let mut grab = self.grab.borrow_mut();
         if let Some(receiver) = grab.as_ref() {
             let done = match receiver.try_recv() {
-                Ok(Ok(msg) | Err(msg)) => Some(msg),
+                Ok(result) => Some(match result.and_then(|grab| grab.install(&self.engine)) {
+                    Ok(msg) => {
+                        s.set_sample_name("Deck sample".into());
+                        msg
+                    }
+                    Err(msg) => msg,
+                }),
                 Err(TryRecvError::Disconnected) => Some("Capture interrupted".to_owned()),
                 Err(TryRecvError::Empty) => None,
             };
@@ -223,6 +347,7 @@ impl Panel {
                 *grab = None;
             }
         }
+        s.set_busy(grab.is_some() || self.bank.borrow().busy());
         if p.take_overflow() {
             s.set_status("MIDI overflow · stopped".into());
         }
@@ -245,13 +370,37 @@ pub fn bind(
         keys: std::array::from_fn(|i| registry.get(&deck_group(i), "key")),
         held: Rc::new(VecModel::from(vec![false; 128])),
         loops: Rc::new(VecModel::from(vec![LoopView::default(); 4])),
-        levels: Rc::new(VecModel::from(vec![0.; 8])),
+        levels: Rc::new(VecModel::from(vec![0.; 12])),
         timer: Timer::default(),
         tick: Cell::default(),
         four: Cell::default(),
         grab: RefCell::default(),
+        pads: Rc::new(VecModel::from(vec![0; 16])),
+        bank: RefCell::default(),
+        touches: Cell::default(),
+        previous: Cell::default(),
     });
     let s = w.global::<Studio>();
+    s.set_pads(panel.pads.clone().into());
+    s.set_presets(
+        Rc::new(VecModel::from(
+            PRESETS
+                .iter()
+                .map(|(_, name)| slint::SharedString::from(*name))
+                .collect::<Vec<_>>(),
+        ))
+        .into(),
+    );
+    s.set_families(
+        Rc::new(VecModel::from(
+            PRESETS
+                .iter()
+                .step_by(8)
+                .map(|(family, _)| slint::SharedString::from(*family))
+                .collect::<Vec<_>>(),
+        ))
+        .into(),
+    );
     s.set_held(panel.held.clone().into());
     s.set_loops(panel.loops.clone().into());
     s.set_levels(panel.levels.clone().into());
@@ -274,22 +423,109 @@ pub fn bind(
         settings::save(|v| v["producer_mode"] = serde_json::json!(on));
     });
     connect!(on_note, |state, _s, p, k, v| {
+        if !(0..128).contains(&k) {
+            return;
+        }
+        let bit = 1u128 << k;
         if v == 0 {
+            if state.touches.get() & bit == 0 {
+                return;
+            }
+            state.touches.set(state.touches.get() & !bit);
             p.note_off(k as u8);
         } else {
+            state.touches.set(state.touches.get() | bit);
             p.note_on(k as u8, v as u8);
         }
     });
     connect!(on_hit, |state, _s, p, k| {
         p.pad(k as u8, 110);
     });
-    connect!(on_select_sound, |state, s, p, k| {
-        if k != 2 {
-            p.set_source(0);
+    connect!(on_select_sound, |state, _s, _p, k| {
+        if let Some(w) = state.window.upgrade() {
+            state.choose(&w, k);
         }
-        p.set_instrument(k as u8);
-        s.set_sound(k);
+    });
+    connect!(on_change_page, |state, s, p, k| {
+        if !(0..=3).contains(&k) {
+            return;
+        }
+        let Some(w) = state.window.upgrade() else {
+            return;
+        };
+        let old = s.get_page();
+        s.set_library(false);
+        if k == old {
+            return;
+        }
+        state.release_touches();
+        if old == 0 {
+            state.bank.borrow_mut().cancel();
+            state.grab.borrow_mut().take();
+            s.set_busy(state.bank.borrow().busy());
+            s.set_status("".into());
+        }
+        if old == 1 {
+            p.cancel_capture();
+        }
+        if k == 3 {
+            state.choose(&w, 2);
+        } else if old == 3 {
+            state.choose(&w, state.previous.get());
+        }
+        s.set_page(k);
+        settings::save(|v| v["producer_page"] = serde_json::json!(k));
+    });
+    connect!(on_display_keys, |state, s, _p, on| {
+        if !on {
+            state.release_touches();
+        }
+        s.set_show_keys(on);
+        settings::save(|v| v["producer_keys"] = serde_json::json!(on));
+    });
+    connect!(on_change_bank, |state, s, _p, fx| {
+        state.keyboard.borrow().set_bank(fx);
+        s.set_fx(fx);
+        settings::save(|v| v["producer_fx"] = serde_json::json!(fx));
+    });
+    connect!(on_reset_bank, |state, _s, _p| {
+        state.keyboard.borrow().reset_bank();
+    });
+    connect!(on_manage, |state, s, _p, action, index| {
+        if s.get_busy() || index < 0 {
+            return;
+        }
+        let mut bank = state.bank.borrow_mut();
         s.set_status("".into());
+        match action {
+            0 => bank.import(),
+            1 => bank.select(index as usize),
+            2 => bank.remove(index as usize),
+            _ => return,
+        }
+        s.set_busy(bank.busy());
+    });
+    connect!(on_sampler, |state, s, p, deck, armed, index, rec, play| {
+        let Some(&beats) = [0, 1, 2, 4, 8, 16].get(index as usize) else {
+            return;
+        };
+        if !(0..DECKS as i32).contains(&deck) {
+            return;
+        }
+        let armed = armed && s.get_page() == 1;
+        p.configure_sampler(deck as usize, armed, beats, rec, play);
+        if (s.get_record_index(), s.get_record_q(), s.get_play_q()) != (index, rec, play) {
+            settings::save(|v| {
+                v["producer_record_index"] = serde_json::json!(index);
+                v["producer_record_q"] = serde_json::json!(rec);
+                v["producer_play_q"] = serde_json::json!(play);
+            });
+        }
+        s.set_record_deck(deck);
+        s.set_armed(armed);
+        s.set_record_index(index);
+        s.set_record_q(rec);
+        s.set_play_q(play);
     });
     connect!(on_action, |state, _s, p, k, a| {
         p.loop_action(k as usize, a as u8);
@@ -299,7 +535,11 @@ pub fn bind(
         s.set_bars(bars);
     });
     connect!(on_set_level, |state, _s, p, k, v| {
-        p.level(k as usize, v);
+        if k == 11 {
+            p.pitch(2. * v - 1.);
+        } else {
+            p.level(k as usize, v);
+        }
     });
     connect!(on_clock, |state, s, p, bpm, follow, click| {
         let tempo = bpm.clamp(45, 240);
@@ -327,6 +567,7 @@ pub fn bind(
     connect!(on_stop, |state, s, p| {
         p.set_source(0);
         p.panic();
+        state.touches.set(0);
         s.set_click(false);
         p.set_clock(s.get_tempo() as u32, s.get_follow(), false);
     });
@@ -369,18 +610,37 @@ pub fn bind(
     });
     connect!(on_capture, |state, s, p, d, beats, slot| {
         let mut grab = state.grab.borrow_mut();
-        if grab.is_none() {
+        if slot == 0 && grab.is_none() && !s.get_busy() {
+            state.bank.borrow_mut().cancel();
             s.set_busy(true);
             s.set_status("Sampling…".into());
             *grab = Some(producer_sample::capture(
                 &state.engine,
                 d as usize,
                 beats as u8,
-                slot as u8,
             ));
         }
     });
-    if settings::load()["producer_mode"].as_bool() == Some(true) {
+    let saved = settings::load();
+    s.set_show_keys(saved["producer_keys"].as_bool().unwrap_or(false));
+    s.set_fx(saved["producer_fx"].as_bool().unwrap_or(true));
+    s.set_record_index(
+        saved["producer_record_index"]
+            .as_u64()
+            .filter(|n| *n <= 5)
+            .unwrap_or(3) as i32,
+    );
+    s.set_record_q(saved["producer_record_q"].as_bool().unwrap_or(true));
+    s.set_play_q(saved["producer_play_q"].as_bool().unwrap_or(false));
+    let page = saved["producer_page"]
+        .as_u64()
+        .filter(|n| *n <= 3)
+        .unwrap_or(0) as i32;
+    s.set_page(page);
+    if page == 3 {
+        panel.choose(w, 2);
+    }
+    if saved["producer_mode"].as_bool() == Some(true) {
         panel.enable(true);
     }
 }

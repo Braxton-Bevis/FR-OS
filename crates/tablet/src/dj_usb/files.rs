@@ -52,7 +52,14 @@ fn identity(path: &Path) -> Result<(u64, u64)> {
     if !meta.is_dir() {
         return Err("Choose a regular folder in Files.".into());
     }
-    Ok(file_id(&meta))
+    #[cfg(windows)]
+    {
+        Ok(folder::file_id(path)?)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(file_id(&meta))
+    }
 }
 
 fn file_id(_meta: &fs::Metadata) -> (u64, u64) {

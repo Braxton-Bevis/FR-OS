@@ -2,7 +2,11 @@
 //! or disk reads in the input path. Channels in the protocol are zero based.
 
 const GRID: usize = 8;
-const TARGETS: usize = GRID + 1;
+// Keep legacy Learn slots 0..=8 stable across upgrades. FX targets follow Grid.
+pub const MOD: usize = 9;
+pub const PITCH: usize = 12;
+pub const TARGETS: usize = PITCH + 1;
+const FX: [usize; 8] = [PITCH, MOD, 5, 6, 10, 11, 4, 7];
 pub type Assignments = [u16; TARGETS];
 
 #[derive(Debug, PartialEq)]
@@ -66,6 +70,9 @@ pub struct Mapping {
     pub learning: Option<usize>,
     // 1 + channel * 128 + CC. Zero means the standard assignment.
     pub assignments: Assignments,
+    other: Assignments,
+    fx: bool,
+    modulated: bool,
     pub changed: bool,
 }
 
@@ -81,8 +88,38 @@ impl Mapping {
             waiting: None,
             learning: None,
             assignments,
+            other: Assignments::default(),
+            fx: false,
+            modulated: false,
             changed: false,
         }
+    }
+
+    pub fn banks(&self) -> [Assignments; 2] {
+        if self.fx {
+            [self.other, self.assignments]
+        } else {
+            [self.assignments, self.other]
+        }
+    }
+
+    pub fn set_bank(&mut self, fx: bool) {
+        if self.fx == fx {
+            return;
+        }
+        std::mem::swap(&mut self.assignments, &mut self.other);
+        self.fx = fx;
+        self.pickup = [Pickup::default(); TARGETS];
+        self.waiting = None;
+        self.learning = None;
+    }
+
+    pub fn reset_bank(&mut self) {
+        self.assignments = Assignments::default();
+        self.pickup = [Pickup::default(); TARGETS];
+        self.waiting = None;
+        self.learning = None;
+        self.changed = true;
     }
 
     pub fn learn(&mut self, index: usize) {
@@ -104,9 +141,17 @@ impl Mapping {
                 send(Action::NoteOff(key as u8));
             }
         }
-        let changed = self.changed;
-        *self = Self::new(self.launchkey, self.assignments);
-        self.changed = changed;
+        if self.modulated {
+            send(Action::Level(8, 0.));
+        }
+        self.pedals = 0;
+        self.bent = false;
+        self.modulated = false;
+        self.held.fill(0);
+        self.buttons = 0;
+        self.learning = None;
+        self.waiting = None;
+        self.pickup = [Pickup::default(); TARGETS];
     }
 
     pub fn input(
@@ -164,6 +209,10 @@ impl Mapping {
             0xb0 if key == 121 => {
                 self.bent = false;
                 self.pedals = 0;
+                if self.modulated {
+                    send(Action::Level(8, 0.));
+                    self.modulated = false;
+                }
                 send(Action::Sustain(false));
                 send(Action::Bend(0.));
             }
@@ -212,6 +261,8 @@ impl Mapping {
                 }
                 let learned = self.assignments.iter().position(|id| *id == control);
                 let standard = match (channel, key) {
+                    (_, 1) => Some(MOD),
+                    (0, 21..=28) if self.fx => Some(FX[usize::from(key - 21)]),
                     (0, 21..=28) => Some(usize::from(key - 21)),
                     (0, 41..=48) => Some(usize::from(key - 41)),
                     // The ninth Launchkey slider is the rightmost fader.
@@ -226,9 +277,23 @@ impl Mapping {
                     if i == GRID {
                         self.waiting = None;
                         send(Action::Grid((u16::from(value) * 6 / 128) as u8));
-                    } else if self.pickup[i].matches(control, value, level(i)) {
+                    } else if (i == MOD && key == 1)
+                        || self.pickup[i].matches(control, value, level(i))
+                    {
                         self.waiting = None;
-                        send(Action::Level(i, f32::from(value) / 127.));
+                        if i == PITCH {
+                            let delta = f32::from(value) - 64.;
+                            self.bent = delta != 0.;
+                            send(Action::Bend(delta / if value < 64 { 64. } else { 63. }));
+                        } else {
+                            if i == MOD {
+                                self.modulated = value != 0;
+                            }
+                            send(Action::Level(
+                                if i > GRID { i - 1 } else { i },
+                                f32::from(value) / 127.,
+                            ));
+                        }
                     } else {
                         self.waiting = Some((i, value, (level(i) * 127.).round() as u8));
                     }
@@ -252,7 +317,7 @@ mod tests {
         map.input(
             message,
             |i| {
-                assert!(i < GRID);
+                assert!(i != GRID && i < TARGETS);
                 0.5
             },
             |e| events.push(e),
@@ -420,5 +485,52 @@ mod tests {
         assert!(send(&mut m, [0xb3, 15, 63]).is_empty());
         assert!(send(&mut m, [0xb0, 88, 127]).is_empty());
         assert_eq!(send(&mut m, [0xb3, 15, 127]), [Action::Grid(5)]);
+    }
+
+    #[test]
+    fn wheel_is_immediate_but_knobs_use_pickup_and_fx_faders_still_mix() {
+        let mut m = Mapping::new(true, Assignments::default());
+        assert_eq!(send(&mut m, [0xb0, 1, 127]), [Action::Level(8, 1.)]);
+        m.set_bank(true);
+        assert!(send(&mut m, [0xb0, 21, 2]).is_empty());
+        assert_eq!(send(&mut m, [0xb0, 21, 64]), [Action::Bend(0.)]);
+        assert_eq!(send(&mut m, [0xb0, 21, 127]), [Action::Bend(1.)]);
+        for (cc, index) in [
+            (22, 8),
+            (23, 5),
+            (24, 6),
+            (25, 9),
+            (26, 10),
+            (27, 4),
+            (28, 7),
+            (71, 0),
+        ] {
+            assert_eq!(
+                send(&mut m, [0xb0, cc, 64]),
+                [Action::Level(index, 64. / 127.)]
+            );
+        }
+        let mut out = vec![];
+        m.release(|e| out.push(e));
+        assert_eq!(out, [Action::Bend(0.), Action::Level(8, 0.)]);
+        assert_eq!(send(&mut m, [0xb0, 21, 64]), [Action::Bend(0.)]);
+    }
+    #[test]
+    fn learn_banks_are_independent_and_switch_does_not_release_notes() {
+        let mut m = fresh();
+        m.learn(2);
+        send(&mut m, [0xb0, 90, 64]);
+        send(&mut m, [0x90, 60, 100]);
+        m.set_bank(true);
+        assert!(send(&mut m, [0xb0, 90, 64]).is_empty());
+        m.learn(10);
+        send(&mut m, [0xb0, 90, 64]);
+        assert_eq!(send(&mut m, [0xb0, 90, 64]), [Action::Level(9, 64. / 127.)]);
+        assert_eq!(m.banks()[1][10], 91);
+        m.reset_bank();
+        assert!(send(&mut m, [0xb0, 90, 64]).is_empty());
+        m.set_bank(false);
+        assert_eq!(send(&mut m, [0xb0, 90, 64]), [Action::Level(2, 64. / 127.)]);
+        assert_eq!(send(&mut m, [0x80, 60, 0]), [Action::NoteOff(60)]);
     }
 }

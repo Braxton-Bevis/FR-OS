@@ -4,18 +4,28 @@
 
 use std::f32::consts::TAU;
 
+#[path = "keyboard_fx.rs"]
+mod keyboard_fx;
+#[path = "patches.rs"]
+mod patches;
+pub use patches::PRESETS;
+
 const LANES: usize = 5;
 const POLYPHONY: usize = 32;
 const PIANO: u8 = 0;
 const SYNTH: u8 = 1;
 const TALK: u8 = 2;
 const SAMPLER: u8 = 3;
-const PADS: u8 = 4;
+pub(super) const PADS: u8 = 4;
+pub(super) const INSTRUMENTS: usize = PADS as usize + 1 + PRESETS.len();
 const FACTORY_RATE: f32 = 32_000.;
 
 struct Slot {
     factory: Box<[f32]>,
     user: Box<[f32]>,
+    // The recorder swaps a full capacity allocation. Only this prefix is valid.
+    // Zero denotes a mono file or a built-in sample.
+    stereo_frames: usize,
     rate: f32,
 }
 
@@ -48,6 +58,8 @@ struct Voice {
     filter: f32,
     position: f64,
     last: f32,
+    side: f32,
+    patch: patches::Oscillators,
 }
 
 fn pitch(semitones: f32) -> f32 {
@@ -69,6 +81,10 @@ fn sine(phase: f32) -> f32 {
 fn saw(phase: &mut f32, step: f32) -> f32 {
     let p = *phase;
     *phase = (p + step).fract();
+    saw_at(p, step)
+}
+
+fn saw_at(p: f32, step: f32) -> f32 {
     let edge = if p < step {
         (1. - p / step).powi(2)
     } else if p > 1. - step {
@@ -192,6 +208,7 @@ struct Lane {
     target: f32,
     carrier: Carrier,
     tail: f32,
+    side_tail: f32,
 }
 
 impl Lane {
@@ -202,6 +219,7 @@ impl Lane {
             target: 1.,
             carrier: Carrier::new(),
             tail: 0.,
+            side_tail: 0.,
         }
     }
 }
@@ -218,9 +236,35 @@ impl Voice {
     fn sample(&mut self, slot: &Slot, rate: f32, bend: f32) -> Option<f32> {
         let (audio, src_rate) = slot.audio();
         let i = self.position as usize;
-        let a = *audio.get(i)?;
-        let b = audio.get(i + 1).copied().unwrap_or(0.);
-        let value = a + (b - a) * (self.position - i as f64) as f32;
+        let alpha = (self.position - i as f64) as f32;
+        let stride = if slot.stereo_frames > 0 { 2 } else { 1 };
+        let frames = if stride == 2 {
+            slot.stereo_frames
+        } else {
+            audio.len()
+        };
+        if i >= frames {
+            return None;
+        }
+        // Preserve the mono import limiter. A live stereo take may contain
+        // additional headroom from post-EQ and inserted deck effects.
+        let limit = if stride == 2 { 4. } else { 1. };
+        let read = |channel| {
+            let a = audio[i * stride + channel];
+            let b = if i + 1 < frames {
+                audio[(i + 1) * stride + channel]
+            } else {
+                0.
+            };
+            let sample: f32 = a + (b - a) * alpha;
+            if sample.is_finite() {
+                sample.clamp(-limit, limit)
+            } else {
+                0.
+            }
+        };
+        let left = read(0);
+        let right = if stride == 2 { read(1) } else { left };
         // C4 is unity. A pad always runs at the imported file's native pitch.
         let ratio = if self.instrument == SAMPLER {
             self.hz * bend
@@ -229,14 +273,11 @@ impl Voice {
         };
         let step = ratio as f64 * src_rate as f64 / rate as f64;
         self.position += step;
-        let remaining = (audio.len() as f64 - self.position).max(0.) / step;
+        let remaining = (frames as f64 - self.position).max(0.) / step;
         let fade = ((remaining as f32 + 1.) * 500. / rate).min(1.);
-        let value = if value.is_finite() {
-            value.clamp(-1., 1.)
-        } else {
-            0.
-        };
-        Some(value * fade * if self.instrument == PADS { 0.59 } else { 0.36 })
+        let gain = 0.5 * fade * if self.instrument == PADS { 0.59 } else { 0.36 };
+        self.side = (left - right) * gain * self.amp * self.velocity;
+        Some((left + right) * gain)
     }
 
     fn piano(&mut self, step: f32, tone: f32) -> f32 {
@@ -259,7 +300,14 @@ impl Voice {
         self.filter * (0.235 + 0.070 * self.strike)
     }
 
-    fn frame(&mut self, slots: &[Slot; 17], t: &Timing, bend: f32, tone: f32) -> Option<f32> {
+    fn frame(
+        &mut self,
+        slots: &[Slot; 17],
+        t: &Timing,
+        bend: f32,
+        tone: f32,
+        beat_step: f32,
+    ) -> Option<f32> {
         if self.releasing {
             self.amp -= self.amp * t.damp;
             if self.amp < 0.00002 {
@@ -268,6 +316,8 @@ impl Voice {
         } else {
             let attack = if self.instrument == PADS {
                 t.fast
+            } else if self.instrument > PADS {
+                self.patch.attack
             } else {
                 t.attack
             };
@@ -277,7 +327,7 @@ impl Voice {
             self.sample(&slots[i], t.rate, bend)?
         } else {
             let step = (self.hz * bend / t.rate).min(0.44);
-            if self.strike > 0.000001 {
+            if self.instrument <= SYNTH && self.strike > 0.000001 {
                 self.strike -= self.strike * t.pluck;
             }
             if self.instrument == PIANO {
@@ -286,8 +336,11 @@ impl Voice {
                     return None;
                 }
                 self.piano(step, tone)
-            } else {
+            } else if self.instrument == SYNTH {
                 self.synth(step, tone, t.rate)
+            } else {
+                self.patch
+                    .sample(step, tone, t.rate, self.velocity, beat_step)?
             }
         };
         self.last = value * self.amp * self.velocity;
@@ -297,12 +350,14 @@ impl Voice {
 
 pub(super) struct Voices {
     timing: Timing,
+    fx: keyboard_fx::Effects,
     lanes: [Lane; LANES],
     slots: [Slot; 17],
     voices: [Voice; POLYPHONY],
     active: usize,
     order: u64,
     carrier: [f32; LANES],
+    side: [f32; LANES],
     tone: f32,
     target: f32,
     release: f32,
@@ -312,16 +367,19 @@ impl Voices {
     pub(super) fn new(rate: f32) -> Self {
         Self {
             timing: Timing::new(rate, 0.35),
+            fx: keyboard_fx::Effects::new(),
             lanes: std::array::from_fn(|_| Lane::new()),
             slots: std::array::from_fn(|slot| Slot {
                 factory: factory_sample(slot),
                 user: Box::default(),
+                stereo_frames: 0,
                 rate: FACTORY_RATE,
             }),
             voices: [Voice::default(); POLYPHONY],
             active: 0,
             order: 0,
             carrier: [0.; LANES],
+            side: [0.; LANES],
             tone: 0.65,
             target: 0.65,
             release: 0.35,
@@ -330,9 +388,20 @@ impl Voices {
 
     pub(super) fn set_sample_rate(&mut self, rate: f32) {
         self.timing = Timing::new(rate, self.release);
+        self.clear_effects();
         for voice in &mut self.voices[..self.active] {
             voice.decay = self.timing.piano_decay(voice.hz);
+            voice.patch.set_sample_rate(self.timing.rate);
         }
+    }
+
+    pub(super) fn effects(&mut self, modulation: f32, reverb: f32, delay: f32, bpm: f32) {
+        self.fx
+            .set(modulation, reverb, delay, bpm, self.timing.rate);
+    }
+
+    pub(super) fn clear_effects(&mut self) {
+        self.fx.clear();
     }
 
     pub(super) fn tone(&mut self, value: f32) {
@@ -387,13 +456,47 @@ impl Voices {
         }
         self.cut(|v| v.slot() == Some(slot));
         self.slots[slot].rate = rate;
+        self.slots[slot].stereo_frames = 0;
         std::mem::replace(&mut self.slots[slot].user, samples)
+    }
+
+    /// Transfer ownership without shrinking or freeing the recorder's allocation.
+    pub(super) fn replace_stereo(
+        &mut self,
+        slot: u8,
+        samples: Box<[f32]>,
+        rate: f32,
+        frames: usize,
+    ) -> Box<[f32]> {
+        if !(1..=16).contains(&slot)
+            || frames == 0
+            || frames > samples.len() / 2
+            || !(1.0..=768_000.).contains(&rate)
+        {
+            return samples;
+        }
+        let old = self.replace_sample(slot, samples, rate);
+        self.slots[slot as usize].stereo_frames = frames;
+        old
+    }
+
+    pub(super) fn pad_mask(&self) -> u16 {
+        self.voices[..self.active]
+            .iter()
+            .filter(|v| v.instrument == PADS)
+            .fold(0, |m, v| m | (1 << (v.key - 36)))
+    }
+
+    /// Companion to frame() for the stereo live sampler. L/R = mid ± side.
+    pub(super) fn side(&self) -> [f32; LANES] {
+        self.side
     }
 
     fn remove(&mut self, i: usize) {
         self.active -= 1;
         let v = self.voices[i];
         self.lanes[v.lane as usize].tail += v.last;
+        self.lanes[v.lane as usize].side_tail += v.side;
         self.voices[i] = self.voices[self.active];
     }
 
@@ -414,6 +517,7 @@ impl Voices {
         l.target = 1.;
         l.carrier.count = 0;
         l.carrier.level = 0.;
+        self.fx.stop(lane as usize);
         self.cut(|v| v.lane == lane);
     }
 
@@ -429,7 +533,7 @@ impl Voices {
         let Some(l) = self.lanes.get_mut(lane as usize) else {
             return;
         };
-        if key > 127 || !matches!(instrument, PIANO | SYNTH | TALK | SAMPLER | PADS) {
+        if key > 127 || instrument as usize >= INSTRUMENTS {
             return;
         }
         let velocity = velocity.min(127);
@@ -491,6 +595,7 @@ impl Voices {
             strike: 1.,
             body: 1.,
             decay: self.timing.piano_decay(hz),
+            patch: patches::Oscillators::new(instrument, self.timing.rate),
             ..Voice::default()
         };
         self.active += 1;
@@ -500,6 +605,8 @@ impl Voices {
     pub(super) fn frame(&mut self) -> [f32; LANES] {
         self.tone += (self.target - self.tone) * self.timing.glide;
         let mut music = [0.; LANES];
+        let mut keys = [0.; LANES];
+        let (vibrato, beat_step) = self.fx.next(self.timing.rate, self.timing.glide);
         for (i, lane) in self.lanes.iter_mut().enumerate() {
             lane.bend += (lane.target - lane.bend) * self.timing.glide;
             self.carrier[i] = lane.carrier.frame(&self.timing, lane.bend, self.tone);
@@ -510,19 +617,34 @@ impl Voices {
                 lane.tail = 0.;
             }
             music[i] = lane.tail;
+            lane.side_tail -= lane.side_tail * self.timing.fast;
+            if lane.side_tail.abs() < 0.000001 {
+                lane.side_tail = 0.;
+            }
+            self.side[i] = lane.side_tail;
         }
         for i in (0..self.active).rev() {
             let v = &mut self.voices[i];
             let lane = v.lane as usize;
-            if let Some(value) =
-                v.frame(&self.slots, &self.timing, self.lanes[lane].bend, self.tone)
-            {
+            if let Some(value) = v.frame(
+                &self.slots,
+                &self.timing,
+                self.lanes[lane].bend * vibrato,
+                self.tone,
+                beat_step,
+            ) {
+                if v.instrument != PADS {
+                    keys[lane] += value;
+                }
                 music[lane] += value;
+                self.side[lane] += v.side;
             } else {
                 music[lane] += v.last;
+                self.side[lane] += v.side;
                 self.remove(i);
             }
         }
+        self.fx.mix(&keys, &mut music);
         music
     }
 
@@ -786,6 +908,7 @@ mod tests {
         for value in [0., 1., f32::NAN, f32::INFINITY, -1.] {
             v.tone(value);
             v.release(value);
+            v.effects(value, value, value, value);
             v.bend(4, value);
             v.set_sample_rate(value);
             v.note(255, 2, 255, 255);
@@ -806,5 +929,84 @@ mod tests {
         rms(&mut v, 4, 2048);
         assert_eq!(v.frame(), [0.; LANES]);
         assert_eq!(v.carrier(), [0.; LANES]);
+    }
+
+    #[test]
+    fn preset_bank_is_audible_distinct_and_releases() {
+        let mut v = Voices::new(48_000.);
+        let mut renders = Vec::new();
+        v.release(0.);
+        for (index, &(family, patch)) in PRESETS.iter().enumerate() {
+            assert!(!family.is_empty() && !patch.is_empty());
+            assert!(!PRESETS[..index].iter().any(|&(_, n)| n == patch));
+            let id = index as u8 + PADS + 1;
+            v.note(4, id, 60, 115);
+            let audio: Vec<_> = (0..12000).map(|_| v.frame()[4]).collect();
+            assert!(audio.iter().all(|x| x.abs() < 1.), "{patch}: peak");
+            assert!(audio.iter().any(|x| x.abs() > 0.025), "{patch}: level");
+            assert!(!renders.contains(&audio), "{patch}: duplicate");
+            renders.push(audio);
+            v.note(4, id, 60, 0);
+            rms(&mut v, 4, 4096);
+            assert_eq!(v.active, 0, "{patch}: stuck key");
+            assert_eq!(v.frame(), [0.; LANES]);
+        }
+        v.note(4, INSTRUMENTS as u8, 60, 127);
+        assert_eq!(v.active, 0);
+    }
+
+    #[test]
+    fn modulation_bends_keys_but_all_three_sends_skip_pads_and_carrier() {
+        let mut a = Voices::new(44_100.);
+        let mut b = Voices::new(44_100.);
+        a.effects(1., 1., 1., 120.);
+        for v in [&mut a, &mut b] {
+            v.note(1, PADS, 36, 100);
+            v.note(1, TALK, 61, 100);
+            v.note(2, PADS + 1, 69, 100);
+        }
+        let mut difference = 0.;
+        for frame in 0..44_100 {
+            let wet = a.frame();
+            let dry = b.frame();
+            assert_eq!(wet[1], dry[1]);
+            assert_eq!(a.carrier(), b.carrier());
+            // Before the first room reflection or delay repeat.
+            if frame < 1200 {
+                difference += (wet[2] - dry[2]).abs();
+            }
+        }
+        assert!(difference > 1.);
+    }
+
+    #[test]
+    fn stereo_pads_preserve_opposite_phase_and_trim_to_the_take() {
+        let mut v = Voices::new(48_000.);
+        let mut a = vec![0.5; 9600];
+        for i in (1..4800).step_by(2) {
+            a[i] = -0.5;
+        }
+        let ptr = a.as_ptr();
+        assert!(v
+            .replace_stereo(16, a.into_boxed_slice(), 24_000., 2400)
+            .is_empty());
+        v.note(4, PADS, 51, 127);
+        for _ in 0..4400 {
+            assert_eq!(v.frame(), [0.; LANES]);
+            assert_eq!(v.pad_mask(), 1 << 15);
+        }
+        assert!(v.side()[4] > 0.25);
+        for _ in 0..1300 {
+            v.frame();
+        }
+        assert_eq!(v.side(), [0.; LANES]);
+        assert_eq!(v.pad_mask(), 0);
+        let old = v.replace_sample(16, vec![0.25; 1200].into_boxed_slice(), 48_000.);
+        assert_eq!(old.as_ptr(), ptr);
+        let rejected = v.replace_stereo(16, old, 48_000., 5000);
+        assert_eq!(rejected.as_ptr(), ptr);
+        v.note(0, PADS, 51, 127);
+        assert!(rms(&mut v, 0, 1000) > 0.1);
+        assert_eq!(v.side(), [0.; LANES]);
     }
 }

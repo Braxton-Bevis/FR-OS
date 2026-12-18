@@ -1,3 +1,4 @@
+import { KnobArc } from "../../app/ui/controls.slint";
 // Producer Mode is isolated from the DJ panel. Only instantiate the rack
 // when the user explicitly enables it and is looking at the player.
 export struct LoopView { state: int, bars: int, progress: float, queued: int, full: bool }
@@ -27,12 +28,40 @@ export global Studio {
     in-out property <string> melody;
     in-out property <bool> busy;
     in-out property <int> capture-beats: 1;
-    in-out property <int> pad;
+    in-out property <int> page;
+    in-out property <int> option-tab;
+    in-out property <bool> show-keys;
+    in-out property <bool> fx: true;
+    in-out property <bool> library;
+    in-out property <int> family;
+    in-out property <[string]> families;
+    in-out property <[string]> presets;
+    in-out property <[string]> imports;
+    in-out property <string> sample-name: "Sample";
+    in-out property <int> record-deck;
+    in-out property <int> record-index: 3;
+    in-out property <bool> record-q: true;
+    in-out property <bool> play-q;
+    in-out property <bool> armed;
+    in-out property <int> take;
+    in-out property <int> pad: -1;
+    in-out property <float> progress;
+    in-out property <string> message;
+    in-out property <[int]> pads;
+    out property <bool> taking: take >= 1 && take <= 4;
+    out property <bool> keyboard: show-keys && page != 1 && !library;
+    out property <string> patch: sound >= 5 ? presets[sound - 5] : sound == 3 ? sample-name : sounds[sound];
+    callback change-page(int);
+    callback display-keys(bool);
+    callback change-bank(bool);
+    callback reset-bank();
+    callback manage(int,int);
+    callback sampler(int,bool,int,bool,bool);
     in-out property <int> octave: 4;
     in-out property <int> tempo: 120;
     out property <[string]> grids: ["Off","1/4","1/8","1/16","1/32","1/8T"];
-    out property <[string]> sounds: ["Piano","Synth","Talkbox","Sample","Pads"];
-    out property <[string]> params: ["Loop 1","Loop 2","Loop 3","Loop 4","Live","Tone","Release","Master","Grid"];
+    out property <[string]> sounds: ["Piano","Synth","Talkbox","Sample","Kit"];
+    out property <[string]> params: ["Loop 1","Loop 2","Loop 3","Loop 4","Live","Tone","Release","Master","Grid","Mod","Reverb","Delay","Pitch"];
     callback toggle(bool);
     callback select-sound(int);
     callback note(int,int);
@@ -147,7 +176,7 @@ component Key inherits Rectangle {
 component Keys inherits Rectangle {
     property <int> whites: self.width < 870px ? 14 : 21;
     property <length> unit: self.width / whites;
-    property <int> start: (Studio.octave + 1) * 12;
+    property <int> start: (min(Studio.octave,6) + 1) * 12;
     for i in root.whites: Key {
         x: i*root.unit; y: 0px; width: root.unit - 1px; height: parent.height;
         pitch: root.start + floor(i/7)*12 + [0,2,4,5,7,9,11][mod(i,7)];
@@ -156,20 +185,6 @@ component Keys inherits Rectangle {
         visible: mod(i,7) != 2 && mod(i,7) != 6; sharp: true;
         x: (i+0.69)*root.unit; y: 0px; width: root.unit*0.62; height: parent.height*0.61;
         pitch: root.start + floor(i/7)*12 + [1,3,4,6,8,10,11][mod(i,7)];
-    }
-}
-component Kit inherits Rectangle {
-    // Pad 1 starts at the lower left like the Launchkey.
-    for i in 16: Rectangle {
-        x: (mod(i,4) + floor(i/8)*4)*parent.width/8; y: (1 - mod(floor(i/4),2))*parent.height/2;
-        width: parent.width/8 - 4px; height: parent.height/2 - 4px;
-        border-radius: 6px; border-width: 1px;
-        border-color: Studio.pad == i ? #ffbb67 : #4b6785;
-        background: tap.pressed ? #58dab9 : Studio.pad == i ? #493526 : #1b3247;
-        Label { text: "PAD " + (i + 1); color: Studio.pad == i ? #ffbb67 : #e4f3ff; }
-        tap := TouchArea {
-            pointer-event(e) => { if e.kind == PointerEventKind.down { Studio.pad = i; Studio.hit(i); } }
-        }
     }
 }
 component Timing inherits HorizontalLayout {
@@ -191,80 +206,268 @@ component Timing inherits HorizontalLayout {
     Button { label: (Studio.key-mode == 0 ? "Key  " : Studio.key-mode == 2 || Studio.key-mode == 4 ? "Lock  " : "D" + Studio.key-deck + "  ") + Studio.scale;
         width: root.narrow ? 83px : 118px; lit: Studio.key-mode != 0; accent: #bb9aff; hit => { Studio.match-key(mod(Studio.key-mode+1,5)); } }
 }
-component SoundBar inherits HorizontalLayout {
-    spacing: 4px;
-    for title[i] in Studio.sounds: Button { label: title; lit: Studio.sound == i; accent: #6cb9ff; hit => { Studio.select-sound(i); } }
-    if Studio.sound != 4: Button { label: "Oct −"; available: Studio.octave > 0; hit => { Studio.octave -= 1; } }
-    if Studio.sound != 4: Button { label: "C" + Studio.octave + "  +"; available: Studio.octave < 6; hit => { Studio.octave += 1; } }
-    Button { label: "Panic"; lit: true; accent: #ff797d; hit => { Studio.stop(); } }
+component Dial inherits Rectangle {
+    in property <int> index;
+    in property <color> accent;
+    property <float> amount: Studio.levels[index];
+    property <string> title: Studio.params[index < 8 ? index : index + 1];
+    property <float> origin;
+    property <float> neutral: [0.76,0.76,0.76,0.76,0.8,0.65,0.38,0.7,0,0,0,0.5][index];
+    property <bool> compact: self.height < 84px;
+    horizontal-stretch: 1; vertical-stretch: 1;
+    accessible-role: slider; accessible-label: title; accessible-value: value.text;
+    Rectangle {
+        width: min(96px,parent.width - 4px,max(18px,parent.height - 21px)); height: self.width;
+        y: (root.height - self.height - 18px)/2;
+        property <angle> angle: -140deg + 280deg * root.amount;
+        KnobArc { width: 100%; height: 100%; r: 44; from: -140deg; to: 140deg; stroke: #333e4f; stroke-width: 4px; }
+        if abs(root.amount - (root.index == 11 ? 0.5 : 0)) > 0.002: KnobArc {
+            width: 100%; height: 100%; r: 44; from: root.index == 11 ? 0deg : -140deg;
+            to: parent.angle; stroke: root.accent; stroke-width: 4px;
+        }
+        Rectangle {
+            x: (parent.width - self.width)/2 + parent.width * 0.44 * sin(parent.angle);
+            y: (parent.height - self.height)/2 - parent.height * 0.44 * cos(parent.angle);
+            width: 6px; height: 6px; border-radius: 3px; background: #fff;
+        }
+        value := Label {
+            text: round(root.amount * (root.index == 11 ? 200 : 100)) - (root.index == 11 ? 100 : 0);
+            font-size: clamp(parent.width * 0.27,10px,23px); color: tap.pressed ? #fff : root.accent;
+        }
+    }
+    Label { text: root.title; y: parent.height - 19px; height: 19px; font-size: root.compact ? 11px : 14px; }
+    tap := TouchArea {
+        pointer-event(e) => { if e.kind == PointerEventKind.down { root.origin = root.amount; } }
+        moved => { if self.pressed { Studio.set-level(root.index,clamp(root.origin + (self.pressed-y - self.mouse-y)/128px,0,1)); } }
+        double-clicked => { Studio.set-level(root.index,root.neutral); }
+    }
 }
-component Tools inherits HorizontalLayout {
-    spacing: 5px;
-    callback setup();
+component SoundShelf inherits Rectangle {
+    in property <bool> small;
+    property <bool> custom: Studio.family == Studio.families.length;
+    property <bool> edit;
+    property <int> confirm: -1;
+    changed custom => { root.edit = false; root.confirm = -1; }
+    property <int> offset;
+    property <int> start: min(offset,max(0,floor((Studio.imports.length - 1) / 8)*8));
+    VerticalLayout {
+        spacing: 4px;
+        HorizontalLayout {
+            height: root.small ? 29px : 40px; spacing: 4px;
+            Button { label: "‹  Back"; hit => { Studio.library = false; } }
+            Button { label: "‹"; width: 39px; hit => { Studio.family = mod(Studio.family + Studio.families.length,Studio.families.length + 1); } }
+            Label { text: root.custom ? "My sounds" : Studio.families[Studio.family]; color: #7cbfff; width: root.width*0.2; font-size: root.small ? 14px : 18px; }
+            Button { label: "›"; width: 39px; hit => { Studio.family = mod(Studio.family + 1,Studio.families.length + 1); } }
+            Button { label: root.custom ? "Factory" : "My sounds"; hit => { Studio.family = root.custom ? 0 : Studio.families.length; } }
+            Button { label: "+ Import"; lit: true; available: !Studio.busy && !root.edit; hit => { Studio.family = Studio.families.length; Studio.manage(0,0); } }
+            if root.custom: Button { label: root.edit ? "Done" : "Remove"; available: root.edit || Studio.imports.length > 0; lit: root.edit; accent: #ff797d; hit => { root.confirm = -1; root.edit = !root.edit; } }
+        }
+        if !root.custom: HorizontalLayout {
+            height: root.small ? 26px : 36px; spacing: 3px;
+            for f[i] in Studio.families: Button {
+                label: f; size: root.width < 850px ? 11px : 13px; lit: Studio.family == i; accent: #75bdff;
+                hit => { Studio.family = i; }
+            }
+        }
+        if root.custom: HorizontalLayout {
+            height: root.small ? 26px : 36px; spacing: 4px;
+            Button { width: 52px; label: "‹"; available: root.start > 0; hit => { root.offset = root.start - 8; root.confirm = -1; } }
+            Label { text: Studio.busy ? "Loading sound…" : Studio.status != "" ? Studio.status : root.edit ? "Tap twice to remove the app copy" : "Audio up to 10 s   ·   C4 root   ·   iOS SF2 or DLS preset 0"; font-size: root.small ? 12px : 14px; color: #ffcd8d; horizontal-stretch: 1; }
+            Button { width: 52px; label: "›"; available: root.start + 8 < Studio.imports.length; hit => { root.offset = root.start + 8; root.confirm = -1; } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            for i in 8: Button {
+                property <int> pos: (root.custom ? root.start : Studio.family*8) + i;
+                x: mod(i,4)*parent.width/4; y: floor(i/4)*parent.height/2;
+                width: parent.width/4 - 3px; height: parent.height/2 - 3px;
+                visible: !root.custom || self.pos < Studio.imports.length;
+                label: !root.custom ? Studio.presets[self.pos] : root.edit && root.confirm == self.pos ? "Remove copy?" : Studio.imports[self.pos];
+                lit: root.custom ? root.edit || (Studio.sound == 3 && Studio.sample-name == self.label) : Studio.sound == self.pos+5;
+                accent: root.custom && root.edit ? #ff737f : #6cb9ff;
+                available: !Studio.busy;
+                hit => {
+                    if !root.custom { Studio.select-sound(self.pos+5); }
+                    else if !root.edit { Studio.manage(1,self.pos); }
+                    else if root.confirm == self.pos { Studio.manage(2,self.pos); root.confirm = -1; }
+                    else { root.confirm = self.pos; }
+                }
+            }
+            if root.custom && Studio.imports.length == 0: Label {
+                text: "Your imported sounds will appear here";
+                color: #98a8bf;
+            }
+        }
+    }
+}
+component Sounds inherits Rectangle {
+    in property <bool> small;
     in property <int> left;
     in property <int> right;
-    if Studio.sound < 2: HorizontalLayout {
-        spacing: 6px;
-        for k in 4: HorizontalLayout {
-            Label { text: Studio.params[4+k]; width: 57px; font-size: 12px; color: #afbecd; }
-            Slider { index: 4+k; accent: #6cb9ff; }
+    VerticalLayout {
+        spacing: root.small ? 3px : 8px;
+        HorizontalLayout {
+            height: root.small ? 30px : 40px; spacing: 4px;
+            for k in [0,1,3,4]: Button {
+                label: Studio.sounds[k]; lit: Studio.sound == k; accent: #73baff;
+                hit => { Studio.select-sound(k); }
+            }
+            Button { label: "‹"; width: 35px; hit => { Studio.select-sound(Studio.sound <= 5 ? Studio.presets.length + 4 : Studio.sound - 1); } }
+            Button { label: (Studio.sound < 5 ? "Library" : Studio.patch) + "   ▾"; width: root.width * 0.23; lit: Studio.sound >= 5; accent: #73baff;
+                hit => { Studio.library = true; } }
+            Button { label: "›"; width: 35px; hit => { Studio.select-sound(Studio.sound < 5 || Studio.sound == Studio.presets.length + 4 ? 5 : Studio.sound + 1); } }
+            Button { label: (Studio.key-mode == 0 ? "Key  " : Studio.key-mode == 2 || Studio.key-mode == 4 ? "Lock  " : "D" + Studio.key-deck + "  ") + Studio.scale;
+                lit: Studio.key-mode != 0; accent: #bb9aff; hit => { Studio.match-key(mod(Studio.key-mode+1,5)); } }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: 3px;
+            for k in 8: Dial {
+                index: Studio.fx ? [11,8,5,6,9,10,4,7][k] : k;
+                accent: Studio.fx ? [#aa99ff,#aa99ff,#64b5ff,#64b5ff,#4ae6cf,#4ae6cf,#ffc374,#ffc374][k] : #4ae6cf;
+            }
+        }
+        if Studio.sound == 3: HorizontalLayout {
+            height: root.small ? 26px : 36px; spacing: 4px;
+            Label { text: Studio.status == "" ? Studio.sample-name + "   ·   C4" : Studio.status; font-size: 12px; horizontal-stretch: 2; color: #ffce89; }
+            for d in [root.left,root.right]: Button { label: "Dry D"+(d+1); available: !Studio.busy;
+                hit => { Studio.capture(d,Studio.capture-beats,0); } }
+            Button { label: Studio.capture-beats == 1 ? "1 beat" : Studio.capture-beats+" beats";
+                hit => { Studio.capture-beats = Studio.capture-beats == 4 ? 1 : Studio.capture-beats*2; } }
+            Button { label: "My sounds"; hit => { Studio.family = Studio.families.length; Studio.library = true; } }
+        }
+        if Studio.sound != 3 && !root.small: Label {
+            height: 23px; color: #a6b5c9; font-size: 13px;
+            text: Studio.midi + "    /    " + (Studio.fx ? "FX" : "Mix") + " knobs    ·    Drag vertically to adjust    ·    Double-tap to reset";
         }
     }
-    if Studio.sound == 2: HorizontalLayout {
-        spacing: 4px;
-        Button { label: "Keys"; lit: Studio.source == 0; hit => { Studio.stem(0); } }
-        for d[i] in [root.left,root.right]: HorizontalLayout {
-            spacing: 4px;
-            for name[k] in ["Vox","Mids"]: Button { label: "D"+(d+1)+" "+name; lit: Studio.source == 2*d+k+1; hit => { Studio.stem(2*d+k+1); } }
+}
+component Sampler inherits Rectangle {
+    in property <int> left;
+    in property <int> right;
+    in property <bool> small;
+    property <color> ink: Studio.armed || Studio.take == 5 ? #ff727f : #4ae6cf;
+    VerticalLayout {
+        spacing: root.small ? 3px : 7px;
+        HorizontalLayout {
+            height: root.small ? 31px : 42px; spacing: 4px;
+            for d in [root.left,root.right]: Button {
+                label: (root.small ? "D" : "Deck ") + (d+1); lit: Studio.record-deck == d; accent: #74bbff; available: !Studio.taking;
+                hit => { Studio.sampler(d,Studio.armed,Studio.record-index,Studio.record-q,Studio.play-q); }
+            }
+            Button {
+                label: Studio.taking ? "Cancel" : Studio.armed ? "●  Armed" : "●  Record"; accent: #ff6372; lit: Studio.armed;
+                hit => { Studio.sampler(Studio.record-deck,!Studio.armed,Studio.record-index,Studio.record-q,Studio.play-q); }
+            }
+            Button {
+                label: ["Manual","1 beat","2 beats","4 beats","8 beats","16 beats"][Studio.record-index]; available: !Studio.taking;
+                hit => { Studio.sampler(Studio.record-deck,Studio.armed,mod(Studio.record-index+1,6),Studio.record-q,Studio.play-q); }
+            }
+            Button {
+                label: root.small ? "Rec Q" : "Quantize rec"; lit: Studio.record-q; accent: #ffc46d; available: !Studio.taking;
+                hit => { Studio.sampler(Studio.record-deck,Studio.armed,Studio.record-index,!Studio.record-q,Studio.play-q); }
+            }
+            Button {
+                label: root.small ? "Play Q" : "Quantize play"; lit: Studio.play-q; accent: #ffc46d; available: !Studio.taking;
+                hit => { Studio.sampler(Studio.record-deck,Studio.armed,Studio.record-index,Studio.record-q,!Studio.play-q); }
+            }
         }
-        Label { text: Studio.source == 0 ? Studio.route : Studio.melody; color: #ffc46d; width: root.width * 0.19; font-size: 12px; }
+        Rectangle {
+            vertical-stretch: 1;
+            // Launchkey drum layout. The lower left of each block starts a bank.
+            for i in 16: Rectangle {
+                property <bool> active: Studio.pad == i && Studio.taking;
+                property <int> state: Studio.pads[i];
+                property <color> tint: active ? #ff727f : state == 3 ? #ffc46d : state == 2 ? #55ebbd : state == 1 ? #6cb9ff : #6c7a8f;
+                x: (mod(i,4) + floor(i/8)*4)*parent.width/8; y: (1 - mod(floor(i/4),2))*parent.height/2;
+                width: parent.width/8 - 4px; height: parent.height/2 - 4px;
+                border-radius: 5px; border-width: 1px;
+                border-color: tint.with-alpha(state == 0 && !active ? 0.4 : 1);
+                background: tap.pressed ? #48617b : tint.with-alpha(active || state > 1 ? 0.32 : state == 1 ? 0.16 : 0.08);
+                accessible-role: button; accessible-label: "Pad " + (i+1);
+                Label { text: (parent.active ? "● " : parent.state == 2 ? "▶ " : parent.state == 3 ? "Q " : "") + (i+1);
+                    font-size: root.small ? 14px : 20px; color: parent.state == 0 && !parent.active ? #b0bbce : parent.tint; }
+                Rectangle { height: 3px; y: parent.height - 4px; width: parent.active ? parent.width * Studio.progress : 0px; background: parent.tint; }
+                tap := TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Studio.hit(i); } } }
+            }
+        }
+        Label {
+            height: root.small ? 18px : 24px; font-size: root.small ? 12px : 14px;
+            text: (Studio.pad >= 0 ? "Pad " + (Studio.pad + 1) + "   ·   " : "") + Studio.message
+              + (Studio.take == 2 ? "    " + round(Studio.progress*100) + "%    ·    Tap pad to finish" : Studio.armed && !Studio.taking ? "    ·    Replaces the pad on success" : !Studio.taking && Studio.take != 5 ? "    ·    Blue = sampled" : "");
+            color: root.ink;
+        }
     }
-    if Studio.sound >= 3: HorizontalLayout {
-        spacing: 4px;
-        for d in [root.left,root.right]: Button { label: "Grab D"+(d+1); available: !Studio.busy;
-            hit => { Studio.capture(d,Studio.capture-beats,Studio.sound == 4 ? Studio.pad+1 : 0); } }
-        Button { label: Studio.capture-beats == 1 ? "1 beat" : Studio.capture-beats+" beats";
-            hit => { Studio.capture-beats = Studio.capture-beats == 4 ? 1 : Studio.capture-beats*2; } }
-        Label { text: Studio.status != "" ? Studio.status : Studio.sound == 4 ? "Target   Pad "+(Studio.pad+1) : "Root   C4"; color: #ffc46d; font-size: 12px; horizontal-stretch: 2; }
+}
+component Talkbox inherits Rectangle {
+    in property <int> left;
+    in property <int> right;
+    in property <bool> small;
+    callback setup();
+    VerticalLayout {
+        spacing: root.small ? 3px : 6px;
+        HorizontalLayout {
+            spacing: 4px; height: root.small ? 30px : 41px;
+            Button { label: "Keys"; lit: Studio.source == 0; hit => { Studio.stem(0); } }
+            for d in [root.left,root.right]: HorizontalLayout {
+                spacing: 4px;
+                for title[k] in ["Vox","Mids"]: Button { label: "D"+(d+1)+" "+title; lit: Studio.source == 2*d+k+1; hit => { Studio.stem(2*d+k+1); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            for k in [4,5,6]: Dial { index: k; accent: #65befc; }
+            VerticalLayout {
+                width: root.width*0.46; spacing: 4px;
+                Label { text: Studio.route + (Studio.source == 0 ? "    ·    Play a key" : "   /   " + Studio.melody); font-size: root.small ? 12px : 16px; color: #ffd08a; }
+                HorizontalLayout {
+                    spacing: 4px; height: root.small ? 29px : 40px;
+                    Button { label: "Mute"; lit: Studio.pair == -1; accent: #ff7783; hit => { Studio.audio(-1); } }
+                    Button { label: "Output…"; hit => { Studio.option-tab = 2; root.setup(); } }
+                }
+            }
+        }
+        if !root.small: Label { height: 22px; text: "Use a spare output pair for the carrier. Vox and Mids follow the strongest melody in a prepared stem."; color: #a6b5c9; font-size: 13px; }
     }
-    Button { label: Studio.sound == 2 ? "Output" : "Setup"; width: root.width < 850px ? 66px : 92px; hit => { root.setup(); } }
 }
 export component ProducerDeck inherits Rectangle {
     callback setup();
     in property <int> left;
     in property <int> right;
-    property <bool> small: self.height < 302px;
-    property <bool> keys;
+    property <length> key-h: Studio.keyboard ? clamp(self.height * 0.30,57px,128px) : 0px;
+    property <bool> small: self.height - key-h < 232px;
     background: #090d13;
     VerticalLayout {
         padding: root.small ? 3px : 8px; spacing: root.small ? 3px : 7px;
         HorizontalLayout {
-            spacing: 4px; height: root.small ? 32px : clamp(root.height * 0.11,35px,48px);
-            if root.small: Button { label: root.keys ? "Loops" : "Keys"; lit: true; width: 54px; hit => { root.keys = !root.keys; } }
-            if !root.small: Timing { narrow: root.width < 900px; }
-            if root.small && !root.keys: Timing { narrow: root.width < 900px; }
-            if root.small && root.keys: SoundBar { }
-        }
-        if !root.small || !root.keys: HorizontalLayout {
-            spacing: root.small ? 4px : 9px; vertical-stretch: 10;
-            for i in 4: LoopCell { index: i; small: root.height < 400px; }
-        }
-        if !root.small: SoundBar { height: clamp(root.height*0.1,34px,45px); }
-        if !root.small || root.keys: Rectangle {
-            vertical-stretch: 10;
-            if Studio.sound == 4: Kit { }
-            if Studio.sound != 4: Keys { }
-        }
-        if !root.small || root.keys: Tools { height: root.small ? 31px : 37px; left: root.left; right: root.right; setup => { root.setup(); } }
-        if root.small && !root.keys: HorizontalLayout {
-            height: 30px; spacing: 4px;
-            Label { text: Studio.status != "" ? Studio.status : Studio.midi; font-size: 12px; color: #aab7c5; horizontal-stretch: 3; }
-            Button { label: "Setup"; hit => { root.setup(); } }
+            spacing: 4px; height: root.small ? 30px : 40px;
+            for title[i] in ["Sounds","Sampler","Loops","Talkbox"]: Button {
+                label: title; lit: Studio.page == i; hit => { Studio.change-page(i); }
+            }
+            Rectangle { width: root.small ? 3px : 16px; }
+            Button { label: Studio.fx ? "FX knobs" : "Mix knobs"; accent: #c6a1ff; lit: true; hit => { Studio.change-bank(!Studio.fx); } }
+            Button { label: "Setup"; hit => { Studio.option-tab = 0; root.setup(); } }
             Button { label: "Panic"; lit: true; accent: #ff797d; hit => { Studio.stop(); } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Studio.page == 0 && !Studio.library: Sounds { left: root.left; right: root.right; small: root.small; }
+            if Studio.page == 0 && Studio.library: SoundShelf { small: root.small; }
+            if Studio.page == 1: Sampler { left: root.left; right: root.right; small: root.small; }
+            if Studio.page == 2: VerticalLayout {
+                spacing: 4px;
+                Timing { narrow: root.width < 900px; height: root.small ? 29px : 41px; }
+                HorizontalLayout { spacing: 5px; for k in 4: LoopCell { index: k; small: root.small; } }
+            }
+            if Studio.page == 3: Talkbox { left: root.left; right: root.right; small: root.small; setup => { root.setup(); } }
+        }
+        if Studio.keyboard: HorizontalLayout {
+            height: root.key-h; spacing: 4px;
+            Button { label: "Oct −"; width: 55px; available: Studio.octave > 0; hit => { Studio.octave -= 1; } }
+            Keys { horizontal-stretch: 1; }
+            Button { label: "C" + Studio.octave + " +"; width: 55px; available: Studio.octave < 6; hit => { Studio.octave += 1; } }
         }
     }
 }
-
 component Help inherits Text {
     color: #b3c3d8; font-size: 14px; wrap: word-wrap; vertical-alignment: center;
 }
@@ -273,7 +476,7 @@ export component ProducerOptions inherits Rectangle {
     in property <int> pairs;
     in property <int> master;
     in property <int> phones;
-    property <length> line: root.compact ? 31px : 40px;
+    property <length> line: root.compact ? 30px : 40px;
     property <length> font: root.compact ? 12px : 14px;
     VerticalLayout {
         spacing: root.compact ? 4px : 9px;
@@ -285,45 +488,77 @@ export component ProducerOptions inherits Rectangle {
         }
         if !Studio.enabled: VerticalLayout {
             spacing: 10px;
-            Help { text: "Move the two DJ waveforms up to make room for a keyboard and four live loops. Play with touch or a MIDI keyboard. Launchkey MK3 and MK4 connect automatically."; font-size: root.font + 1px; }
-            Help { text: "Takes and samples last for this session. Leaving Producer Mode stops playback of your loops and mutes the talkbox."; font-size: root.font; }
+            Help { text: "Keep two DJ decks above your instruments. Play a MIDI keyboard, sample live decks, record loops or set up a talkbox. Launchkey MK3 and MK4 connect automatically."; font-size: root.font + 1px; }
+            Help { text: "The on-screen piano starts hidden. Turning Producer Mode off stops playback. Takes last until you quit the app. Imported sounds stay on this device."; font-size: root.font; }
             Rectangle { vertical-stretch: 1; }
         }
         if Studio.enabled: VerticalLayout {
-            spacing: root.compact ? 3px : 8px;
+            spacing: root.compact ? 4px : 8px;
             HorizontalLayout {
+                height: root.line; spacing: 4px;
+                for title[i] in ["Playing","MIDI Learn","Talkbox output"]: Button { label: title; lit: Studio.option-tab == i; accent: #6cb9ff; hit => { Studio.option-tab = i; } }
+            }
+            if Studio.option-tab != 2: HorizontalLayout {
                 spacing: 5px; height: root.line;
                 Label { text: Studio.midi; font-size: root.font; horizontal-alignment: left; horizontal-stretch: 3; }
                 Button { label: "Next input"; width: 108px; hit => { Studio.next-port(); } }
             }
-            Help { text: "MIDI Learn    Tap a control, then move a knob or fader."; font-size: root.font; }
-            HorizontalLayout {
-                height: root.line; spacing: 3px;
-                for label[i] in Studio.params: Button { label: label; size: root.font - 1px; hit => { Studio.learn(i); } }
-            }
-            HorizontalLayout {
-                height: root.line; spacing: 4px;
-                Label { text: "GRID"; font-size: root.font; width: 50px; }
-                Button { label: "Record only"; lit: !Studio.live-grid; hit => { Studio.snap-live(false); } }
-                Button { label: "Live + record"; lit: Studio.live-grid; hit => { Studio.snap-live(true); } }
-                Label { text: Studio.live-grid ? "Wait for next grid line" : "Hear keys immediately"; font-size: root.font - 1px; horizontal-stretch: 1; }
-            }
-            Rectangle { height: 1px; background: #39414c; }
-            Label { text: "TALKBOX     /     " + Studio.route; color: #ffc46d; font-size: root.font; horizontal-alignment: left; }
-            HorizontalLayout {
-                height: root.line; spacing: 4px;
-                Button { label: "Mute"; lit: Studio.pair == -1; hit => { Studio.audio(-1); } }
-                Button { label: "Hear on master"; lit: Studio.pair == -2; accent: #ffc46d; hit => { Studio.audio(-2); } }
-                for p in min(5,root.pairs): Button {
-                    visible: p != root.master && p != root.phones;
-                    label: "Out " + (p*2+1) + "–" + (p*2+2); lit: Studio.pair == p; hit => { Studio.audio(p); }
+            if Studio.option-tab == 0: VerticalLayout {
+                spacing: root.compact ? 4px : 9px;
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Label { text: "On-screen piano"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
+                    Button { label: "Hidden"; lit: !Studio.show-keys; hit => { Studio.display-keys(false); } }
+                    Button { label: "Show"; lit: Studio.show-keys; hit => { Studio.display-keys(true); } }
                 }
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Label { text: "Key timing"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
+                    Button { label: "Record only"; lit: !Studio.live-grid; hit => { Studio.snap-live(false); } }
+                    Button { label: "Live + record"; lit: Studio.live-grid; hit => { Studio.snap-live(true); } }
+                }
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Label { text: "Note grid"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
+                    for title[i] in Studio.grids: Button { label: title; lit: Studio.grid == i; hit => { Studio.snap(i); } }
+                }
+                if !root.compact: Help { text: "The piano appears in Sounds, Loops and Talkbox. Sampler pads have their own record and playback timing."; font-size: root.font; }
             }
-            Help { font-size: root.font;
-                text: root.pairs < 2 ? "Connect an interface with a spare output pair for an isolated send. Master is for listening only." :
-                  root.pairs == 2 && root.phones >= 0 ? "For a dedicated send, turn Headphones off in Audio to free a pair." : "Choose a spare pair above. Changes to the audio device mute the send."; }
-            Help { font-size: root.font; text: "Powered talkbox    Start with volume and gain low. Connect one spare output at instrument level to INPUT. Place the tube by your vocal mic. Select Talkbox and play a key."; }
-            if !root.compact: Help { font-size: root.font; text: "Vox or Mids follows a single melody in a playing stem. Prepare stems first. Use Keys to stop following."; }
+            if Studio.option-tab == 1: VerticalLayout {
+                spacing: root.compact ? 3px : 8px;
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Button { label: "Mix knobs"; lit: !Studio.fx; hit => { Studio.change-bank(false); } }
+                    Button { label: "FX knobs"; lit: Studio.fx; hit => { Studio.change-bank(true); } }
+                    Button { property <bool> confirm; label: confirm ? "Confirm reset" : "Reset bank"; lit: confirm; accent: #ff737f;
+                        Timer { running: parent.confirm; interval: 2000ms; triggered => { parent.confirm = false; } }
+                        hit => { if self.confirm { Studio.reset-bank(); } self.confirm = !self.confirm; } }
+                }
+                for row in 2: HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    for k in (row == 0 ? 7 : 6): Button {
+                        label: Studio.params[row*7+k]; size: root.font - 1px; hit => { Studio.learn(row*7+k); }
+                    }
+                }
+                Help { text: "Select a parameter, then move a knob or fader. Each bank remembers its own assignments."; font-size: root.font; }
+            }
+            if Studio.option-tab == 2: VerticalLayout {
+                spacing: root.compact ? 3px : 8px;
+                Label { text: "TALKBOX     /     " + Studio.route; color: #ffc46d; font-size: root.font; horizontal-alignment: left; }
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Button { label: "Mute"; lit: Studio.pair == -1; hit => { Studio.audio(-1); } }
+                    Button { label: "Hear on master"; lit: Studio.pair == -2; accent: #ffc46d; hit => { Studio.audio(-2); } }
+                    for p in min(5,root.pairs): Button {
+                        visible: p != root.master && p != root.phones;
+                        label: "Out " + (p*2+1) + "–" + (p*2+2); lit: Studio.pair == p; hit => { Studio.audio(p); }
+                    }
+                }
+                Help { font-size: root.font; text: root.pairs < 2 ? "Connect an interface with a spare output pair for an isolated send. Master is for listening only." :
+                    root.pairs == 2 && root.phones >= 0 ? "For a dedicated send, turn Headphones off in Audio to free a pair." : "Choose a spare pair above. Changing the audio device mutes the send."; }
+                Help { font-size: root.font; text: "Start at low gain and volume. Connect one spare output at instrument level to the powered talkbox input. Place the tube by your vocal mic. Select Talkbox and play a key."; }
+                if !root.compact: Help { font-size: root.font; text: "Vox or Mids follows a single melody in a playing stem. Prepare stems first. Use Keys to stop following."; }
+            }
             Rectangle { vertical-stretch: 1; }
         }
     }

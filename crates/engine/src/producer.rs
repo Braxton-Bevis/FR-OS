@@ -1,10 +1,13 @@
 //! Opt-in keyboard and four performance loops. All event storage is bounded.
 //! The app thread creates the bank on first activation, decodes samples, and
 //! reclaims retired buffers. The audio callback owns the transport and voices.
+mod capture;
 mod looper;
 mod pitch;
 mod voices;
 
+pub use capture::SamplerStatus;
+pub(crate) use capture::{DeckInput, Failure};
 use concurrent_queue::ConcurrentQueue;
 use looper::Looper;
 use std::sync::{
@@ -15,6 +18,7 @@ use std::sync::{
     Arc, OnceLock,
 };
 use voices::Voices;
+pub use voices::PRESETS;
 
 const LIVE: u8 = 4;
 const LEVELS: [f32; 8] = [0.76, 0.76, 0.76, 0.76, 0.8, 0.65, 0.38, 0.7];
@@ -22,6 +26,7 @@ const LEVELS: [f32; 8] = [0.76, 0.76, 0.76, 0.76, 0.8, 0.65, 0.38, 0.7];
 #[derive(Clone, Copy)]
 enum Event {
     Note(u8, u8, u8),
+    Pad(u8, u8, u32),
     Bend(f32),
     Pedal(bool),
     Loop(usize, u8, u8),
@@ -35,6 +40,7 @@ struct Bus {
     install: ConcurrentQueue<Box<Studio>>,
     events: ConcurrentQueue<(u32, Event)>,
     samples: ConcurrentQueue<Sample>,
+    blank: ConcurrentQueue<Box<[f32]>>,
     retired: ConcurrentQueue<Box<[f32]>>,
 }
 struct Control {
@@ -44,7 +50,9 @@ struct Control {
     generation: AtomicU32,
     memory: [AtomicU32; 4],
     held: [AtomicU32; 4],
-    levels: [AtomicU32; 8],
+    levels: [AtomicU32; 11],
+    pitch: AtomicU32,
+    sampler: capture::Monitor,
     instrument: AtomicU32,
     bars: AtomicU32,
     grid: AtomicU32,
@@ -83,7 +91,9 @@ impl Producer {
             generation: 0.into(),
             memory: Default::default(),
             held: Default::default(),
-            levels: LEVELS.map(|v| v.to_bits().into()),
+            levels: std::array::from_fn(|i| LEVELS.get(i).copied().unwrap_or(0.).to_bits().into()),
+            pitch: 0.into(),
+            sampler: Default::default(),
             instrument: 0.into(),
             bars: 4.into(),
             grid: 0.into(),
@@ -114,6 +124,7 @@ impl Producer {
                     install,
                     events: ConcurrentQueue::bounded(512),
                     samples: ConcurrentQueue::bounded(4),
+                    blank: ConcurrentQueue::bounded(1),
                     retired: ConcurrentQueue::bounded(4),
                 }
             });
@@ -143,17 +154,26 @@ impl Producer {
         self.0.overflow.swap(false, AcqRel)
     }
     pub fn panic(&self) {
+        self.cancel_capture();
+        self.0.pitch.store(0, Release);
         self.0.generation.fetch_add(1, AcqRel);
     }
     pub fn set_instrument(&self, id: u8) {
-        self.0.instrument.store(id.min(4) as u32, Release);
+        self.0
+            .instrument
+            .store(id.min(4 + PRESETS.len() as u8) as u32, Release);
     }
     pub fn instrument(&self) -> u8 {
         self.0.instrument.load(Acquire) as u8
     }
     pub fn note_on(&self, key: u8, velocity: u8) {
         if key < 128 {
-            self.send(Event::Note(self.instrument(), key, velocity.min(127)));
+            let instrument = self.instrument();
+            if instrument == 4 && (36..=51).contains(&key) && velocity != 0 {
+                self.pad(key - 36, velocity);
+            } else {
+                self.send(Event::Note(instrument, key, velocity.min(127)));
+            }
         }
     }
     pub fn note_off(&self, key: u8) {
@@ -161,13 +181,23 @@ impl Producer {
     }
     pub fn pad(&self, index: u8, velocity: u8) {
         if index < 16 && velocity > 0 {
-            self.send(Event::Note(4, index + 36, velocity.min(127)));
+            self.send(Event::Pad(
+                index,
+                velocity.min(127),
+                self.0.sampler.config(),
+            ));
         }
     }
     pub fn pitch(&self, value: f32) {
-        if value.is_finite() {
-            self.send(Event::Bend(value.clamp(-1., 1.) * 2.));
+        if value.is_finite() && self.enabled() {
+            let value = value.clamp(-1., 1.);
+            self.0.pitch.store(value.to_bits(), Release);
+            self.send(Event::Bend(value * 2.));
         }
+    }
+    /// Current bipolar performance wheel position. Zero is concert pitch.
+    pub fn pitch_value(&self) -> f32 {
+        f32::from_bits(self.0.pitch.load(Acquire))
     }
     pub fn sustain(&self, on: bool) {
         self.send(Event::Pedal(on));
@@ -303,6 +333,7 @@ struct Studio {
     due: u64,
     sample_clock: u64,
     voices: Voices,
+    sampler: capture::Sampler,
     looper: Looper,
     rate: f32,
     generation: u32,
@@ -328,6 +359,7 @@ impl Studio {
             due: u64::MAX,
             sample_clock: 0,
             voices: Voices::new(rate),
+            sampler: Default::default(),
             looper: Looper::new(),
             rate,
             generation: 0,
@@ -349,6 +381,9 @@ impl Studio {
     }
     fn silence(&mut self, s: &Control) {
         self.voices.stop(LIVE);
+        self.voices.clear_effects();
+        self.sampler.silence();
+        s.sampler.silence();
         self.looper.panic(&mut self.voices);
         self.keys.fill(255);
         self.strikes.fill(None);
@@ -403,6 +438,10 @@ impl Studio {
         }
     }
     fn schedule(&mut self, s: &Control, event: Event, tempo: f64) {
+        if let Event::Pad(index, velocity, cfg) = event {
+            self.pad_press(s, index, velocity, cfg, tempo);
+            return;
+        }
         if let Event::Note(inst, key, velocity) = event {
             let pad = inst == 4 && velocity != 0;
             if pad && !(36..=51).contains(&key) {
@@ -510,6 +549,7 @@ impl Studio {
                 self.voices.note(LIVE, inst, key, vel);
                 self.looper.input(inst, key, vel);
             }
+            Event::Pad(..) => {} // Consumed by schedule before the loop grid.
             Event::Bend(v) => {
                 self.voices.bend(LIVE, v);
                 self.looper.input_bend(v);
@@ -521,7 +561,9 @@ impl Studio {
             Event::Loop(k, a, b) => self.looper.command(k, a, b, &mut self.voices),
         }
     }
-    fn frame(&mut self, s: &Control) -> (f32, f32) {
+    fn frame(&mut self, s: &Control, deck: [f32; 2]) -> ([f32; 2], f32) {
+        self.sampler
+            .record(deck, &mut self.voices, self.rate, &s.sampler);
         if self.sample_clock >= self.due {
             self.fire(s);
         }
@@ -529,12 +571,15 @@ impl Studio {
         self.looper.tick(&mut self.voices);
         let audio = self.voices.frame();
         let tube = self.voices.carrier();
+        let stereo = self.voices.side();
+        let mut side = 0.;
         let mut music = 0.;
         let mut carrier = 0.;
         for i in [0, 1, 2, 3, 4, 7] {
             self.gain[i] += (self.target[i] - self.gain[i]) * 0.005;
             if i < 5 {
                 music += audio[i] * self.gain[i];
+                side += stereo[i] * self.gain[i];
                 carrier += tube[i] * self.gain[i];
             }
         }
@@ -551,8 +596,10 @@ impl Studio {
             }
         }
         let carrier = (carrier * self.gain[7]).clamp(-0.3, 0.3);
+        let mid = music * self.gain[7] + if self.route == 1 { carrier } else { 0. };
+        let side = side * self.gain[7];
         (
-            music * self.gain[7] + if self.route == 1 { carrier } else { 0. },
+            [mid + side, mid - side],
             if self.route >= 2 { carrier } else { 0. },
         )
     }
@@ -582,6 +629,7 @@ pub(crate) struct Rack {
     studio: Option<Box<Studio>>,
     pub reserved: bool,
     active: bool,
+    input: Option<DeckInput>,
 }
 
 impl Rack {
@@ -591,9 +639,11 @@ impl Rack {
             studio: None,
             reserved: false,
             active: false,
+            input: None,
         }
     }
     pub(crate) fn begin(&mut self, leader: Option<(f64, f64)>, rate: f32) -> bool {
+        let input = self.input.take();
         let s = &self.handle.0;
         self.reserved = s.reserved.load(Acquire);
         let enabled = self.handle.enabled();
@@ -618,12 +668,14 @@ impl Rack {
         if !enabled {
             return false;
         }
-        if st.rate != rate {
+        let rate_changed = st.rate != rate;
+        if rate_changed {
             st.rate = rate;
             st.voices.set_sample_rate(rate);
         }
         if st.pending.is_none() {
             if let Ok(sample) = bus.samples.pop() {
+                s.sampler.mark(sample.slot);
                 st.pending = Some(
                     st.voices
                         .replace_sample(sample.slot, sample.data, sample.rate),
@@ -648,6 +700,13 @@ impl Rack {
         st.target = std::array::from_fn(|i| self.handle.level_value(i));
         st.voices.tone(st.target[5]);
         st.voices.release(st.target[6]);
+        st.voices.effects(
+            self.handle.level_value(8),
+            self.handle.level_value(9),
+            self.handle.level_value(10),
+            tempo as f32,
+        );
+        st.sampler_begin(s, input, rate_changed);
         st.route = self.handle.route();
         st.click = s.click.load(Relaxed);
         for _ in 0..512 {
@@ -658,6 +717,7 @@ impl Rack {
                 st.schedule(s, event, tempo);
             }
         }
+        st.sampler_status(s);
         let beat = st.looper.beat().floor().rem_euclid(4.) as u32 + 1;
         s.clock.store(
             (((tempo * 10.).round() as u32) << 4) | (beat << 1) | leader.is_some() as u32,
@@ -683,10 +743,15 @@ impl Rack {
         }
     }
     #[inline]
-    pub(crate) fn frame(&mut self) -> (f32, f32) {
+    pub(crate) fn frame_stereo(&mut self, deck: [f32; 2]) -> ([f32; 2], f32) {
         self.studio
             .as_mut()
-            .map_or((0., 0.), |st| st.frame(&self.handle.0))
+            .map_or(([0.; 2], 0.), |st| st.frame(&self.handle.0, deck))
+    }
+    #[cfg(test)]
+    fn frame(&mut self) -> (f32, f32) {
+        let (music, carrier) = self.frame_stereo([0.; 2]);
+        (music[0], carrier)
     }
 }
 

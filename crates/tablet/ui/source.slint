@@ -3,6 +3,7 @@ import { Prep } from "dj-usb.slint";
 import { OnlineUi } from "streaming.slint";
 
 export global SourceUi {
+    in-out property <bool> windows;
     in-out property <bool> shown;
     // 0 manual, 1 attached, 2 unavailable, 3 reconnected, 4 denied, 5 detached, 6 temporary.
     in-out property <int> mode;
@@ -118,7 +119,7 @@ component SourceLabel inherits Text {
 
 component SourceScreen inherits Rectangle {
     in property <bool> phone;
-    property <string> local-name: phone ? "On My iPhone" : "On My iPad";
+    property <string> local-name: SourceUi.windows ? "Music" : phone ? "On My iPhone" : "On My iPad";
     property <int> slot: SourceUi.highlight;
     property <bool> local: slot < 0;
     property <string> name: local ? local-name : slot == 0 ? SourceUi.usb1-name : SourceUi.usb2-name;
@@ -175,7 +176,7 @@ component SourceScreen inherits Rectangle {
                 }
                 SourceLabel {
                     y: (parent.height + 5px) / 2; height: 18px;
-                    text: i == 2 ? (root.phone ? "iPhone" : "iPad") : "USB " + (i + 1);
+                    text: i == 2 ? (SourceUi.windows ? "PC" : root.phone ? "iPhone" : "iPad") : "USB " + (i + 1);
                     horizontal-alignment: center; font-size: 12px; font-weight: 700;
                 }
             }
@@ -241,16 +242,16 @@ component SourceScreen inherits Rectangle {
             x: 14px; width: parent.width - 28px;
             y: 4 * parent.field + 104px; height: 46px;
             font-size: 14px; color: #bbc6d1; wrap: word-wrap;
-            text: root.online ? "Tap a drive to browse. Tap Info to change its folder." : "Choose the drive’s top folder once in Files. FR-AZ remembers it and reconnects automatically.";
+            text: root.online ? "Tap a drive to browse. Tap Info to change its folder." : "Choose the drive’s top folder once. FR-AZ remembers it and reconnects automatically.";
         }
         VerticalLayout {
             x: 14px; width: parent.width - 28px; y: 4 * parent.field + 5px; height: 2 * root.action-h + 6px; spacing: 6px;
             SourceButton {
-                height: root.action-h; primary: true; label: root.local ? (root.phone ? "Use iPhone" : "Use iPad") : (root.name == "" ? "Connect USB " : root.online ? "Browse USB " : "Retry USB ") + (root.slot + 1);
+                height: root.action-h; primary: true; label: root.local ? (SourceUi.windows ? "Browse Music" : root.phone ? "Use iPhone" : "Use iPad") : (root.name == "" ? "Connect USB " : root.online ? "Browse USB " : "Retry USB ") + (root.slot + 1);
                 activate => { root.use(root.slot); }
             }
             if !root.local && root.name != "": SourceButton {
-                height: root.action-h; label: "Replace USB " + (root.slot + 1) + " in Files";
+                height: root.action-h; label: "Replace USB " + (root.slot + 1) + (SourceUi.windows ? " folder" : " in Files");
                 activate => { SourceUi.shown = false; SourceUi.choose-slot(root.slot); }
             }
         }
@@ -297,7 +298,7 @@ export component SourcePrompt inherits Rectangle {
                         height: 18px; overflow: elide;
                     }
                     Text {
-                        text: SourceUi.name != "" ? SourceUi.name : SourceUi.highlight < 0 ? (root.phone ? "On My iPhone" : "On My iPad") : "USB " + (SourceUi.highlight + 1);
+                        text: SourceUi.name != "" ? SourceUi.name : SourceUi.highlight < 0 ? (SourceUi.windows ? "Music" : root.phone ? "On My iPhone" : "On My iPad") : "USB " + (SourceUi.highlight + 1);
                         font-size: 19px; font-weight: 600; color: #fff;
                         height: 26px; overflow: elide;
                     }
@@ -307,11 +308,11 @@ export component SourcePrompt inherits Rectangle {
             Text {
                 text: SourceUi.mode == 2 ? "Reconnect the drive or switch sources. Loaded decks stay in place." :
                     SourceUi.mode == 3 ? "This drive is ready. Browse its tracks now or keep your current library." :
-                    SourceUi.mode == 4 ? "Allow access in Files and choose the folder again. Your previous source is unchanged." :
+                    SourceUi.mode == 4 ? "Check folder access and try again. Your previous source is unchanged." :
                     SourceUi.mode == 5 ? "Reconnect the drive or switch to another source." :
-                    SourceUi.mode == 6 ? "This folder works for now. Choose it again next time because Files could not save access." :
+                    SourceUi.mode == 6 ? "This folder could not be saved. Choose it again next time." :
                     SourceUi.highlight < 0 ? "Both USB slots are assigned. Open Sources and tap Info to change a slot." :
-                    "Choose the drive’s top folder once in Files. FR-AZ remembers it for next time.";
+                    "Choose the drive’s top folder once. FR-AZ remembers it for next time.";
                 wrap: word-wrap; font-size: 14px; color: #c7d1de;
                 vertical-alignment: center; vertical-stretch: 1;
             }

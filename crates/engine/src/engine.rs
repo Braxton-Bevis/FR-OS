@@ -2562,7 +2562,36 @@ impl Engine {
         // Read the musical clock before the decks advance. The regular DJ
         // path does no note processing and never reserves another deck.
         #[cfg(feature = "producer")]
+        let sampler_deck = self
+            .producer
+            .handle
+            .sampler_deck()
+            .filter(|_| self.producer.handle.enabled());
+        #[cfg(feature = "producer")]
         let producer_active = {
+            if let Some(i) = sampler_deck {
+                use crate::producer::{DeckInput, Failure};
+                let d = &self.decks[i];
+                let input = if self.protected_loaded() {
+                    DeckInput::blocked(i, Failure::Protected)
+                } else if let (Some(t), Some(audio)) = (&d.track, &d.audio) {
+                    if !matches!(t.source, crate::track::Source::File(_)) {
+                        DeckInput::blocked(i, Failure::Local)
+                    } else if !d.c.play.get_bool() || d.hand_over.is_some() {
+                        DeckInput::blocked(i, Failure::Play)
+                    } else {
+                        DeckInput::local(
+                            i,
+                            Arc::as_ptr(audio) as usize,
+                            d.effective_bpm(),
+                            t.beat_at(d.seconds()),
+                        )
+                    }
+                } else {
+                    DeckInput::blocked(i, Failure::Play)
+                };
+                self.producer.set_sampler_input(input);
+            }
             let leader = if self.producer.handle.enabled() {
                 self.leading_beat().0
             } else {
@@ -3276,6 +3305,8 @@ impl Engine {
         let mut master_peak = [0.0f32; 2];
         let mut master_clip = [false; 2];
         let mut ended = [false; NUM_DECKS];
+        #[cfg(feature = "producer")]
+        let mut sampler_end = frames;
         let out_rate = self.sample_rate;
         let quick_step = fade_step(out_rate as f32);
         // The mix runs in stages over the whole buffer, so effects can work
@@ -3475,6 +3506,10 @@ impl Engine {
                     if d.pos >= len && d.hand_over.is_none() {
                         d.pos = len;
                         ended[i] = true;
+                        #[cfg(feature = "producer")]
+                        if sampler_deck == Some(i) {
+                            sampler_end = f + 1;
+                        }
                     } else if d.pos < 0.0 {
                         d.pos = 0.0;
                     }
@@ -3661,9 +3696,16 @@ impl Engine {
             #[cfg(feature = "producer")]
             {
                 self.tube_buf[f] = if producer_active {
-                    let (music, carrier) = self.producer.frame();
-                    main[0] += music;
-                    main[1] += music;
+                    // Capture one channel after stem, speed, EQ, filter and
+                    // insert processing. Keep the faders, click, other deck,
+                    // Producer playback and master effects out of the take.
+                    if f == sampler_end {
+                        self.producer.sampler_stopped();
+                    }
+                    let deck = sampler_deck.map_or([0.; 2], |i| deck_buf[i][f]);
+                    let (music, carrier) = self.producer.frame_stereo(deck);
+                    main[0] += music[0];
+                    main[1] += music[1];
                     carrier
                 } else {
                     0.

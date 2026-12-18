@@ -42,14 +42,22 @@ rusqlite = { version = "0.40.2", features = ["bundled-sqlcipher"] }
 slint = "~1.18"
 ureq = "3"
 
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.17", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(windows)'.build-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
+winresource = { version = "0.1", default-features = false }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 # Only use iPadOS TLS and platform trust for optional model downloads.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
 slint = { version = "~1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "unstable-winit-030"] }
 # The audio session: play with the ringer off, and use all four of a
 # controller's output channels (master and headphones).
-objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSNotification", "NSOperation", "NSSet", "NSString", "NSURL", "NSValue"] }
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionRoute", "AVAudioSessionTypes", "AVAudioBuffer", "AVAudioEngine", "AVAudioFormat", "AVAudioMixerNode", "AVAudioNode", "AVAudioTypes", "AVAudioUnit", "AVAudioUnitMIDIInstrument", "AVAudioUnitSampler"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSFileManager", "NSFileCoordinator", "NSNotification", "NSOperation", "NSSet", "NSString", "NSURL", "NSValue"] }
 # Told when a call or Siri interruption ends (see src/session.rs).
 block2 = "0.6"
 # Whether the app is in the background, where it mustn't draw; the folder

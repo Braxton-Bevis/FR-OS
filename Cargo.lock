@@ -7423,6 +7423,7 @@ dependencies = [
  "block2 0.6.2",
  "chrono",
  "hound",
+ "image",
  "libc",
  "objc2 0.6.5",
  "objc2-avf-audio",
@@ -7435,6 +7436,7 @@ dependencies = [
  "opendj-export",
  "opendj-library",
  "opendj-waveform",
+ "rfd",
  "rusqlite",
  "serde",
  "serde_json",
@@ -7443,6 +7445,8 @@ dependencies = [
  "slint-build",
  "tempfile",
  "ureq",
+ "windows-sys 0.61.2",
+ "winresource",
  "zip 9.9.0",
 ]
 

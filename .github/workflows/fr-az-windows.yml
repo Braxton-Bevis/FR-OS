@@ -1,0 +1,54 @@
+name: FR-AZ Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac/producer-mode]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fraz-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    env:
+      SLINT_NO_QT: "1"
+      RUST_MIN_STACK: "16777216"
+      OPENDJ_NO_AUDIO: "1"
+      FROS_TABLET_NO_MIDI: "1"
+      FROS_TABLET_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare the ASIO SDK
+        shell: pwsh
+        run: |
+          scripts/asio-sdk.ps1
+          "IMAGE_VERSION=$env:ImageVersion" >> $env:GITHUB_ENV
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fraz-win-${{ env.IMAGE_VERSION }}
+          cache-on-failure: true
+      - name: Build the Windows player
+        run: cargo build --locked --release -p opendj-tablet
+      - name: Exercise Producer, source selection and bundled controller mappings
+        run: >-
+          cargo test --release --locked -p opendj-engine -p opendj-tablet
+          --no-default-features --features opendj-engine/producer
+          --lib --bin opendj-tablet -- producer:: producer_ folder::tests
+          folder::windows::tests bundled_mapping bundled_controller
+      - name: Stage the portable player
+        shell: pwsh
+        run: scripts/bundle-fr-az-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FR-AZ-1.1-Windows-x64
+          path: dist/FR-AZ/
+          if-no-files-found: error
+          retention-days: 14

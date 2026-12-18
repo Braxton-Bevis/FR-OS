@@ -23,6 +23,7 @@ pub struct Keyboard {
 struct State {
     // None picks a Launchkey. Other devices require an explicit choice.
     manual: Option<String>,
+    fx: bool,
     active: Option<(String, Arc<Mutex<Mapping>>)>,
     last_scan: Option<Instant>,
     available: Vec<String>,
@@ -77,6 +78,24 @@ impl Keyboard {
         }
     }
 
+    pub fn set_bank(&self, fx: bool) {
+        let mut state = self.state.borrow_mut();
+        state.fx = fx;
+        state.hint = None;
+        if let Some((_, m)) = &state.active {
+            m.lock().unwrap().set_bank(fx);
+        }
+    }
+
+    pub fn reset_bank(&self) {
+        let mut state = self.state.borrow_mut();
+        state.hint = None;
+        if let Some((_, m)) = &state.active {
+            m.lock().unwrap().reset_bank();
+        }
+        state.save();
+    }
+
     pub fn learn(&mut self, index: usize) {
         if let Some((_, mapping)) = &self.state.borrow().active {
             mapping.lock().unwrap().learn(index);
@@ -101,8 +120,9 @@ impl Keyboard {
             state.save();
         }
         if let Some((port, mapping)) = &state.active {
-            const NAMES: [&str; 9] = [
-                "Loop 1", "Loop 2", "Loop 3", "Loop 4", "Live", "Tone", "Release", "Master", "Grid",
+            const NAMES: [&str; map::TARGETS] = [
+                "Loop 1", "Loop 2", "Loop 3", "Loop 4", "Live", "Tone", "Release", "Master",
+                "Grid", "Mod", "Reverb", "Delay", "Pitch",
             ];
             let (learning, waiting) = {
                 let mut map = mapping.lock().unwrap();
@@ -153,7 +173,7 @@ impl State {
             if !std::mem::take(&mut map.changed) {
                 return;
             }
-            map.assignments
+            map.banks()
         };
         // Never block MIDI on filesystem access. Keep different keyboards'
         // Learn assignments separate, even across app launches.
@@ -205,10 +225,21 @@ impl State {
         }
         self.disconnect(controllers, producer);
         let Some(port) = selected else { return };
-        let assignments: Assignments =
-            serde_json::from_value(settings::load()["producer_midi"][&port].clone())
-                .unwrap_or_default();
-        let mapping = Arc::new(Mutex::new(Mapping::new(map::launchkey(&port), assignments)));
+        let saved = settings::load()["producer_midi"][&port].clone();
+        // An older installation stored just the first nine Mix assignments.
+        let [mix, fx] =
+            serde_json::from_value::<[Assignments; 2]>(saved.clone()).unwrap_or_else(|_| {
+                let mut mix = Assignments::default();
+                if let Ok(legacy) = serde_json::from_value::<[u16; 9]>(saved) {
+                    mix[..9].copy_from_slice(&legacy);
+                }
+                [mix, Assignments::default()]
+            });
+        let mut map = Mapping::new(map::launchkey(&port), mix);
+        map.set_bank(true);
+        map.assignments = fx;
+        map.set_bank(self.fx);
+        let mapping = Arc::new(Mutex::new(map));
         self.active = Some((port.clone(), mapping.clone()));
         let producer = producer.clone();
         controllers.set_keyboard_tap(Some(Box::new(move |source, message| {
@@ -218,7 +249,15 @@ impl State {
             let mut map = mapping.lock().unwrap();
             let emit = |event| send(&producer, event);
             match message {
-                Some(data) => map.input(data, |i| producer.level_value(i), emit),
+                Some(data) => map.input(
+                    data,
+                    |i| match i {
+                        map::PITCH => (producer.pitch_value() + 1.) * 0.5,
+                        map::MOD..=11 => producer.level_value(i - 1),
+                        _ => producer.level_value(i),
+                    },
+                    emit,
+                ),
                 None => map.release(emit),
             }
         })));

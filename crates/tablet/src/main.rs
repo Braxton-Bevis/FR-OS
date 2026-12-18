@@ -15,6 +15,8 @@
 //! changes without an iPad. See `crates/tablet/README.md` for the iPad
 //! build.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 // The desktop's beat and phrase counter, shared as it is.
 #[allow(dead_code)]
 #[path = "../../app/src/beat_counter.rs"]
@@ -44,6 +46,7 @@ mod online_pages;
 mod preferences;
 #[cfg(all(target_os = "ios", target_env = "sim"))]
 mod preview;
+mod producer_bank;
 mod producer_midi;
 mod producer_sample;
 mod producer_ui;
@@ -205,6 +208,7 @@ fn controller_rows(controllers: Option<&opendj_controllers::Controllers>) -> Vec
                 (None, Some(problem), _) => (problem.clone(), false),
                 (None, None, Some(file)) => (format!("{file} didn't start"), false),
                 (None, None, None) if p.keys => ("A keyboard: no mapping".to_string(), false),
+                (None, None, None) if cfg!(windows) => ("No matching mapping".to_string(), false),
                 (None, None, None) => ("Not supported on iOS yet".to_string(), false),
             };
             ControllerRow {

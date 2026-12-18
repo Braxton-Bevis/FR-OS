@@ -1902,7 +1902,7 @@ export component AppWindow inherits Window {
     property <length> fx-h: root.phone ? 57px : clamp(root.usable-h * 0.09,70px,91px);
     property <length> transport-h: root.phone ? 44px : 54px;
     property <bool> producing: Studio.enabled && root.panel == 3;
-    property <length> dock-h: root.producing ? (root.usable-h - nav.height) * (root.phone ? 0.68 : 0.62) : root.panel == 1 ? 258px : root.panel == 2 ? 318px : player-h + fx-h + transport-h + 6px;
+    property <length> dock-h: root.producing ? min((root.usable-h - nav.height) * (Studio.keyboard ? 0.80 : 0.70), root.transport-h + clamp(root.usable-h * 0.37,235px,335px) + (Studio.keyboard ? 124px : 0px)) : root.panel == 1 ? 258px : root.panel == 2 ? 318px : player-h + fx-h + transport-h + 6px;
     property <length> gap: root.phone ? 5px : min(18px, root.usable-w * 0.016);
     property <length> half: (root.usable-w - gap) / 2;
     property <length> fx-width: root.producing ? 0px : root.phone ? (root.show-beat-fx ? 150px : 0px) : clamp(root.usable-w * 0.143,150px,208px);
