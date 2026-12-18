@@ -6,9 +6,7 @@
 2. Select **Piano** and play. The keys play the selected sound, with note velocity, a two-semitone pitch bend in either direction and sustain on CC64. The pedal engages at 64 and releases below it.
 3. Set the Launchkey pads to **Drum** and use the bank beginning at MIDI note 36 on channel 10. You can play these one-shots while the keys still play the piano. The app treats note numbers 36 through 51 as pads 1 through 16. Novation's [MK4 pad diagram](https://userguides.novationmusic.com/hc/article_attachments/41118569982994) places pads 1–4 and 9–12 along the bottom, with 5–8 and 13–16 on top.
 4. Pick a length, grid and empty loop. Arm it and play the first bar. See [Live loops](producer-looper.md) for overdubs, quantization and stopping.
-5. Try **Sample**. Cue a local track where you want the phrase to start, choose 1, 2 or 4 beats and tap **Grab D1** or the corresponding deck number. MIDI note 60 (C4) plays the original pitch. In **Pads**, tap a pad on screen before grabbing to replace just that pad.
-
-Samples use the source track at its original tempo, before effects and deck speed changes. The app reads the decoded audio from the cursor forwards, follows tempo changes in the beat grid and applies short fades. Each sample is mono, up to ten seconds, and lasts for this session. Wait for analysis if the BPM is missing. If you are close to the end, choose fewer beats. A stream cannot be the source. Loading protected audio on any deck disables capture.
+5. In **Sampler**, choose a playing local deck, arm **Record**, then strike a pad. Use Manual to stop with a second strike. **Quantize rec** and **Quantize play** are independent. For a pitched sample use **Sounds → Sample → Dry D1**. See [the recording guide](producer-mode.md#record-a-live-pad) for signal routing and limits.
 
 ## Launchkey modes
 
@@ -25,6 +23,8 @@ These selections follow Novation's [Mini MK3 guide, pp. 18 and 29](https://downl
 ## MIDI controls
 
 Use **channel 1** with absolute 7-bit controls (0–127). The Launchkey columns match the example CC numbers pictured in Novation Components for [MK3 knobs](https://support.novationmusic.com/hc/article_attachments/4416580364306), [MK3 faders](https://support.novationmusic.com/hc/article_attachments/4416588129170), [MK4 encoders](https://support.novationmusic.com/hc/article_attachments/39433756933266) and [MK4 faders](https://support.novationmusic.com/hc/article_attachments/20993817970578). Custom banks can differ. The assignments to sounds and loops below are FR-AZ choices.
+
+The initial **FX knobs** bank maps CC21–28 to Pitch, Mod, Tone, Release, Reverb, Delay, Live and Master in that order. Pitch bend and CC1 modulation also work directly. Reverb and dotted-eighth delay apply to the keyboard sounds. Choose **Mix knobs** for the table below. Fader assignments remain the same across banks. **Setup → MIDI Learn** stores mappings separately for each input and bank. **Reset bank** only resets the selected bank.
 
 | Producer control | Knob CC | Launchkey fader CC | Alternative CC |
 | --- | --- | --- | --- |

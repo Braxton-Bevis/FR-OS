@@ -1,16 +1,36 @@
-# Producer Mode for FR-AZ
+# Producer Mode for FR-AZ 1.1
 
-This opt-in workspace moves the two active decks to the top of the screen. Both transports, waveforms and scrubbing remain available. **Menu → Producer → On → Done** enters the workspace. The choice persists. Tap **Studio** or **Setup** to return to the controls. On a short display, switch between **Loops** and **Keys** to give the keyboard room.
+Choose **Menu → Producer → On → Done**. The lower panel remembers the last page. Switch between **Sounds**, **Sampler**, **Loops** and **Talkbox** as you play. Both DJ decks stay visible. Completed loops keep playing across pages. **Panic** stops Producer notes, pads and the click. The talkbox output starts muted.
 
-![Producer Mode with generated tracks](screenshots/ipad/producer/producer.png)
+The piano starts hidden. To play by touch, choose **Setup → Playing → On-screen piano → Show**. It appears in Sounds, Loops and Talkbox. The Sampler page reserves that space for 16 pads. Turn Producer Mode off to restore the normal deck layout. Quitting the app clears takes and captured pads. Imported sounds remain on this device.
 
-## First eight bars
+![Performance workspace with two generated tracks](screenshots/ipad/producer/producer.png)
 
-1. Load a local track with a beat grid. Press Play. With **Sync** enabled, **Synced** indicates deck time. The clock follows the current sync leader or the first playing deck with a tempo. With neither, it runs at the displayed internal tempo. **−** and **+** switch to the internal clock. **Click** is audible on the master, so turn it off before going live.
-2. Play a **Piano** chord or use **Synth**. **Key Free** is chromatic. Tap to follow the left deck, lock its current key, follow the right deck, lock that key, then return to Free. An unknown key shows a dash and skips the lock step. The app keeps a held note at its original pitch through key or instrument changes. New notes outside the detected major or natural minor scale move to the adjacent lower scale degree. The source track and completed loops keep their pitches.
-3. Set **4 bars**, **Grid 1/16** and arm **Record** on the first slot. Play four bars. Playback starts automatically. Select **Pads**, then record a second four-bar layer. Raise or lower the two loop faders independently. The selected sound, touch keys, 16 pads, pitch bend and sustain accept MIDI input.
-4. **Grid** cycles through Off, quarter, eighth, sixteenth, thirty-second and triplet eighth notes. **Setup → MIDI Learn → Grid** assigns that choice to a dial. In **Record only** the keys play immediately and the recorded attacks snap to the closest grid line. **Live + record** deliberately delays attacks until the next subdivision and gives short taps a brief gate. Choose Off for unquantized notes. Bar launches stay synchronized.
-5. **Sample → Grab D1** copies a short, decoded passage at the deck cursor for pitched playback. In **Pads**, tap a destination before grabbing. Replacing a sound changes what an existing loop plays. Samples and takes are session-only. **Panic** clears held notes, pending attacks and active takes, and stops loops. Completed takes can be restarted.
+## Play the keyboard
+
+Connect a Launchkey and select **Sounds**. Start with Piano, Synth or Kit. Open **Library** to choose among 96 factory patches in 12 families. Use the arrows beside Library to step through sounds. **FX knobs** controls pitch, modulation, tone, release, reverb, delay, live level and master. Drag vertically or double-tap to reset a dial. Switch to **Mix knobs** for loop levels. Each bank keeps its own MIDI assignments. The effects target pitched instruments and leave the sampled pads and dedicated talkbox carrier dry.
+
+**Key Free** plays chromatically. Tap to follow the left deck, lock its current key, follow the right deck, lock its key, then return to Free. Unknown keys skip the lock step. Held notes stay in their original key. New notes outside the selected major or natural minor scale move to the adjacent lower scale degree.
+
+Choose **Library → Import** to copy a single note into **My sounds**. Audio files can be up to 10 seconds and 16 MB. Record a clean C4 for accurate tuning. On iOS a melodic SF2 or DLS file up to 64 MB can supply one C4 note from bank 0, program 0. The app transposes this note across the keyboard. It does not load the whole bank or its velocity layers. **Remove** only deletes the app copy. **Sounds → Sample → Dry D1** or **Dry D2** uses 1, 2 or 4 beats of the original file at its cursor for the current pitched sample.
+
+## Record a live pad
+
+![Sampler in record mode with generated data](screenshots/ipad/producer/sampler.png)
+
+1. Play a local track. Prepare stems and mute parts or adjust the channel filter if desired. Choose **Sampler** and select the deck. The recording includes the stereo stem mix, playback speed, EQ, filter and channel inserts. It excludes channel faders, the crossfader, master effects, other decks, metronome and Producer playback.
+2. Tap the length to select **Manual**, 1, 2, 4, 8 or 16 beats. Enable **Quantize rec** to wait for the next deck beat. With Manual and record quantization off, the pad starts and stops immediately without requiring BPM.
+3. Tap **Record**, then strike a screen or MIDI drum pad. A second tap on that pad finishes the take. Fixed lengths finish automatically. A successful take replaces the previous sound on that pad and returns to playback. **Cancel** or leaving Sampler discards the open take. Changing tracks or loading protected material aborts capture.
+4. Tap a blue pad to play its sample. Untouched pads play the factory kit. **Quantize play** independently schedules a pad for the next beat of the selected playing deck, falling back to the Producer clock. Queued pads show Q. Green indicates playback.
+5. A manual recording holds up to 24 seconds or 1,152,000 stereo frames, whichever comes first. At 96 kHz that is 12 seconds. Shorten a fixed take if the requested length exceeds the buffer.
+
+This workflow draws on [Ableton post-effects routing](https://www.ableton.com/en/manual/routing-and-i-o/), [clip launch quantization](https://www.ableton.com/en/manual/launching-clips/) and [Roland SP-404MKII sample timing](https://static.roland.com/manuals/sp-404mk2_reference_v4/en-US/7906701978472587.html).
+
+## Layer loops
+
+Open **Loops**. With Sync on, the clock follows the sync leader or first playing deck with tempo. The internal tempo takes over when neither is available. The + and − buttons select internal tempo. Click is audible on the master.
+
+Choose four bars and Grid 1/16. Tap Record in the first slot and play. The loop plays automatically at the end. Choose **Setup → Playing** to quantize recorded notes only or both live and recorded notes. These choices are separate from pad recording and playback.
 
 See the [Launchkey MK3 and MK4 setup chart](producer-midi.md) for sizes, pad modes, knobs, faders and MIDI Learn. The [loop performance guide](producer-looper.md) covers timing, recording limits, handy control assignments and undo.
 

@@ -1,8 +1,8 @@
 # FR-AZ on iPhone and iPad
 
-## Development version
+## FR-AZ 1.1 • build 17
 
-[Producer Mode](../../docs/producer-mode.md) is off by default. Choose **Menu → Producer → On** to try the keyboard, live loops, sampler and dedicated talkbox send. See the [Launchkey mappings](../../docs/producer-midi.md) and [loop guide](../../docs/producer-looper.md). The development version also adds per-deck stem diagnostics, a selectable playhead and a four-deck overview. On iPad, **Menu → Waveform → 4 Deck → Stack** restores the four scrolling rows. These changes are local and do not change installed build 16.
+[Producer Mode](../../docs/producer-mode.md) is off by default. Choose **Menu → Producer → On** to try the keyboard, live loops, sampler and dedicated talkbox send. See the [Launchkey mappings](../../docs/producer-midi.md) and [loop guide](../../docs/producer-looper.md). The development version also adds per-deck stem diagnostics, a selectable playhead and a four-deck overview. On iPad, **Menu → Waveform → 4 Deck → Stack** restores the four scrolling rows. The on-screen piano is hidden by default. Open Setup → Playing to show it. The private [Windows laptop build](windows/README.txt) shares the deck UI and Producer engine.
 
 ## Build 16 baseline
 
