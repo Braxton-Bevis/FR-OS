@@ -235,7 +235,7 @@ mod safari {
                 return Ok(());
             }
         }
-        Err("Bring FR-OS to the foreground and try again.".into())
+        Err("Bring FR-AZ to the foreground and try again.".into())
     }
 }
 

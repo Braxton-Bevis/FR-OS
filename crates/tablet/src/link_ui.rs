@@ -118,7 +118,7 @@ fn worker(
                     };
                     status = if super::dj_usb::after_copy(track.clone(), &prefs, &progress).is_ok()
                     {
-                        "Ready · Files → FR-OS → DJ USB Exports"
+                        "Ready · Files → FR-AZ → DJ USB Exports"
                     } else {
                         "Saved · export failed. Retry in DJ USB."
                     };

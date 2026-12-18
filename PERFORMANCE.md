@@ -1,4 +1,25 @@
-# FR-OS performance evidence
+# FR-AZ performance evidence
+
+## 2026-12-18 · 1.0.1 (16) release candidate
+
+Build 16 carries forward the audio engine, synchronization and large iPad
+layout tested in build 15. It changes the display name, user-facing copy
+and the exported playlist filename. The registered bundle identifier,
+portable library directory and saved drive format remain compatible with 1.0.
+
+* Verified the signed arm64 iPhone and iPad archive with codesign, checked
+  its identifier, name, versions, icon and privacy manifest, and compared
+  both bundled controller scripts with their sources. Inspection found
+  no simulator capture driver, test audio, signing keys or model weights.
+* All 41 NS6II and DDJ-FLX10 JavaScript tests passed. The production
+  archive and a separate arm64 iOS Simulator build passed. Two original
+  review recordings played in the simulator while exercising hot cues,
+  looping, Beat FX, the mixer, FX selection and browsing.
+* A simulator can report landscape layout while the iPad display remains
+  in portrait with a letterboxed app. Check the actual display orientation
+  and inspect every exported image before delivery. Simulator recordings
+  do not establish controller behavior, audio latency or stem quality on
+  physical hardware.
 
 ## 2026-12-18 · 1.0.1 (15) stems and large iPad waveforms
 

@@ -18,7 +18,7 @@ export global Prep {
     in-out property <string> destination;
     in-out property <string> status;
     in-out property <string> report;
-    in-out property <string> title: "FR-OS Set";
+    in-out property <string> title: "FR-AZ Set";
     in-out property <float> progress;
     callback open();
     callback refresh();
@@ -95,7 +95,7 @@ export component PrepPanel inherits Rectangle {
                 label: ["Dual Pioneer","Legacy PDB","OneLibrary","Engine DJ","Audio files"][Prep.format];
                 tap => { Prep.format = mod(Prep.format+1,5); Prep.refresh(); }
             }
-            if Prep.page == 4: Key { label: Prep.portable ? "☑ FR-OS" : "☐ FR-OS"; selected: Prep.portable;
+            if Prep.page == 4: Key { label: Prep.portable ? "☑ FR-AZ" : "☐ FR-AZ"; selected: Prep.portable;
                 tap => { Prep.portable = !Prep.portable; Prep.refresh(); } }
             if Prep.page == 4: Key { label: Prep.m3u ? "☑ M3U8" : "☐ M3U8"; selected: Prep.m3u;
                 tap => { Prep.m3u = !Prep.m3u; Prep.refresh(); } }

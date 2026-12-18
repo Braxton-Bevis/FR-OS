@@ -241,7 +241,7 @@ component SourceScreen inherits Rectangle {
             x: 14px; width: parent.width - 28px;
             y: 4 * parent.field + 104px; height: 46px;
             font-size: 14px; color: #bbc6d1; wrap: word-wrap;
-            text: root.online ? "Tap a drive to browse. Tap Info to change its folder." : "Choose the drive’s top folder once in Files. FR-OS remembers it and reconnects automatically.";
+            text: root.online ? "Tap a drive to browse. Tap Info to change its folder." : "Choose the drive’s top folder once in Files. FR-AZ remembers it and reconnects automatically.";
         }
         VerticalLayout {
             x: 14px; width: parent.width - 28px; y: 4 * parent.field + 5px; height: 2 * root.action-h + 6px; spacing: 6px;
@@ -311,7 +311,7 @@ export component SourcePrompt inherits Rectangle {
                     SourceUi.mode == 5 ? "Reconnect the drive or switch to another source." :
                     SourceUi.mode == 6 ? "This folder works for now. Choose it again next time because Files could not save access." :
                     SourceUi.highlight < 0 ? "Both USB slots are assigned. Open Sources and tap Info to change a slot." :
-                    "Choose the drive’s top folder once in Files. FR-OS remembers it for next time.";
+                    "Choose the drive’s top folder once in Files. FR-AZ remembers it for next time.";
                 wrap: word-wrap; font-size: 14px; color: #c7d1de;
                 vertical-alignment: center; vertical-stretch: 1;
             }

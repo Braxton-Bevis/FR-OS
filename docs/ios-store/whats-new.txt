@@ -1,0 +1,5 @@
+FR-OS is now FR-AZ. Keep practicing with your existing library, settings and cues.
+
+• On large iPads, two-deck waveforms keep their full width with more space around the peaks.
+• Tap either lit SYNC button to unlink a pair of decks, on screen or on a supported controller.
+• Optional stems now have device-based quality settings and a Whole track mode for jumping between cues.

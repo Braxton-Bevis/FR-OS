@@ -23,7 +23,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: FR-OS
+        CFBundleDisplayName: FR-AZ
         NSLocalNetworkUsageDescription: "Library Link uses your local network to browse and copy music from the computer you pair."
         CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -31,7 +31,7 @@ targets:
         # Optional HTTPS downloads use the OS TLS implementation.
         ITSAppUsesNonExemptEncryption: false
         # The app's Documents folder shows in the Files app as
-        # On My iPad › FR-OS: copy music there.
+        # On My iPad › FR-AZ: copy music there.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # Keeps playing with the screen locked.

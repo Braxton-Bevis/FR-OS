@@ -138,7 +138,7 @@ impl Set {
             songs,
             root: s.folder.clone(),
             title: if title.is_empty() {
-                "FR-OS Set".into()
+                "FR-AZ Set".into()
             } else {
                 title
             },
@@ -191,12 +191,12 @@ fn summary(w: &AppWindow, s: &State) {
     u.set_status("Choose a set and destination. Tap an option to cycle.".into());
     u.set_report(match u.get_page(){
         1=>"For XDJ-XZ and older booths, use FAT32 with a single MBR partition. XDJ-XZ firmware 1.23+ also supports exFAT. Avoid APFS.\n\nOn USB-C devices, back up first. Files → Browse → hold the drive → Erase removes all data. Choose MS-DOS (FAT) for FAT, or use FRipper on Mac to specify MBR. Then select the top folder in SOURCE.".into(),
-        2=>"Local BPM, grid, key, phrases and waveform analysis. Unchanged tracks reuse the engine cache. BXV House adds suggested cues to the export only when a section is detected. Existing cues take priority.\n\nOn copy analyzes each Library Link transfer. Auto export creates a separate set in Files → FR-OS → DJ USB Exports with your Export & Sync options. It never writes to a drive.".into(),
+        2=>"Local BPM, grid, key, phrases and waveform analysis. Unchanged tracks reuse the engine cache. BXV House adds suggested cues to the export only when a section is detected. Existing cues take priority.\n\nOn copy analyzes each Library Link transfer. Auto export creates a separate set in Files → FR-AZ → DJ USB Exports with your Export & Sync options. It never writes to a drive.".into(),
         3=>"Name the exported playlist above. Browse uses your current playlist, folder or search in its visible order. Use TAG LIST to assemble a custom set. Selected exports the highlighted song. Each file is exported once.".into(),
         4=>format!("{} · {}\n\n{}",
           ["Legacy + OneLibrary","Legacy · XDJ-XZ / RX3 / CDJ-3000","OneLibrary · AZ / OPUS-QUAD / 3000X","Engine DJ","Audio only · no player database"][u.get_format() as usize],
           if u.get_bxv(){"BXV House"}else{"Standard"},
-          if matches!(u.get_target(),1|2){"Select the destination with SOURCE first. A blank root receives the library directly. A used drive gets a separate folder. No existing library is merged or pruned."}else{"Find the finished folder or ZIP in Files → FR-OS → DJ USB Exports. Copy the contents to the root of an empty drive."}).into(),
+          if matches!(u.get_target(),1|2){"Select the destination with SOURCE first. A blank root receives the library directly. A used drive gets a separate folder. No existing library is merged or pruned."}else{"Find the finished folder or ZIP in Files → FR-AZ → DJ USB Exports. Copy the contents to the root of an empty drive."}).into(),
         5=>"Checks the active source’s root databases independently. Compares track and analysis references against files found by the scanner. This cannot certify player or firmware compatibility.".into(),
         6=>"Back up the active USB folder to Files, including music and databases. Restore uses the last completed backup on this device. Assign an empty USB destination in SOURCE before restoring. Existing files are never overwritten.".into(),
         _=>"1   Choose music in BROWSE or build a TAG LIST.\n2   Analyze tracks locally, then name your set in Playlists.\n3   Select Dual Pioneer for XDJ-XZ and newer players. Preview the write, confirm and verify on the player before a show.".into(),
@@ -215,7 +215,7 @@ pub fn setup(w: &AppWindow, s: Rc<RefCell<State>>, store: Rc<RefCell<CueStore>>)
     #[cfg(all(target_os = "ios", target_abi = "sim"))]
     if std::env::var_os("FROS_USB_SMOKE").is_some() {
         u.set_shown(true);
-        u.set_source("FR-OS  /  DJ USB".into());
+        u.set_source("FR-AZ  /  DJ USB".into());
         u.set_selection("Été 120   ·   1 track".into());
         u.set_page(4);
         u.set_status("Checking both libraries…".into());

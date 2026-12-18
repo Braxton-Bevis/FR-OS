@@ -401,7 +401,7 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
         .take(16)
     {
         if let Some(n) = manifest::load(path, audio, &mut result) {
-            notes.push(format!("FR-OS · {n} matched tracks"));
+            notes.push(format!("FR-AZ · {n} matched tracks"));
         } else {
             skipped += 1;
         }

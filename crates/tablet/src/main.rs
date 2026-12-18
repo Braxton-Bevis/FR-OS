@@ -1,4 +1,4 @@
-//! Standalone FR-OS tablet players on the openDJ engine.
+//! Standalone FR-AZ tablet players on the openDJ engine.
 //!
 //! Four persistent decks with two independent layer selectors (the header with the
 //! phrase counter, hot cue pads in two banks, beat loops, beat jumps and
@@ -1038,7 +1038,7 @@ fn scan(
                         .split_once(" - ")
                         .map(|(_, title)| title.to_string())
                         .unwrap_or(t.title);
-                    t.artist = "FR-OS".to_string();
+                    t.artist = "FR-AZ".to_string();
                     t.bpm = *bpm;
                     t.key.clone_from(key);
                     t.first_beat = 0.;

@@ -1,6 +1,6 @@
-# FR-OS on iPhone and iPad
+# FR-AZ on iPhone and iPad
 
-FR-OS internal build 15 runs openDJ on iPhone and iPad in landscape. Local playback
+FR-AZ 1.0.1 (16) runs openDJ on iPhone and iPad in landscape. Local playback
 works without a PC. The **2 CH** view opens with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
@@ -13,13 +13,16 @@ For USB preparation, open **SOURCE → DJ USB**. The [DJ USB guide](../../docs/d
 covers local analysis, preparing copied songs automatically, choosing a destination,
 and verifying a backup or export before taking it to the booth.
 
+Version 1.0 used the name FR-OS. The app keeps the same bundle ID, existing
+documents, drive bookmarks and the portable USB path `FR-OS/library.json`.
+The new name appears on the Home Screen and in exported playlist names.
+
 ## First session
 
-For the private beta, accept the invitation and open **TestFlight → FR-OS → Install**
-or **Update**. Open FR-OS once so its folder appears in Files. The installed app
+Open FR-AZ once so its folder appears in Files. The installed app
 starts without sample music. Bring your own audio in either of these ways.
 
-- In Files, open **On My iPhone** or **On My iPad** and copy tracks into **FR-OS**.
+- In Files, open **On My iPhone** or **On My iPad** and copy tracks into **FR-AZ**.
   Tap the local library in **SOURCE**, then **INFO → RESCAN** if needed.
 - Connect a drive and tap an empty **USB 1** or **USB 2** row in **SOURCE**.
   If a drive notice appears first, tap **Connect USB 1** or **Connect USB 2**.
@@ -27,7 +30,7 @@ starts without sample music. Bring your own audio in either of these ways.
   **PIONEER** and **Contents**. Wait for the scan, then tap a track in
   **BROWSE** and choose the destination **LOAD** button.
 
-FR-OS starts on **Waveform**. The layout follows the [XDJ-RX3
+FR-AZ starts on **Waveform**. The layout follows the [XDJ-RX3
 display and browsing workflow](https://downloads.support.alphatheta.com/manuals/XDJ_RX3_DRI1702C_manual.pdf#page=25).
 Navigation runs along the top. The touch transports sit below the two
 players. **MENU → Audio & decks** contains output routing, crossfader,
@@ -86,7 +89,7 @@ loaded tracks. Each source keeps its category, selection, search and sort
 order during the session.
 
 The slots show generic USB numbers. Only Files can grant
-folder access. When available, FR-OS remembers the folder and drive identity.
+folder access. When available, FR-AZ remembers the folder and drive identity.
 **Temporary access** means you will need to choose the folder again next time.
 An **Offline** slot remains assigned. Reconnecting the active drive triggers
 a rescan in place. For another saved drive, choose **Use USB** or dismiss
@@ -153,7 +156,7 @@ Open **FX** and tap a slot name to open **Choose Effect**. The centered
 picker highlights the current selection. Choose an effect, **Clear slot**
 or **Cancel**. The side arrows step through choices. On phones the deck
 cards follow the active deck. The middle section has Beat FX and Color FX.
-Tap a Color FX name to choose from eight options. FR-OS remembers the
+Tap a Color FX name to choose from eight options. FR-AZ remembers the
 three slot selections for each deck, including empty slots. The live on/off
 state and knob positions reset on relaunch. Hold a pad on the Pad FX page
 for a temporary effect.
@@ -193,7 +196,7 @@ Older stem caches are prepared again on request. Model downloads are reused.
 
 Select **Whole track** to wait until the entire song is ready before the
 stem buttons light. In the default **Cue first** mode, keep the app open
-and leave the deck paused at the cue while FR-OS prepares
+and leave the deck paused at the cue while FR-AZ prepares
 that section first. As soon as the controls light, use the stem buttons to
 mute or solo parts. **HQ 12s** means twelve seconds are prepared ahead.
 Amber warns that fewer than four seconds remain. If you seek or play past
@@ -236,7 +239,7 @@ the system audio route. **iPad Speakers** or **Device speaker** requests the
 built-in stereo output for the master mix. The [speaker override](https://developer.apple.com/documentation/avfaudio/avaudiosession/portoverride/speaker)
 is temporary and iPadOS may change the route when an accessory changes.
 Check the **Active** line. Return to **Auto** to use a USB interface.
-Separate headphone monitoring requires a multichannel route. FR-OS
+Separate headphone monitoring requires a multichannel route. FR-AZ
 retains USB pair assignments when the speakers are selected.
 
 The same screen lets you set the master and headphone channel pairs,
@@ -319,7 +322,7 @@ After pulling changes to `ios/project.yml` (or `ios/Assets.xcassets`), run
 ## Simulator and internal builds
 
 Use XcodeGen after editing the project source. The app target is
-**openDJ**, the display name is **FR-OS**, and the deployment target
+**openDJ**, the display name is **FR-AZ**, and the deployment target
 is iOS and iPadOS 16. From the repository root, build a separate preview with
 
 ```sh
@@ -362,7 +365,7 @@ produce a signed archive or `./internal-testflight.bash --upload` to archive
 and upload with Apple's internal-only flag. Verify processing and internal
 tester access in App Store Connect. Neither command submits for review.
 
-In TestFlight, open **FR-OS**, check the build number and tap **Update**
+In TestFlight, open **FR-AZ**, check the build number and tap **Update**
 if an older build is installed. Use a new build number for later uploads.
 If automatic distribution is off, open the
 internal group's **Builds** tab and use **+** to assign the processed

@@ -1,14 +1,16 @@
-Mix the music you own on iPhone and iPad. Open a folder in Files, load two tracks and watch their waveforms scroll past a shared playhead. Mark the spot where you want the next song to come in, loop the outgoing beat and bring the new track up on the mixer.
+Practice a set before you step up to standalone DJ gear. FR-AZ puts the track browser, scrolling waveforms, decks and mixer on your iPhone or iPad. Bring your own music and rehearse a transition from the first cue to the final fade.
 
-Play your set
-• Start with two decks or switch to four. Drag a waveform to scrub while a track plays.
-• Match tempos with Sync, adjust the beat grid and change speed while keeping the original pitch.
-• Set hot cues, jump by beats and shape transitions with EQ, filters and effects.
-• Isolate vocals, instruments, bass or drums with on-device stem separation. The first use requires an internet connection to download the model.
+Try your first mix
+• Load two tracks and find the first downbeat of the incoming song.
+• Set a hot cue, count the bars and start the next track on the phrase.
+• Match tempos by ear or use SYNC. Drag a waveform to nudge the timing.
+• Loop the outgoing beat, swap the bass with EQ and bring up the next channel. Jump back to your cue and try it again.
 
-Prepare your music
-• Browse by artist, album, folder or key. Switch between two music sources without replacing the tracks already on deck.
-• Check BPM, key and waveform details. Build a set in Tag List and give it a name.
-• Preview an export, then save a folder or ZIP in Files. You can also write a set to a compatible drive you select.
+Get ready for a set
+• Browse by artist, folder or key. Switch between two USB sources while the decks keep playing.
+• Check beat grids, organize a playlist and export a set to Files or a compatible drive.
+• Start with two decks or switch to four. Use touch controls or a supported MIDI controller.
 
-Bring your own audio files. FR-OS opens in landscape and works with touch controls. Separate headphone monitoring requires a compatible multichannel audio output.
+FR-AZ works in landscape. Separate headphone monitoring requires a compatible multichannel audio output. Optional on-device stem separation requires a one-time model download. Results vary by track and device.
+
+FR-AZ is an independent practice app. Controls and behavior vary across hardware models.

@@ -1,1 +1,1 @@
-waveform,beatgrid,loops,cues,stems,tempo,crossfader,automix,playlist,equalizer,USB,beatmatch
+decks,mixer,beatmatch,phrasing,hot cues,loops,crossfader,tempo,USB,playlist,beatgrid,waveform,vinyl

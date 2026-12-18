@@ -72,12 +72,12 @@ component PrivacyText inherits VerticalLayout {
     callback open-privacy();
     in property <bool> compact;
     spacing: root.compact ? 6px : 10px;
-    Text { text: "FR-OS   /   Privacy"; font-size: 19px; font-weight: 700; color: #fff; }
+    Text { text: "FR-AZ   /   Privacy"; font-size: 19px; font-weight: 700; color: #fff; }
     for section in [
         "Your library, cue points, settings, audio analysis and separated stems stay on your device or in folders you choose. Your storage provider may sync those folders.",
         "Library Link sends pairing and file requests to the computer you choose on your local network. Disconnect when finished and remove downloaded copies or exports in Files.",
         "Optional service pages, audio links and model downloads connect to their respective hosts. Those hosts receive normal connection information, including your IP address. The browser sends searches to the selected provider.",
-        "FR-OS has no ad tracking or analytics SDK. To delete app data, delete the app. Copies outside the app and any backups need to be deleted separately.",
+        "FR-AZ has no ad tracking or analytics SDK. To delete app data, delete the app. Copies outside the app and any backups need to be deleted separately.",
     ]: Text {
         text: section; wrap: word-wrap; color: #cad6e1; font-size: root.compact ? 13px : 16px;
     }
@@ -211,7 +211,7 @@ export component Settings inherits Rectangle {
                             ? "Wait for the entire track so you can jump to any cue."
                             : "Use stems as sections finish. Seeking ahead can bring back the full mix.")
                         : root.cpu-stems ? "Slower backup if drums or bass are missing on Auto."
-                            : "FR-OS checks the GPU result and retries on the CPU if needed.";
+                            : "FR-AZ checks the GPU result and retries on the CPU if needed.";
                 }
             }
             Rectangle { vertical-stretch: 1; }

@@ -77,7 +77,7 @@ export component StemWaiting inherits Rectangle {
         }
         if root.loaded: Text {
             color: #bcc8d3; font-size: 12px; horizontal-alignment: center;
-            text: root.info.stem-preparing ? "Original mix · Keep FR-OS open"
+            text: root.info.stem-preparing ? "Original mix · Keep FR-AZ open"
                 : root.retry ? root.info.stem-status
                 : root.hardware ? "FX1 Bass + Drums  ·  FX2 Instruments  ·  FX3 Vocals  ·  TAP All"
                 : root.busy ? "Vocals · Instruments · Bass · Drums" : "Vocals · Instruments · Bass · Drums";

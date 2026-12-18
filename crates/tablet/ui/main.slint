@@ -1,4 +1,4 @@
-// FR-OS for iPad and iPhone. Two active players follow the hardware layers, with
+// FR-AZ for iPad and iPhone. Two active players follow the hardware layers, with
 // optional four-channel stacking, a full-screen browser and touch transports.
 import { RxBeatFx, RxFxBar } from "rx-effects.slint";
 import { RxTimer } from "rx-time.slint";
@@ -1654,7 +1654,7 @@ component Transport inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "FR-OS Tablet";
+    title: "FR-AZ Tablet";
     background: #000;
     default-font-family: Theme.font-family;
     preferred-width: 1194px;
@@ -1851,7 +1851,7 @@ export component AppWindow inherits Window {
             Rectangle {
                 width: min(138px, root.usable-w * 0.102);
                 RxLabel {
-                    text: root.panel == 3 ? "FR-OS" : root.phone ? "◀  WAVE" : "◀  WAVEFORM";
+                    text: root.panel == 3 ? "FR-AZ" : root.phone ? "◀  WAVE" : "◀  WAVEFORM";
                     font-family: root.panel == 3 ? Theme.brand-font : Theme.font-family;
                     font-size: root.panel == 3 ? (root.phone ? 15px : 21px) : root.phone ? 11px : 14px;
                     color: root.panel == 3 ? white : #59bfff;
@@ -2281,7 +2281,7 @@ export component AppWindow inherits Window {
                     text: hq-body.changed-track ? "Track changed. Choose HQ again on the new track."
                         : (hq-body.problem != "" ? hq-body.problem + " " : "")
                         + (root.hq-needs-download
-                        ? "Download HQ stems models once (up to 540 MB). Use Wi-Fi. Your song keeps playing while FR-OS separates it on this device."
+                        ? "Download HQ stems models once (up to 540 MB). Use Wi-Fi. Your song keeps playing while FR-AZ separates it on this device."
                         : "Your original track stays available while HQ prepares.");
                 }
                 HorizontalLayout {

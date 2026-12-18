@@ -367,7 +367,7 @@ pub(super) fn plan(set: &Set) -> Result<Plan> {
     let location = if external {
         format!("USB {target}")
     } else {
-        "Files / FR-OS / DJ USB Exports".into()
+        "Files / FR-AZ / DJ USB Exports".into()
     };
     let message = format!(
         "{operation}\n{location} · {n} files · allow {} MB · {}\n{}",
@@ -617,7 +617,7 @@ fn prepare(set: &Set, stage: &Path, stop: &AtomicBool, notify: Notify) -> Result
     } else {
         let options = Options {
             root: stage.into(),
-            name: "FR-OS".into(),
+            name: "FR-AZ".into(),
             device_library: matches!(set.format, 0 | 1),
             one_library: matches!(set.format, 0 | 2),
             engine_dj: set.format == 3,
@@ -655,6 +655,7 @@ fn prepare(set: &Set, stage: &Path, stop: &AtomicBool, notify: Notify) -> Result
     // Stream one row at a time. A whole set of JSON waveform values can
     // otherwise exceed an iPhone's memory budget before it reaches disk.
     let mut manifest = if set.portable {
+        // Keep portable libraries readable by earlier versions and the desktop importer.
         let folder = stage.join("FR-OS");
         fs::create_dir(&folder)?;
         let mut writer = io::BufWriter::new(File::create_new(folder.join("library.json"))?);
@@ -682,7 +683,7 @@ fn prepare(set: &Set, stage: &Path, stop: &AtomicBool, notify: Notify) -> Result
     }
     if set.m3u {
         fs::write(
-            stage.join("FR-OS Set.m3u8"),
+            stage.join("FR-AZ Set.m3u8"),
             format!("#EXTM3U\n{}\n", paths.join("\n")),
         )?;
     }
@@ -933,7 +934,7 @@ pub(super) fn smoke() -> Result<String> {
     let (files, _, side) = folder::audio_files(tmp.path());
     let scan = portable::read(tmp.path(), &files, &side);
     if scan.portable.len() != 1 || scan.rekordbox.is_empty() || scan.local.is_empty() {
-        return Err("FR-OS round trip failed".into());
+        return Err("FR-AZ round trip failed".into());
     }
     archive(tmp.path(), &tmp.path().with_extension("zip"), &stop)?;
     fs::remove_file(tmp.path().with_extension("zip"))?;

@@ -1,4 +1,4 @@
-"""Synthesize two original instrumental sets for FR-OS reviewer access and screenshots.
+"""Synthesize two original instrumental sets for FR-AZ reviewer access and screenshots.
 
 Run with a destination directory and the same NumPy and Mutagen used by the
 Mac preparation companion. No recorded music, external samples or network.
@@ -196,7 +196,7 @@ def write(directory):
             target.writeframes(frames.tobytes())
         song = WAVE(path)
         song.add_tags()
-        for tag, value in ((TIT2, title), (TPE1, "FR-OS Sessions"), (TALB, "Line Check"),
+        for tag, value in ((TIT2, title), (TPE1, "FR-AZ Sessions"), (TALB, "Line Check"),
                            (TBPM, str(BPM[style])), (TKEY, KEYS[style]), (TCON, "House"),
                            (TRCK, str(style+1))):
             song.tags.add(tag(encoding=3, text=value))

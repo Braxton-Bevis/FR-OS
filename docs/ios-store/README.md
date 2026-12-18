@@ -1,6 +1,6 @@
-# FR-OS · App Store preparation
+# FR-AZ · App Store preparation
 
-**Draft for English (U.S.).** The store text lives in this directory. Changes here do not sync automatically to Apple. Keep the beta private until the owner separately authorizes public submission. A review-ready release needs its own distribution archive. Internal-only builds cannot become the public release.
+**Version 1.0.1 in English (U.S.).** The store text lives in this directory. Changes here do not sync automatically to Apple. Keep the beta private until the owner separately authorizes public submission. A review-ready release needs its own distribution archive. Internal-only builds cannot become the public release.
 
 ## Listing fields
 
@@ -8,15 +8,15 @@ Use the text inside each linked file, excluding its trailing newline. The limits
 
 | Field | Proposed entry | Usage | Apple limit |
 |---|---|---:|---:|
-| Name | FR-OS | 5 characters | 2–30 characters |
-| Subtitle | [Mix tracks and prep DJ sets](subtitle.txt) | 27 characters | 30 characters |
-| Promotional text | [Transition and set preparation](promotional-text.txt) | 127 characters | 170 characters |
-| Description | [Customer description](description.txt) | 1,190 characters | 4,000 characters, plain text |
-| Keywords | [English search terms](keywords.txt) | 92 UTF-8 bytes | 100 bytes, each keyword longer than two characters |
-| Review notes | [Private review walkthrough](review-notes.txt) | 2,708 UTF-8 bytes | 4,000 bytes |
-| What's New | Omit on the first public release | — | 4,000 characters on updates |
+| Name | FR-AZ | 5 characters | 2–30 characters |
+| Subtitle | [Standalone DJ practice](subtitle.txt) | 22 characters | 30 characters |
+| Promotional text | [Transition and set preparation](promotional-text.txt) | 137 characters | 170 characters |
+| Description | [Customer description](description.txt) | 1,183 characters | 4,000 characters, plain text |
+| Keywords | [English search terms](keywords.txt) | 99 UTF-8 bytes | 100 bytes, each keyword longer than two characters |
+| Review notes | [Private review walkthrough](review-notes.txt) | 3,275 UTF-8 bytes | 4,000 bytes |
+| What's New | [Update notes](whats-new.txt) | 377 characters | 4,000 characters on updates |
 
-The title reflects the existing app record. Keep the target's bundle ID and SKU unchanged. Match the public version to the signed archive selected for submission. A fresh review contact belongs in Apple’s private fields.
+FR-AZ is the display name for the update to FR-OS 1.0. The iOS bundle identifier remains `FR-OS`. Keep the target's bundle ID and SKU unchanged. Match the public version to the signed archive selected for submission. A fresh review contact belongs in Apple’s private fields.
 
 ## Distribution settings and final checks
 
@@ -28,8 +28,8 @@ The title reflects the existing app record. Keep the target's bundle ID and SKU 
 | Secondary category | Leave blank |
 | Price | Free, US$0.00 |
 | Storefronts | Select United States only |
-| Release | Manual after review, subject to owner approval |
-| FR-OS sign-in | No account required for mixing or local preparation |
+| Release | Automatic after App Review approval |
+| FR-AZ sign-in | No account required for mixing or local preparation |
 | In-app purchases | None in the audited mobile target |
 
 Verify the [target configuration](../../crates/tablet/ios/project.yml), [category](https://developer.apple.com/app-store/categories/), [price](https://developer.apple.com/help/app-store-connect/manage-app-pricing/set-a-price/) and [availability](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/) in the actual record. United States availability describes the selected App Store storefront. Creation of a new listing or a paid license is outside this draft.

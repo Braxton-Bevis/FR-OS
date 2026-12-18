@@ -133,7 +133,7 @@ impl Pending {
                 }
             }
             Err(mpsc::TryRecvError::Empty) => Ok(false),
-            Err(_) => Err("The audio worker stopped. Reopen FR-OS and try again."),
+            Err(_) => Err("The audio worker stopped. Reopen FR-AZ and try again."),
         }
     }
 }
