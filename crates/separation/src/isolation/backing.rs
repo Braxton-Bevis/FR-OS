@@ -39,10 +39,15 @@ fn normalization([l, r]: [&[f32]; 2]) -> Result<(f32, f32), String> {
 /// prediction reconstructs perfectly by sending the entire mix to Other.
 /// Raw source estimates need not sum exactly. Give them 6 dB of latitude,
 /// including centered tail padding, and allow truly silent input.
-fn check_estimates(input: &Stereo, prediction: &[Stem]) -> Result<(), String> {
+fn check_estimates(input: [&[f32]; 2], prediction: &[Stem]) -> Result<(), String> {
     let [d, b, m, v] = prediction else {
         return Err("Invalid HTDemucs source count".into());
     };
+    if prediction.iter().zip(HTDEMUCS.stems).any(|(s, id)| {
+        s.id != *id || s.left.len() != input[0].len() || s.right.len() != input[1].len()
+    }) {
+        return Err("Unexpected HTDemucs output shape or order".into());
+    }
     let mut energy = 0.0f64;
     let mut error = 0.0f64;
     for (x, drums, bass, music, vocals) in [
@@ -71,6 +76,9 @@ pub const CHECK_RHYTHM: &str = "Verify nearly silent drums and bass on CPU";
 impl SegmentNet for CheckedGpu<'_> {
     fn separate_segment(&self, left: &[f32], right: &[f32]) -> Result<Vec<Stem>, String> {
         let parts = self.0.separate_segment(left, right)?;
+        // Detect damaged GPU tensors here so the caller can retry just
+        // this window before any samples enter the overlap accumulator.
+        check_estimates([left, right], &parts)?;
         if let [d, b, _, _] = &parts[..] {
             let power =
                 |channel: &[f32]| channel.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
@@ -105,15 +113,7 @@ fn append(
         x
     });
     let prediction = net.separate_segment(&input[0], &input[1])?;
-    if prediction.len() != 4
-        || prediction
-            .iter()
-            .zip(HTDEMUCS.stems)
-            .any(|(s, id)| s.id != *id || s.left.len() != WINDOW || s.right.len() != WINDOW)
-    {
-        return Err("Unexpected HTDemucs output shape or order".into());
-    }
-    check_estimates(&input, &prediction)?;
+    check_estimates([&input[0], &input[1]], &prediction)?;
     let overlap = if start == 0 {
         0
     } else {

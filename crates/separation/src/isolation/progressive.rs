@@ -82,8 +82,16 @@ impl Plan {
     }
 }
 
-/// `ready` receives disjoint, immutable intervals at 44.1 kHz. It can
-/// update the playhead for the next iteration, using the same time base.
+/// Only Ready exposes audio. Loading and vocal milestones can advance
+/// progress while the first HTDemucs prediction is still pending.
+pub enum Stage<'a> {
+    Loaded,
+    Vocals(usize, usize),
+    Ready(Range<usize>, &'a Parts, usize, usize),
+}
+
+/// Ready receives disjoint, immutable intervals at 44.1 kHz. Return the
+/// playhead for the next iteration, using the same time base.
 pub fn separate(
     weights: &Path,
     net: &dyn SegmentNet,
@@ -91,16 +99,17 @@ pub fn separate(
     from: usize,
     studio: bool,
     keep: &dyn Fn() -> bool,
-    ready: impl FnMut(Range<usize>, &Parts, usize, usize) -> Result<usize, String>,
+    mut report: impl FnMut(Stage<'_>) -> Result<usize, String>,
 ) -> Result<Parts, String> {
     check(keep)?;
     let mut model = open(weights)?;
     let mut work = Workspace::new()?;
-    render(
+    report(Stage::Loaded)?;
+    render_watched(
         mix,
         from,
         keep,
-        ready,
+        report,
         |ch| {
             blend_in(&mut work, ch, &mut |_, _| {}, keep, |x, y| {
                 model.predict(x, y)
@@ -111,11 +120,35 @@ pub fn separate(
     )
 }
 
+#[cfg(test)]
 pub(super) fn render(
+    mix: [&[f32]; 2],
+    at: usize,
+    keep: &dyn Fn() -> bool,
+    mut ready: impl FnMut(Range<usize>, &Parts, usize, usize) -> Result<usize, String>,
+    vocal: impl FnMut([&[f32]; 2]) -> Result<Stereo, String>,
+    net: &dyn SegmentNet,
+    studio: bool,
+) -> Result<Parts, String> {
+    render_watched(
+        mix,
+        at,
+        keep,
+        |stage| match stage {
+            Stage::Ready(span, parts, step, count) => ready(span, parts, step, count),
+            _ => Ok(at),
+        },
+        vocal,
+        net,
+        studio,
+    )
+}
+
+pub(super) fn render_watched(
     mix: [&[f32]; 2],
     mut at: usize,
     keep: &dyn Fn() -> bool,
-    mut ready: impl FnMut(Range<usize>, &Parts, usize, usize) -> Result<usize, String>,
+    mut report: impl FnMut(Stage<'_>) -> Result<usize, String>,
     mut vocal: impl FnMut([&[f32]; 2]) -> Result<Stereo, String>,
     net: &dyn SegmentNet,
     studio: bool,
@@ -144,6 +177,8 @@ pub(super) fn render(
             .min(n.saturating_sub(BLOCK));
         let mut voice = vocal(mix.map(|ch| &ch[a..(a + BLOCK).min(n)]))?;
         check(keep)?;
+        report(Stage::Vocals(step, count))?;
+        check(keep)?;
         let mut backing = [zeros(WINDOW)?, zeros(WINDOW)?];
         for ((dest, original), v) in backing.iter_mut().zip(mix).zip(&mut voice) {
             let trim = pos - a;
@@ -163,7 +198,7 @@ pub(super) fn render(
             return Err("Nonfinite HQ prediction".into());
         }
         let stable = plan.add(i, &mut output, parts, &ramp);
-        at = ready(stable, &output, step, count)?;
+        at = report(Stage::Ready(stable, &output, step, count))?;
     }
     check(keep)?;
     Ok(output)

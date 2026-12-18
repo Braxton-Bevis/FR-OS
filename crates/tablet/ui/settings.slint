@@ -1,6 +1,7 @@
 // All changes go through the same registry used by MIDI and the mixer.
 import { Theme } from "../../app/ui/theme.slint";
 import { Controls } from "../../app/ui/controls.slint";
+import { ProducerOptions } from "producer.slint";
 import { Segments } from "panels.slint";
 
 component Label inherits Text {
@@ -12,15 +13,19 @@ component Label inherits Text {
 }
 
 component WaveOptions inherits Rectangle {
+    in property <int> head-position;
+    in property <bool> compact-four;
+    in property <int> zoom;
+    callback display-changed(int,bool,int);
     in property <bool> show-set-timer;
     callback pick-set-timer(bool);
     in property <int> style;
     in property <int> palette;
     callback pick(int, int);
     in property <bool> compact;
-    property <[string]> names: ["Warm", "Spectrum", "Neon", "Classic", "RGB bands", "Glacier", "Lilac", "Blue", "Silver"];
-    property <[color]> bass: [#c8372d,#e8322a,#245aff,#00bfff,#e8322a,#1752ee,#645689,#00488c,#6f757c];
-    property <[color]> mid: [#f0a830,#3cd25a,#00dabc,#ffa400,#3cd25a,#00dee5,#b69cff,#0082ff,#c9d5e2];
+    property <[string]> names: ["Warm", "Spectrum", "Neon", "AZ", "RGB bands", "Glacier", "Lilac", "Blue", "Silver"];
+    property <[color]> bass: [#c8372d,#e8322a,#245aff,#0055e1,#e8322a,#1752ee,#645689,#00488c,#6f757c];
+    property <[color]> mid: [#f0a830,#3cd25a,#00dabc,#ffa600,#3cd25a,#00dee5,#b69cff,#0082ff,#c9d5e2];
     property <[color]> top: [#b4e4ff,#3c82ff,#ff53d0,#fff,#3c82ff,#fff,#f4f0ff,#d9ecff,#f7f9fb];
     VerticalLayout {
         spacing: root.compact ? 5px : 12px;
@@ -59,11 +64,20 @@ component WaveOptions inherits Rectangle {
                 picked(i) => { root.pick-set-timer(i == 1); }
             }
         }
-        Text {
-            height: root.compact ? 27px : 36px;
-            text: "Low   /   Mid   /   High     ·     Applies to decks, overviews and track previews";
-            font-size: root.compact ? 12px : 15px; color: #b2c6d6;
-            horizontal-alignment: center; vertical-alignment: center;
+        HorizontalLayout {
+            height: root.compact ? 32px : 40px; spacing: 6px;
+            Text { text:"PLAYHEAD"; color: #c8cfd8; font-size: root.compact ? 12px : 14px; vertical-alignment: center; }
+            Segments { choices: ["25%","30%","50%"]; chosen: root.head-position; height: root.compact ? 32px : 40px;
+                picked(n) => { root.display-changed(n,root.compact-four,root.zoom); } }
+            Text { text:"4 DECK"; color: #c8cfd8; font-size: 13px; vertical-alignment: center; }
+            Segments { choices: ["Overview","Stack"]; chosen: root.compact-four ? 0 : 1; height: root.compact ? 32px : 40px;
+                picked(n) => { root.display-changed(root.head-position,n==0,root.zoom); } }
+        }
+        HorizontalLayout {
+            height: root.compact ? 32px : 40px; spacing: 12px;
+            Text { text:"ZOOM  /  BARS"; color: #c8cfd8; font-size: root.compact ? 12px : 14px; vertical-alignment: center; }
+            Segments { choices: ["1","2","4","8","16"]; chosen: root.zoom; height: root.compact ? 32px : 40px;
+                picked(n) => { root.display-changed(root.head-position,root.compact-four,n); } }
         }
     }
 }
@@ -107,6 +121,7 @@ export component Settings inherits Rectangle {
     in property <bool> cpu-stems;
     callback pick-stems(int, bool, bool);
 
+    in property <[string]> stem-lines;
     in property <int> wave-style;
     in property <int> wave-palette;
     callback wave-look(int, int);
@@ -126,6 +141,10 @@ export component Settings inherits Rectangle {
     callback set-crossfader-reverse(bool);
     callback set-tempo-inverted(bool);
     callback set-tempo-range(int);
+    in property <int> head-position;
+    in property <bool> compact-four;
+    in property <int> zoom;
+    callback display-changed(int,bool,int);
     in property <bool> show-set-timer;
     callback pick-set-timer(bool);
     callback set-load-faded(bool);
@@ -164,8 +183,8 @@ export component Settings inherits Rectangle {
             if !root.compact: Text { text: "SETTINGS"; color: #fff; font-weight: 700; font-size: 19px; vertical-alignment: center; }
             Segments {
                 height: root.compact ? 34px : 42px;
-                choices: root.mobile-stems ? [root.compact ? "Audio" : "Audio & decks", "Waveform", "Stems", "Privacy"]
-                    : ["Audio & decks", "Waveform", "Privacy"];
+                choices: root.mobile-stems ? [root.compact ? "Audio" : "Audio & decks", "Waveform", "Stems", "Privacy", "Producer"]
+                    : ["Audio & decks", "Waveform", "Privacy", "Producer"];
                 chosen: root.page;
                 picked(i) => { root.page = i; }
             }
@@ -178,17 +197,22 @@ export component Settings inherits Rectangle {
             }
         }
         Rectangle { height: 1px; background: #3a4350; }
+        if root.page == (root.mobile-stems ? 4 : 3): ProducerOptions {
+            compact: root.compact; vertical-stretch: 1; pairs: root.pairs; master: root.master; phones: root.phones-pair;
+        }
         if root.page == 1: WaveOptions {
             compact: root.compact;
             vertical-stretch: 1;
             show-set-timer: root.show-set-timer;
             pick-set-timer(on) => { root.pick-set-timer(on); }
+            head-position: root.head-position; compact-four: root.compact-four; zoom: root.zoom;
+            display-changed(h,c,z) => { root.display-changed(h,c,z); }
             style: root.wave-style; palette: root.wave-palette;
             pick(style, palette) => { root.wave-look(style, palette); }
         }
         if root.page == 2 && root.mobile-stems: VerticalLayout {
             vertical-stretch: 1;
-            spacing: root.compact ? 8px : 24px;
+            spacing: root.compact ? 4px : 13px;
             for option[i] in ["SEPARATION QUALITY", "ENABLE STEM BUTTONS", "DRUMS & BASS PROCESSING"]: VerticalLayout {
                 spacing: root.compact ? 3px : 9px;
                 Label { compact: root.compact; text: option; }
@@ -210,11 +234,19 @@ export component Settings inherits Rectangle {
                         : i == 1 ? (root.whole-stems
                             ? "Wait for the entire track so you can jump to any cue."
                             : "Use stems as sections finish. Seeking ahead can bring back the full mix.")
-                        : root.cpu-stems ? "Slower backup if drums or bass are missing on Auto."
-                            : "FR-AZ checks the GPU result and retries on the CPU if needed.";
+                        : root.cpu-stems ? "Uses CPU for drums and bass. Vocals still use Metal."
+                            : "Use CPU here if Auto stalls or the screen flashes.";
                 }
             }
             Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 5px; height: root.compact ? 28px : 45px;
+                for txt in root.stem-lines: Rectangle {
+                    background: #0a1018; horizontal-stretch: 1;
+                    Text { x: 7px; width: parent.width - 14px; text: txt; color: #81c5ff; vertical-alignment: center;
+                        font-size: root.compact ? 11px : 14px; wrap: word-wrap; overflow: elide; }
+                }
+            }
             Text {
                 text: "Load or reload a track to apply these settings.";
                 color: #71c7ff; font-size: root.compact ? 12px : 15px; wrap: word-wrap;

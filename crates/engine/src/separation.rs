@@ -109,10 +109,26 @@ pub fn models_dir() -> Option<PathBuf> {
     }
 }
 
+/// Byte counts of the two pinned iOS HQ tensors, also used when a download
+/// response has no Content-Length. The SHA-256 check still applies.
+pub fn model_size(name: &str) -> Option<u64> {
+    match name {
+        MEL_ROFORMER => Some(456_483_463),
+        HTDEMUCS => Some(84_030_696),
+        _ => None,
+    }
+}
+
 /// The model file `name`, if it has been downloaded.
 pub fn model(name: &str) -> Option<PathBuf> {
     let p = models_dir()?.join(name);
-    p.is_file().then_some(p)
+    let meta = p.metadata().ok()?;
+    // Ignore a truncated cache entry. model_or_fetch will only replace it
+    // after the freshly staged file passes the download's checksum check.
+    if cfg!(target_os = "ios") && model_size(name).is_some_and(|n| n != meta.len()) {
+        return None;
+    }
+    meta.is_file().then_some(p)
 }
 
 /// Whether loaded tracks are separated with Spleeter (Settings › Analysis ›

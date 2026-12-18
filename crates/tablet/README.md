@@ -1,5 +1,11 @@
 # FR-AZ on iPhone and iPad
 
+## Development version
+
+[Producer Mode](../../docs/producer-mode.md) is off by default. Choose **Menu → Producer → On** to try the keyboard, live loops, sampler and dedicated talkbox send. See the [Launchkey mappings](../../docs/producer-midi.md) and [loop guide](../../docs/producer-looper.md). The development version also adds per-deck stem diagnostics, a selectable playhead and a four-deck overview. On iPad, **Menu → Waveform → 4 Deck → Stack** restores the four scrolling rows. These changes are local and do not change installed build 16.
+
+## Build 16 baseline
+
 FR-AZ 1.0.1 (16) runs openDJ on iPhone and iPad in landscape. Local playback
 works without a PC. The **2 CH** view opens with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.

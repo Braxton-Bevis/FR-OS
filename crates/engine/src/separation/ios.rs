@@ -1,6 +1,7 @@
 //! On supported devices each complete HQ section can play during separation.
 //! HTDemucs sees the vocal-reduced mix and never replaces the vocal estimate.
 
+use std::cell::{Cell, OnceCell};
 use std::path::Path;
 use std::sync::{atomic::Ordering, Arc};
 
@@ -27,6 +28,12 @@ unsafe extern "C" {
     fn fr_available_memory() -> u64;
 }
 
+fn available_memory() -> u64 {
+    // SAFETY: no pointers cross the bundled native memory query. Simulator
+    // returns u64::MAX because it does not expose an app memory budget.
+    unsafe { fr_available_memory() }
+}
+
 fn check_memory(samples: usize, original_samples: usize) -> Result<(), String> {
     // Backing, vocals, drums and bass at stereo fp32. The HT overlap and
     // projection scratch now have fixed sizes. Also account for the
@@ -39,9 +46,7 @@ fn check_memory(samples: usize, original_samples: usize) -> Result<(), String> {
         .saturating_mul(16)
         .saturating_add(model_frames.saturating_mul(16));
     let needed = work.max(resampling).saturating_add(1100 * MIB);
-    // SAFETY: the bundled bridge takes no arguments, owns no Rust memory
-    // and returns UINT64_MAX if this device cannot provide an estimate.
-    let available = unsafe { fr_available_memory() };
+    let available = available_memory();
     if available < needed {
         return Err(format!(
             "HQ needs more memory ({} MiB free, ~{} needed). Unload other decks and retry.",
@@ -50,6 +55,16 @@ fn check_memory(samples: usize, original_samples: usize) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn fits_both_models(available: u64, samples: usize, source: usize) -> bool {
+    // The cue-first path keeps the 32-byte model-rate working set plus
+    // 20-byte live stem frames. Unknown memory allows sequential use only.
+    let extra = (samples as u64)
+        .saturating_mul(32)
+        .saturating_add((source as u64).saturating_mul(20))
+        .saturating_add(1250 << 20);
+    available != u64::MAX && available >= extra
 }
 
 fn check_job(keep_going: &dyn Fn() -> bool) -> Result<(), String> {
@@ -82,33 +97,71 @@ fn cpu_backing(weights: &Path) -> Result<HtDemucs<Cpu>, String> {
     HtDemucs::<Cpu>::load(&bytes, &Default::default())
 }
 
-/// On a roomy device verify just the suspect 7.8-second window. Replaying
-/// the whole job would also redo the (independent) Kim vocal pass and any
-/// windows already checked. Keep only one CPU model for this job.
-struct CheckedMetal<'a> {
-    net: &'a dyn SegmentNet,
+/// Load the backing engine only once the first vocal window is complete.
+/// A GPU failure is isolated to the exact HTDemucs segment, so a retry
+/// never replays vocal inference, overlap history or earlier publications.
+struct Backing<'a> {
     weights: &'a Path,
-    fallback: std::cell::OnceCell<HtDemucs<Cpu>>,
     keep: &'a dyn Fn() -> bool,
+    metal: Cell<bool>,
+    cpu: OnceCell<HtDemucs<Cpu>>,
 }
 
-impl SegmentNet for CheckedMetal<'_> {
+impl Backing<'_> {
+    fn retire_metal(&self) {
+        if !self.metal.replace(false) {
+            return;
+        }
+        let model = GPU_MODEL.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(model) = model {
+            // The CubeCL server outlives this job. Reclaim its pooled pages
+            // before allocating CPU weights or starting another track.
+            if let Err(error) = caught(|| {
+                drop(model);
+                let device = Default::default();
+                Gpu::sync(&device).map_err(|e| e.to_string())?;
+                Gpu::memory_cleanup(&device);
+                Ok(())
+            }) {
+                GPU_FAILED.store(true, Ordering::Relaxed);
+                eprintln!("HTDemucs Metal cleanup failed: {error}");
+            }
+        }
+    }
+}
+
+impl SegmentNet for Backing<'_> {
     fn separate_segment(&self, l: &[f32], r: &[f32]) -> Result<Vec<Stem>, String> {
-        let result = isolation::CheckedGpu(self.net).separate_segment(l, r);
-        if !matches!(&result, Err(e) if e == isolation::CHECK_RHYTHM) {
-            return result;
+        check_job(self.keep)?;
+        if self.metal.get() {
+            let result = caught(|| {
+                with_gpu_model(self.weights, |net| {
+                    isolation::CheckedGpu(net).separate_segment(l, r)
+                })
+            });
+            match result {
+                Ok(parts) => return Ok(parts),
+                Err(e) => {
+                    check_job(self.keep)?;
+                    if e == isolation::CHECK_RHYTHM {
+                        // A genuine quiet intro is possible. Verify it without
+                        // keeping two backing models on a tight memory budget.
+                        if !(2 << 30..u64::MAX).contains(&available_memory()) {
+                            self.retire_metal();
+                        }
+                    } else {
+                        GPU_FAILED.store(true, Ordering::Relaxed);
+                        self.retire_metal();
+                    }
+                    eprintln!("HTDemucs: {e}. Retrying this section on CPU.");
+                }
+            }
         }
         check_job(self.keep)?;
-        // SAFETY: no pointers cross the memory query. If the estimate
-        // is unavailable, let with_backing release Metal before retrying.
-        let free = unsafe { fr_available_memory() };
-        if free == u64::MAX || free < (2 << 30) {
-            return result;
+        if self.cpu.get().is_none() {
+            let _ = self.cpu.set(cpu_backing(self.weights)?);
         }
-        if self.fallback.get().is_none() {
-            let _ = self.fallback.set(cpu_backing(self.weights)?);
-        }
-        let cpu = self.fallback.get().ok_or("CPU check unavailable")?;
+        let cpu = self.cpu.get().ok_or("CPU backing unavailable")?;
         cpu.separate_segment(l, r)
     }
 }
@@ -116,54 +169,20 @@ impl SegmentNet for CheckedMetal<'_> {
 fn with_backing<T>(
     cpu: bool,
     weights: &Path,
-    keep_going: &dyn Fn() -> bool,
-    mut separate: impl FnMut(&dyn SegmentNet) -> Result<T, String>,
+    keep: &dyn Fn() -> bool,
+    separate: impl FnOnce(&dyn SegmentNet) -> Result<T, String>,
 ) -> Result<T, String> {
-    if !cpu && !gpu_off() {
-        let mut result = caught(|| {
-            with_gpu_model(weights, |net| {
-                separate(&CheckedMetal {
-                    net,
-                    weights,
-                    fallback: std::cell::OnceCell::new(),
-                    keep: keep_going,
-                })
-            })
-        });
-        // The next +HQ starts with a different model. Don't retain the
-        // HTDemucs weights throughout that prediction on a phone.
-        // The CubeCL server outlives a model. Return unused pooled pages
-        // after synchronization, including between consecutive tracks.
-        let model = GPU_MODEL.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(model) = model {
-            let cleanup = caught(|| {
-                drop(model);
-                let device = Default::default();
-                Gpu::sync(&device).map_err(|e| e.to_string())?;
-                Gpu::memory_cleanup(&device);
-                Ok(())
-            });
-            if let Err(e) = cleanup {
-                result = Err(e);
-            }
-        }
-        check_job(keep_going)?;
-        match result {
-            Ok(out) => {
-                eprintln!("HTDemucs backing validation complete");
-                return Ok(out);
-            }
-            Err(e) => {
-                eprintln!("HTDemucs GPU unavailable: {e}. Retrying on CPU.");
-                // A quiet intro can be legitimate. Do not blacklist the GPU
-                // for the rest of the set just because we verified this track.
-                if e != isolation::CHECK_RHYTHM {
-                    GPU_FAILED.store(true, Ordering::Relaxed);
-                }
-            }
-        }
-    }
-    separate(&cpu_backing(weights)?)
+    let net = Backing {
+        weights,
+        keep,
+        metal: Cell::new(!cpu && !gpu_off()),
+        cpu: OnceCell::new(),
+    };
+    // Also release Metal after a later vocal, cache or cancellation error.
+    let result = caught(|| separate(&net));
+    net.retire_metal();
+    check_job(keep)?;
+    result
 }
 
 /// Only the worker writes these chunks. Sharing one sparse bank between
@@ -281,23 +300,19 @@ fn prepare(
     let n = there.out_len(track.len());
     check_memory(n, track.len())?;
     check_job(keep_going)?;
+    progress(1, 100);
     let mel =
         model_or_fetch(MEL_ROFORMER, &VOCAL_MODEL).map_err(|e| format!("HQ vocal model: {e}"))?;
     check_job(keep_going)?;
+    progress(2, 100);
     let ht = model_or_fetch(HTDEMUCS, &MODELS).map_err(|e| format!("HQ backing model: {e}"))?;
     check_job(keep_going)?;
+    progress(3, 100);
     // Other decks may have loaded during the downloads.
     check_memory(n, track.len())?;
-    // For the cue-first path both models are resident. Budget for the
-    // 32-byte model-rate working set plus the 20-byte live stem frames.
-    // Keep the sequential path available for long songs and memory pressure.
-    let extra = (n as u64)
-        .saturating_mul(32)
-        .saturating_add((track.len() as u64).saturating_mul(20))
-        .saturating_add(1250 << 20);
-    // SAFETY: no arguments or borrowed data cross this boundary.
-    let can_stream =
-        n >= progressive::WINDOW && !live.is_empty() && unsafe { fr_available_memory() } >= extra;
+    let can_stream = n >= progressive::WINDOW
+        && !live.is_empty()
+        && fits_both_models(available_memory(), n, track.len());
     let back = (rate != SAMPLE_RATE).then(|| Rates::new(SAMPLE_RATE, rate));
     let mut backing = channels(track);
     if back.is_some() {
@@ -309,6 +324,8 @@ fn prepare(
     if !valid(&backing, n) {
         return Err("Invalid decoded HQ audio".into());
     }
+    check_job(keep_going)?;
+    progress(4, 100);
     if can_stream {
         let mut active = Live::new(track, live, back);
         let cursor = || {
@@ -320,11 +337,7 @@ fn prepare(
             let start = chunk.saturating_sub(SPLIT_LEAD);
             back.map_or(start, |b| b.input_for(start..start + 1, n).start)
         };
-        let mut furthest = 0;
         let [drums, bass, voice] = with_backing(track.stem_options.cpu, &ht, keep_going, |net| {
-            // The overlap history belongs to one attempt. Already published
-            // chunks remain immutable even if Metal has to retry on CPU.
-            active.spans = Stretches::default();
             progressive::separate(
                 &mel,
                 net,
@@ -332,10 +345,18 @@ fn prepare(
                 cursor(),
                 track.stem_options.studio,
                 keep_going,
-                |stable, parts, done, total| {
-                    active.publish(stable, parts, keep_going)?;
-                    furthest = furthest.max(94 * done / total);
-                    progress(furthest, 100);
+                |stage| {
+                    // Count actual work in hundredths of a percentage point.
+                    // Only Ready can attach playable audio, on either backend.
+                    let done = match stage {
+                        progressive::Stage::Loaded => 500,
+                        progressive::Stage::Vocals(i, count) => 500 + 4450 * (2 * i - 1) / count,
+                        progressive::Stage::Ready(span, parts, i, count) => {
+                            active.publish(span, parts, keep_going)?;
+                            500 + 8900 * i / count
+                        }
+                    };
+                    progress(done, 10_000);
                     Ok(cursor())
                 },
             )
@@ -356,22 +377,18 @@ fn prepare(
     let mut vocals = isolation::vocals(
         &mel,
         [&backing[0], &backing[1]],
-        &mut |done, total| progress(60 * done / total.max(1), 100),
+        &mut |done, total| progress(400 + 5600 * done / total.max(1), 10_000),
         keep_going,
     )
     .map_err(|e| format!("HQ vocals: {e}"))?;
     check_job(keep_going)?;
     remove_vocals(&mut backing, &vocals, n)?;
     let input = [backing[0].as_slice(), backing[1].as_slice()];
-    let mut furthest = 60;
     let [drums, bass] = with_backing(track.stem_options.cpu, &ht, keep_going, |net| {
         let out = isolation::rhythm(
             net,
             input,
-            &mut |done, total| {
-                furthest = furthest.max(60 + 34 * done / total.max(1));
-                progress(furthest, 100);
-            },
+            &mut |done, total| progress(6000 + 3400 * done / total.max(1), 10_000),
             keep_going,
         )?;
         if !out.iter().all(|s| valid(s, n)) {
@@ -405,6 +422,7 @@ pub(super) fn run(
         None => crate::stems::find(path),
     };
     let source = if let Some(cached) = cached {
+        progress(1, 100);
         cached
     } else {
         let track = match loaded {
@@ -428,6 +446,28 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dual_model_pass_needs_a_known_current_memory_budget() {
+        let n = 180 * 44_100;
+        let needed = (n * 52) as u64 + (1250 << 20);
+        for free in [0, needed - 1, u64::MAX] {
+            assert!(!fits_both_models(free, n, n));
+        }
+        assert!(fits_both_models(needed, n, n));
+        assert!(!fits_both_models(needed, n, n * 2));
+    }
+
+    #[test]
+    fn vocal_failure_does_not_load_or_retry_the_backing_model() {
+        let calls = Cell::new(0);
+        let result: Result<(), _> = with_backing(false, Path::new("unused"), &|| true, |_| {
+            calls.set(calls.get() + 1);
+            Err("Vocal prediction failed".into())
+        });
+        assert_eq!(calls.get(), 1);
+        assert_eq!(result.unwrap_err(), "Vocal prediction failed");
+    }
 
     #[test]
     fn backing_input_preserves_stereo_alignment_and_polarity() {

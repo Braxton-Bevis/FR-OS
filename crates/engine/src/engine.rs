@@ -669,6 +669,8 @@ pub struct Engine {
     /// effect units, joining the deck after them: one deck plays the Mixer.
     mixer_dry: Vec<[f32; 2]>,
     click_buf: Vec<Vec<f32>>,
+    #[cfg(feature = "producer")]
+    tube_buf: Vec<f32>,
     main_buf: Vec<[f32; 2]>,
     cue_buf: Vec<[f32; 2]>,
     /// Each deck's and the sampler's own output for this buffer, filled
@@ -678,6 +680,8 @@ pub struct Engine {
     /// limiter, so they stay sample-aligned with it: the last of each
     /// source's audio, the limiter's latency long.
     tap_delay: Vec<Vec<[f32; 2]>>,
+    #[cfg(feature = "producer")]
+    pub(crate) producer: crate::producer::Rack,
     samplers: Samplers,
     /// Each deck's Groove Box (playing only while `[GrooveN],enabled`),
     /// its sound for this buffer, and the gain each deck is ducked by.
@@ -1070,6 +1074,8 @@ impl Engine {
                 deck_buf: vec![vec![[0.0; 2]; BLOCK]; NUM_DECKS],
                 mixer_dry: vec![[0.0; 2]; BLOCK],
                 click_buf: vec![vec![0.0; BLOCK]; NUM_DECKS],
+                #[cfg(feature = "producer")]
+                tube_buf: vec![0.; BLOCK],
                 main_buf: vec![[0.0; 2]; BLOCK],
                 cue_buf: vec![[0.0; 2]; BLOCK],
                 tap_buf: vec![vec![[0.0; 2]; BLOCK]; TAP_SOURCES],
@@ -1080,6 +1086,8 @@ impl Engine {
                     ];
                     TAP_SOURCES
                 ],
+                #[cfg(feature = "producer")]
+                producer: crate::producer::Rack::new(sample_rate as f32),
                 samplers,
                 grooves,
                 groove_buf: vec![vec![[0.0; 2]; BLOCK]; NUM_DECKS],
@@ -2551,6 +2559,17 @@ impl Engine {
         });
         self.update_color_fx();
         self.samplers.update();
+        // Read the musical clock before the decks advance. The regular DJ
+        // path does no note processing and never reserves another deck.
+        #[cfg(feature = "producer")]
+        let producer_active = {
+            let leader = if self.producer.handle.enabled() {
+                self.leading_beat().0
+            } else {
+                None
+            };
+            self.producer.begin(leader, self.sample_rate as f32)
+        };
         self.loopers.update();
         self.preview.update();
         // Tempo-synced effects on the main mix follow the first playing deck.
@@ -3314,6 +3333,44 @@ impl Engine {
                 wave.idle();
             }
         }
+        // Read an isolated, pre-mute stem at the source position. Avoid the
+        // deck mix entirely when separation hasn't reached the playhead.
+        #[cfg(feature = "producer")]
+        let melody = if producer_active {
+            self.producer.source().checked_sub(1).and_then(|id| {
+                let i = usize::from(id / 2);
+                let d = self.decks.get(i)?;
+                let p = &plans[i];
+                if !p.moving || !d.c.play.get_bool() || p.velocity.1 <= 0. {
+                    return None;
+                }
+                let stems = d.audio.as_ref()?.stems()?;
+                let part = if id % 2 == 0 { 3 } else { 2 };
+                if stems.count() <= part || !stems.ready_at(d.pos as usize) {
+                    return None;
+                }
+                let mut weights = [0.; MAX_STEMS];
+                weights[part] = 1.;
+                // Detector sees the spinning record before the time-stretcher.
+                let shift = if p.shifted {
+                    d.c.pitch.get()
+                        - if d.c.keylock.get_bool() {
+                            12. * d.speed().max(0.01).log2()
+                        } else {
+                            0.
+                        }
+                } else {
+                    0.
+                };
+                Some((i, weights, shift.round().clamp(-48., 48.) as i16))
+            })
+        } else {
+            None
+        };
+        #[cfg(feature = "producer")]
+        if producer_active && melody.is_none() {
+            self.producer.follow(None, 0);
+        }
         for f in 0..frames {
             let r = (f + 1) as f32 / frames as f32;
             let lerp = |(a, b): (f32, f32)| a + (b - a) * r;
@@ -3327,6 +3384,21 @@ impl Engine {
                     let (v0, v1) = p.velocity;
                     // Ramp the speed across the buffer so scratching does not zip.
                     let v = v0 + (v1 - v0) * r as f64;
+                    #[cfg(feature = "producer")]
+                    if let Some((_, weights, shift)) =
+                        melody.as_ref().filter(|(deck, ..)| *deck == i)
+                    {
+                        if let Some(stems) = audio.stems() {
+                            let frame = stems.solo_blend(
+                                stems.ready_upgrade(),
+                                1.,
+                                d.pos as usize,
+                                weights,
+                            );
+                            self.producer
+                                .follow(Some((frame[0] + frame[1]) * 0.5), *shift);
+                        }
+                    }
                     let source = |pos: f64| match (p.stems, audio.stems()) {
                         (Some((from, to)), Some(stems)) => {
                             let gains = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * r);
@@ -3586,6 +3658,17 @@ impl Engine {
                 main[0] += preview[0];
                 main[1] += preview[1];
             }
+            #[cfg(feature = "producer")]
+            {
+                self.tube_buf[f] = if producer_active {
+                    let (music, carrier) = self.producer.frame();
+                    main[0] += music;
+                    main[1] += music;
+                    carrier
+                } else {
+                    0.
+                };
+            }
             let samples = self.samplers.next();
             if !external {
                 main[0] += samples[0];
@@ -3748,6 +3831,15 @@ impl Engine {
                 }
             }
             if channels >= 6 {
+                // The tablet can explicitly reserve the otherwise unused
+                // booth bus as an isolated carrier. Never mirror DJ audio
+                // to that route, even with no key held or on panic.
+                #[cfg(feature = "producer")]
+                let booth = if self.producer.reserved {
+                    [self.tube_buf[f]; 2]
+                } else {
+                    booth
+                };
                 o[4] = booth[0];
                 o[5] = booth[1];
             }

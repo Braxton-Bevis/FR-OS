@@ -344,6 +344,49 @@ mod progressive_render {
     }
 
     #[test]
+    fn vocal_milestones_precede_readiness_and_can_cancel_before_backing() {
+        use super::progressive::{render_watched, Stage};
+        let x = signal(WINDOW + 1, 8);
+        let mut steps = Vec::new();
+        let result = render_watched(
+            [&x; 2],
+            0,
+            &|| true,
+            |stage| {
+                match stage {
+                    Stage::Vocals(i, count) => steps.push((i, count, false)),
+                    Stage::Ready(_, _, i, count) => steps.push((i, count, true)),
+                    Stage::Loaded => unreachable!(),
+                }
+                Ok(0)
+            },
+            voice,
+            &TestNet,
+            true,
+        );
+        assert!(result.is_ok());
+        assert_eq!(
+            steps,
+            [(1, 2, false), (1, 2, true), (2, 2, false), (2, 2, true)]
+        );
+        let active = Cell::new(true);
+        let cancelled = render_watched(
+            [&x; 2],
+            0,
+            &|| active.get(),
+            |stage| {
+                assert!(matches!(stage, Stage::Vocals(1, 2)));
+                active.set(false);
+                Ok(0)
+            },
+            voice,
+            &TestNet,
+            false,
+        );
+        assert_eq!(cancelled.unwrap_err(), STOPPED);
+    }
+
+    #[test]
     fn cancelled_or_invalid_windows_never_publish_stale_audio() {
         let x = signal(WINDOW + 1, 3);
         for mix in [[&x[..WINDOW - 1]; 2], [&x[..], &x[..WINDOW]]] {
@@ -413,6 +456,12 @@ fn broken_backing_cannot_publish_an_instruments_only_window() {
     }
     let n = progressive::WINDOW;
     let input = signal(n, 13);
+    use crate::htdemucs::SegmentNet;
+    // A bad Metal prediction must be caught before the worker decides
+    // whether to use the CPU, not just after the fallback opportunity.
+    assert!(
+        matches!(CheckedGpu(&Empty).separate_segment(&input, &input), Err(e) if e.contains("reconstruction"))
+    );
     let mut published = false;
     let result = progressive::render(
         [&input; 2],

@@ -19,15 +19,21 @@ using Command = id<MTLCommandBuffer>;
 using Params = simd_uint4;
 static constexpr int frames=801, bins=1025, bands=60, hidden=384;
 static constexpr size_t samples=frames*bins*4;
-static constexpr int maxRows=3600;
+// Keep the attention batches short on the same GPU that displays the decks.
+// These axes consist of independent matrices. Smaller batches use less
+// scratch without changing sequence length, model weights or audio overlap.
+static constexpr unsigned timeBatch=2, frequencyBatch=40, paddedFrames=804;
+static constexpr int maxRows=frequencyBatch*bands;
+static_assert(maxRows>=timeBatch*paddedFrames);
 static const char *shader =
 #include "kernels.h"
 ;
 
 extern "C" uint64_t fr_available_memory() {
-#if TARGET_OS_IOS
-    auto n=os_proc_available_memory();
-    return n ? n : UINT64_MAX;
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR
+    // Zero on a device can mean the process is already over its dirty
+    // memory limit. Do not turn that into permission to load both models.
+    return os_proc_available_memory();
 #else
     return UINT64_MAX;
 #endif
@@ -112,11 +118,15 @@ struct Model {
                 NSArray *range=entry[@"data_offsets"];
                 size_t lo=[range[0] unsignedLongValue],hi=[range[1] unsignedLongValue];
                 require(lo<hi && hi<=data.length-len-8 && !(lo&1) && !(hi&1),name);
-                const uint16_t *src=(const uint16_t *)(raw+8+len+lo);
+                // The pinned file has an odd length. Read BF16 words safely
+                // even when the JSON header leaves their base unaligned.
+                const char *src=raw+8+len+lo;
                 Buf buffer=bytes(hi-lo);
                 __fp16 *dst=(__fp16 *)buffer.contents;
                 for (size_t i=0;i<(hi-lo)/2;++i) {
-                    uint32_t bits=uint32_t(src[i])<<16;
+                    uint16_t bf;
+                    memcpy(&bf,src+2*i,2);
+                    uint32_t bits=uint32_t(bf)<<16;
                     float f;
                     memcpy(&f,&bits,4);
                     dst[i]=f;
@@ -145,12 +155,12 @@ struct Model {
         h=halves(bands*frames*hidden);
         h2=halves(bands*frames*hidden);
         x=halves(maxRows*hidden); y=halves(maxRows*hidden);
-        tmp=halves(maxRows*512);
+        tmp=halves(std::max(maxRows*512,frames*1536));
         ff=halves(maxRows*1536);
         gate=halves(maxRows*8);
         q=halves(maxRows*512); k=halves(maxRows*512);
         v=halves(maxRows*512); att=halves(maxRows*512);
-        scores=halves(3*8*804*804);
+        scores=halves(8*std::max(timeBatch*paddedFrames*paddedFrames,frequencyBatch*bands*bands));
         auto angle=(float*)rotations.contents;
         for(int t=0;t<frames;++t) for(int d=0;d<32;++d) {
             double a=t*pow(10000.,-d/32.);
@@ -220,7 +230,7 @@ struct Model {
         NSString *a=[prefix stringByAppendingString:@".layers.0.0."];
         NSString *f=[prefix stringByAppendingString:@".layers.0.1.net."];
         unsigned rows=axis?frames:bands, time=axis?bands:frames;
-        unsigned padded=axis?60:804, step=axis?60:3;
+        unsigned padded=axis?bands:paddedFrames, step=axis?frequencyBatch:timeBatch;
         for(unsigned first=0;first<rows;first+=step) @autoreleasepool {
             Command c=[queue commandBuffer];
             unsigned batch=std::min(rows-first,step), heads=batch*8;
@@ -265,9 +275,9 @@ struct Model {
             axis(i,0,commands);
             axis(i,1,commands);
         }
-        for(unsigned first=0;first<bands;first+=4) @autoreleasepool {
+        for(unsigned first=0;first<bands;first+=2) @autoreleasepool {
             Command c=[queue commandBuffer];
-            for(unsigned b=first;b<first+4;++b) {
+            for(unsigned b=first;b<first+2;++b) {
                 NSString *p=[NSString stringWithFormat:@"mask_estimators.0.to_freqs.%u.0.",b];
                 auto bias=[&](NSString *s,int n) { return weight([p stringByAppendingString:s],n); };
                 dense(c,h,ff,[p stringByAppendingString:@"0"],frames,1536,384,b*frames*384*2);

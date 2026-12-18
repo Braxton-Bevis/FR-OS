@@ -70,6 +70,8 @@ pub mod phrases;
 pub mod plugins;
 pub mod preview;
 pub mod process;
+#[cfg(feature = "producer")]
+pub mod producer;
 pub mod recorder;
 pub mod room_eq;
 pub mod sampler;
@@ -175,6 +177,8 @@ pub enum SampleSource {
 
 /// Handle to the running engine. Dropping it stops playback.
 pub struct AudioEngine {
+    #[cfg(feature = "producer")]
+    producer: producer::Producer,
     registry: Arc<ControlRegistry>,
     alerts: Alerts,
     requests: Sender<loader::LoadRequest>,
@@ -272,11 +276,19 @@ pub fn create_controls(registry: &Arc<ControlRegistry>) {
 }
 
 impl AudioEngine {
+    /// Optional tablet performance controls. No voices are created until enabled.
+    #[cfg(feature = "producer")]
+    pub fn producer(&self) -> &producer::Producer {
+        &self.producer
+    }
+
     /// Creates all engine controls in `registry` and starts audio output to
     /// the devices `setup` names. The engine runs at the main device's rate.
     pub fn start(registry: Arc<ControlRegistry>, setup: &AudioSetup) -> Self {
         let rate = output::sample_rate(setup);
         let (mut engine, input) = engine::Engine::new(&registry, rate);
+        #[cfg(feature = "producer")]
+        let producer = engine.producer.handle.clone();
         let feed = engine.take_record_feed().expect("record feed");
         meter::start(
             &registry,
@@ -340,6 +352,8 @@ impl AudioEngine {
                 .expect("spawn track loader");
         }
         Self {
+            #[cfg(feature = "producer")]
+            producer,
             registry,
             alerts,
             requests,

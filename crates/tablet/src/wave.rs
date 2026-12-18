@@ -1,15 +1,9 @@
 //! Waveforms drawn on the CPU into images: the whole track once, and a few
 //! seconds around the play position every frame.
 //!
-//! The desktop app draws its waveforms with wgpu through Slint's GPU
-//! interop. That interop isn't known to work with the Skia renderer Slint
-//! uses on iPadOS, so the tablet
-//! draws them itself, as the desktop's shader does
-//! (`crates/waveform/src/waveform.wgsl`): its looks (RGB in three palettes,
-//! 3-Band and Mono), the headroom on the large waveforms, RGB's grey fade
-//! and white attacks, the shading towards the edges, the overview's peak
-//! outline, and the beat grid behind the waveform. The constants carry the
-//! shader's names.
+//! The default three-band style uses the AZ playback screen's overlapping
+//! profiles and flat colours. RGB, alternate band palettes and Mono use
+//! the desktop's shader conventions (`crates/waveform/src/waveform.wgsl`).
 
 use opendj_engine::{Track, Waveform};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -32,9 +26,11 @@ const RGB_PALETTES: [[[f32; 3]; 3]; 3] = [
     [rgb(0xE8322A), rgb(0x3CD25A), rgb(0x3C82FF)],
     [rgb(0x245AFF), rgb(0x00DABC), rgb(0xFF53D0)],
 ];
-/// 3-Band's colours, as low, mid and high (`BAND_PALETTES`): blue, orange
-/// and white.
-const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x00BFFF), rgb(0xFFA400), WHITE];
+/// Classic uses blue / amber / white in the address and browser. On the
+/// scrolling display the intersections carry two additional colours.
+const BAND_PALETTE: [[f32; 3]; 3] = [rgb(0x0055E1), rgb(0xFFA600), WHITE];
+const AMBER_OVER_BLUE: [f32; 3] = rgb(0xB4690A);
+const CREAM: [f32; 3] = rgb(0xF5EBD7);
 const BAND_PALETTES: [[[f32; 3]; 3]; 3] = [
     BAND_PALETTE,
     [rgb(0xE8322A), rgb(0x3CD25A), rgb(0x3C82FF)],
@@ -70,7 +66,7 @@ const BAND_MID: f32 = 1.43;
 const BAND_HIGH: f32 = 0.40;
 const BAND_BOTH: [f32; 3] = [1.0, 1.0, 1.0];
 /// Downbeat ticks on the top and bottom of the detail view.
-const DOWNBEAT: [f32; 3] = [1., 0.10, 0.04];
+const DOWNBEAT: [f32; 3] = [1., 0., 0.];
 
 const fn rgb(hex: u32) -> [f32; 3] {
     [
@@ -478,7 +474,13 @@ fn ink(s: &Slice, before: &Slice, look: Look, overview: bool, close: f32) -> Ink
         },
         Style::Bands if overview => {
             // The outline split between the bands by their peaks.
-            let b = band_peaks(s).map(f32::sqrt);
+            let mut b = band_peaks(s).map(f32::sqrt);
+            if look.palette == 0 {
+                // The address emphasises the low-frequency foundation,
+                // leaving a narrow amber strip under the white peaks.
+                b[0] *= 1.55;
+                b[1] *= 0.82;
+            }
             let sum = (b[0] + b[1] + b[2]).max(1e-5);
             Ink::Layers([
                 (reach, pal[2]),
@@ -535,6 +537,53 @@ fn blank(width: u32, height: u32) -> SharedPixelBuffer<Rgba8Pixel> {
     buffer
 }
 
+/// Draw three independent envelopes. Tall kicks expose the blue flanks,
+/// exposed mids are bright amber, and a treble attack can pass through both
+/// bodies into white. The 20 ms lookback bridges bass zero crossings. It is
+/// measured in source time so reversed scroll and seek paint the same pixels.
+fn classic_column(
+    pixels: &mut [Rgba8Pixel],
+    width: u32,
+    height_px: u32,
+    x: u32,
+    span: f32,
+    s: &Slice,
+    recent: &Slice,
+) {
+    let level = |i: usize| 0.75 * s.peak[i] + 0.25 * body(s.rms[i], s.peak[i]);
+    let low = height(level(0).max(0.87 * recent.peak[0]) * 1.06) * span;
+    let mid = height(level(1).max(0.54 * recent.peak[1]) * 0.80) * span;
+    let bright = smoothstep(0.18, 0.74, s.peak[2]);
+    let high = height(level(2) * (0.38 + 0.70 * bright)) * span;
+    let outer = low.max(mid);
+    let [blue, amber, white] = BAND_PALETTE;
+    let layers = [
+        (high, white),
+        (outer, if low > mid { blue } else { amber }),
+        (low.min(mid), AMBER_OVER_BLUE),
+        (high.min(outer), CREAM),
+    ];
+    let center = height_px / 2;
+    let offset = 0.5 * (height_px % 2) as f32;
+    let limit = height_px.div_ceil(2).saturating_sub(tick_length(height_px));
+    let length = ((high.max(outer) + offset).ceil() as u32).min(limit);
+    for i in 0..length {
+        let d = i as f32 + 0.5 - offset;
+        let mut p = CLEAR;
+        for (edge, colour) in layers {
+            let coverage = if d == 0. { 2. * edge } else { fill(edge, d) };
+            blend(&mut p, colour, coverage);
+        }
+        let y = center + i;
+        pixels[(y * width + x) as usize] = p;
+        pixels[((height_px - 1 - y) * width + x) as usize] = p;
+    }
+}
+
+fn tick_length(height: u32) -> u32 {
+    (height / 14).clamp(1, 15)
+}
+
 /// Draw the same antialiased profile above and below the centre. Thin
 /// ridges and spill fall off in pixels, so zooming preserves sharp attacks.
 fn stem_column(
@@ -548,7 +597,7 @@ fn stem_column(
     let center = height / 2;
     let offset = 0.5 * (height % 2) as f32;
     let mut outermost = true;
-    let limit = height.div_ceil(2).saturating_sub((height / 18).clamp(1, 9));
+    let limit = height.div_ceil(2).saturating_sub(tick_length(height));
     // Draw from the outside inward. Each layer covers only its own band
     // and the shared antialiased pixel at the adjoining boundary.
     for layer in layers.iter().filter(|layer| layer.edge > 0.) {
@@ -840,11 +889,11 @@ fn raster(
                 if s >= 0.0 {
                     let x = (s * rate / per_pixel - first).round() as i64;
                     let bar = (beat as i64).rem_euclid(4) == 0;
-                    let (c, a) = if bar { (DOWNBEAT, 1.) } else { (WHITE, 0.85) };
-                    let wide = if bar { 3 } else { 2 };
+                    let (c, a) = if bar { (DOWNBEAT, 1.) } else { (WHITE, 0.65) };
+                    let wide = i64::from(width.div_ceil(1000).clamp(1, 3));
                     for xx in x..x + wide {
                         if (0..width as i64).contains(&xx) {
-                            for y in 0..(height / 18).clamp(1, 9) {
+                            for y in 0..tick_length(height) {
                                 blend(&mut pixels[(y * width) as usize + xx as usize], c, a);
                                 blend(
                                     &mut pixels[((height - 1 - y) * width) as usize + xx as usize],
@@ -865,6 +914,7 @@ fn raster(
     };
     let close = close_zoom(per_pixel);
     let wave_span = (half - 1.0) * top;
+    let classic = look.style == Style::Bands && look.palette == 0;
     let len = finest.len() as f64;
     // Draw the grid first, including ticks straddling the seam. Overwrite
     // it with finished pixels only where the previous view saw the same
@@ -895,6 +945,12 @@ fn raster(
         if b <= 0.0 || a >= len {
             continue;
         }
+        let s = sample_range(w, a, b);
+        if classic {
+            let recent = sample_range(w, a - rate * 0.020, b);
+            classic_column(pixels, width, height, x, wave_span, &s, &recent);
+            continue;
+        }
         // Keep the original track's faint centre line. Fully muted stem
         // images should show only the beat grid and any external overlays.
         if look.style != Style::Stems {
@@ -903,7 +959,6 @@ fn raster(
                 blend(&mut pixels[(y * width + x) as usize], WHITE, 0.12);
             }
         }
-        let s = sample_range(w, a, b);
         let before = if matches!(look.style, Style::Rgb | Style::Stems) {
             let ms = rate / 1000.0;
             sample_range(w, a - ATTACK_BACK[0] * ms, a - ATTACK_BACK[1] * ms)
@@ -968,6 +1023,53 @@ mod tests {
     }
 
     #[test]
+    fn classic_layers_use_the_az_overlap_colours_and_white_transients() {
+        let mut track = track();
+        let bass = [220, 133, 90, 225, 155, 100, 68, 190];
+        let lead = [55, 235, 65, 220, 46, 185, 46, 165];
+        let hit = [25, 60, 255, 240, 20, 50, 166, 145];
+        track.waveform = Arc::new(Waveform::from_finest(
+            1000.,
+            [bass, lead, hit]
+                .into_iter()
+                .flat_map(|b| [b; 1000])
+                .collect(),
+        ));
+        let img = detail(&track, Look::default(), 1.5, 3., 300, 161);
+        let column = |x| -> Vec<_> { (0..161).map(|y| row(&img, y)[x]).collect() };
+        let kick = column(50);
+        assert!(kick.iter().eq(kick.iter().rev()));
+        assert_eq!(kick[80], pixel(rgb(0xf5ebd7)));
+        assert!(kick.contains(&pixel(rgb(0xb4690a))));
+        assert!(kick.contains(&pixel(rgb(0x0055e1))));
+        assert!(column(150).contains(&pixel(rgb(0xffa600))));
+        assert!(column(250).contains(&pixel(WHITE)));
+        assert_eq!(
+            Look::default().preview(),
+            [[0, 85, 225, 255], [255, 166, 0, 255], [255; 4]]
+        );
+        assert_eq!(row(&img, 0)[0], pixel(rgb(0xff0000)));
+        assert_eq!(row(&img, 0)[50].a, 166);
+        assert_eq!(row(&img, 0), row(&img, 160));
+    }
+
+    #[test]
+    fn classic_silence_does_not_paint_missing_bands_on_the_center_pixel() {
+        let mut t = track();
+        t.bpm = 0.;
+        let bass = [220, 0, 0, 220, 155, 0, 0, 155];
+        t.waveform = Arc::new(Waveform::from_finest(
+            1000.,
+            [[0; 8], bass].into_iter().flat_map(|b| [b; 1000]).collect(),
+        ));
+        for h in [100, 101] {
+            let img = detail(&t, Look::default(), 1., 2., 200, h);
+            assert_eq!(row(&img, h / 2)[50], CLEAR);
+            assert_eq!(row(&img, h / 2)[150], pixel(BAND_PALETTE[0]));
+        }
+    }
+
+    #[test]
     fn column_fills_its_rows_only() {
         let mut px = vec![CLEAR; 10 * 40];
         let ink = Ink::Shape {
@@ -999,8 +1101,10 @@ mod tests {
     fn scrolling_matches_full_frames_in_both_directions_and_across_seeks() {
         let t = Arc::new(track());
         let mut cache = ScrollCache::default();
-        for style in [Style::Rgb, Style::Bands, Style::Mono, Style::Stems] {
-            let look = Look { style, palette: 1 };
+        for look in std::iter::once(Look::default()).chain(
+            [Style::Rgb, Style::Bands, Style::Mono, Style::Stems]
+                .map(|style| Look { style, palette: 1 }),
+        ) {
             for (span, w, h) in [(4., 400, 84), (1.7, 511, 57), (0.25, 401, 99)] {
                 for at in [
                     0., 0.012, 1.99, 2., 2.01, 2.038, 2.01, 2., 1.99, 9.98, 10., 9.97,
@@ -1008,7 +1112,7 @@ mod tests {
                     let _ = cache.draw(&t, &t.waveform, look, at, span, DetailSize::fixed(w, h));
                     let actual = cache.previous.as_ref().unwrap().pixels.as_slice();
                     let full = detail(&t, look, at, span, w, h);
-                    assert!(actual == full.as_slice(), "{style:?} at {at}, span {span}");
+                    assert!(actual == full.as_slice(), "{look:?} at {at}, span {span}");
                 }
             }
         }
@@ -1138,14 +1242,14 @@ mod tests {
         t.waveform = Arc::new(Waveform::from_finest(1000., vec![[255; 8]; 10_000]));
         for style in [Style::Rgb, Style::Bands, Style::Mono, Style::Stems] {
             let look = Look { style, palette: 0 };
-            // Four seconds from 3s to 7s. The first downbeat is at 4s,
-            // precisely under the performance lane's quarter-width cursor.
-            let first = first_column(&t.waveform, 5., 4., size.width);
+            // The 4 s downbeat under the AZ playhead leaves 30% history.
+            let first = first_column(&t.waveform, 4.8, 4., size.width);
             let img = raster((&t, &t.waveform), look, first, 4., size, None).pixels;
             assert!(row(&img, size.height / 2).iter().all(|p| p.a > 0));
             assert!(row(&img, size.height / 7).iter().all(|p| *p == CLEAR));
             assert!(row(&img, size.height / 4).iter().all(|p| p.a > 0));
-            assert_eq!(row(&img, 0)[size.width as usize / 4], pixel(DOWNBEAT));
+            let cursor = (size.width as f64 * 0.3).round() as usize;
+            assert_eq!(row(&img, 0)[cursor], pixel(DOWNBEAT));
         }
     }
 

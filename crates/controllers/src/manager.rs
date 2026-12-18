@@ -91,12 +91,19 @@ pub struct Controllers {
 /// channel message (status, two data bytes).
 pub type NoteSink = Arc<dyn Fn(usize, [u8; 3]) + Send + Sync>;
 
+/// Optional listener for an instrument independent of deck routing. Receives
+/// the keyboard port name and a channel message, or None when the input closes.
+/// Runs on the input thread. Never call back into Controllers here.
+pub type KeyboardTap = Box<dyn FnMut(&str, Option<[u8; 3]>) + Send>;
+
 /// What the device thread and the app share besides `connected`.
 #[derive(Default)]
 struct Shared {
     /// Where devices with no mapping send their notes: MIDI keyboards play
     /// the instrument.
     notes: Mutex<Option<NoteSink>>,
+    keyboard_tap: Mutex<Option<KeyboardTap>>,
+    tapping: AtomicBool,
     /// The devices playing the instrument now.
     keyboards: Mutex<Vec<String>>,
     /// Every MIDI input seen at the last scan, with the mapping file picked.
@@ -139,6 +146,16 @@ struct Shared {
 /// plug-ins (client and port numbers, "MIDI 1"): what choices are kept by.
 pub fn device_key(port: &str) -> String {
     tokens(port).join(" ")
+}
+
+impl Shared {
+    fn keyboard_event(&self, port: &str, message: Option<[u8; 3]>) {
+        if self.tapping.load(Ordering::Acquire) {
+            if let Some(tap) = self.keyboard_tap.lock().unwrap().as_mut() {
+                tap(port, message);
+            }
+        }
+    }
 }
 
 impl Controllers {
@@ -251,6 +268,15 @@ impl Controllers {
     /// `sink`, or nowhere.
     pub fn set_note_sink(&self, sink: Option<NoteSink>) {
         *self.shared.notes.lock().unwrap() = sink;
+    }
+
+    /// Observe unmapped keyboard inputs without changing controller mappings
+    /// or taking notes away from the existing instrument or session sink.
+    pub fn set_keyboard_tap(&self, tap: Option<KeyboardTap>) {
+        let enabled = tap.is_some();
+        let mut slot = self.shared.keyboard_tap.lock().unwrap();
+        *slot = tap;
+        self.shared.tapping.store(enabled, Ordering::Release);
     }
 
     /// The MIDI devices with no mapping, whose notes play the instrument.
@@ -1140,6 +1166,7 @@ fn run_keyboard(
                     return;
                 }
             }
+            shared_in.keyboard_event(&name, Some(data));
             let note_on = data[0] & 0xF0 == 0x90 && data[2] > 0;
             let note_off = data[0] & 0xF0 == 0x80 || data[0] & 0xF0 == 0x90 && data[2] == 0;
             let key = (data[0] & 15) as usize * 128 + (data[1] & 127) as usize;
@@ -1183,12 +1210,14 @@ fn run_keyboard(
         },
         (),
     );
-    let Ok(_conn) = conn else {
+    let Ok(conn) = conn else {
         return;
     };
     while !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(50));
     }
+    drop(conn);
+    shared.keyboard_event(port, None);
 }
 
 /// A channel voice message as three bytes, the unused one 0; anything else

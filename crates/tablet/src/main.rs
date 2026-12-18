@@ -44,6 +44,9 @@ mod online_pages;
 mod preferences;
 #[cfg(all(target_os = "ios", target_env = "sim"))]
 mod preview;
+mod producer_midi;
+mod producer_sample;
+mod producer_ui;
 mod session;
 mod settings;
 mod shared;
@@ -257,6 +260,7 @@ fn show_audio(w: &AppWindow, output: &session::Output, engine: &AudioEngine) {
 fn update_audio(engine: &AudioEngine, current: &RefCell<session::Output>, force: bool) {
     let next = session::output();
     if force || *current.borrow() != next {
+        engine.producer().set_route(0);
         engine.set_outputs(&audio_setup(next.channels));
         current.replace(next);
     }
@@ -722,12 +726,42 @@ fn hq_problem(reason: &str) -> &'static str {
     let reason = reason.to_ascii_lowercase();
     if reason.contains("memory") || reason.contains("allocation") {
         "HQ needs more memory. Unload other decks and retry."
-    } else if reason.contains("no space") || reason.contains("disk full") {
+    } else if reason.contains("no space")
+        || reason.contains("disk full")
+        || reason.contains("os error 28")
+    {
         "HQ needs more storage. Free some space and retry."
-    } else if reason.contains("download") || reason.contains("checksum") {
+    } else if reason.contains("checksum") || reason.contains("incomplete model download") {
+        "HQ model download was incomplete. Check Wi-Fi and retry."
+    } else if reason.contains("download")
+        && (reason.contains("timeout") || reason.contains("timed out"))
+    {
+        "HQ download timed out. Check your connection and retry."
+    } else if reason.contains("download") {
         "HQ download failed. Check your connection and retry."
+    } else if reason.contains("vocal") || reason.contains("roformer") {
+        "HQ vocals failed. Reload the track and retry."
+    } else if reason.contains("backing") || reason.contains("htdemucs") || reason.contains("metal")
+    {
+        "HQ backing failed. Try CPU in Stems settings, then reload."
+    } else if reason.contains("cache") {
+        "HQ could not save stems. Check storage and retry."
+    } else if reason.contains("complete track") {
+        "Wait for the track to finish loading, then retry."
     } else {
         "HQ processing failed. Reload the track if it happens again."
+    }
+}
+
+/// The engine publishes a zero before it has a first estimate. Show the
+/// phase until there's actual progress, including on a cold model start.
+fn hq_progress(value: Option<f32>) -> (String, f32) {
+    match value {
+        Some(n) if n.is_finite() && n > 0. => {
+            let label = if n < 0.005 { "<1%" } else { "" };
+            (label.into(), n.min(1.))
+        }
+        _ => ("Start…".into(), -1.),
     }
 }
 
@@ -743,11 +777,24 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
         s.current()
             .ready_seconds((seconds * f64::from(s.sample_rate)) as usize)
     });
-    let separation = path_of(track).and_then(stems::separation);
+    let path = path_of(track);
+    let separation = path.filter(|_| !complete).and_then(stems::separation);
     // Done describes a previous job, not necessarily this playback. Its
     // cache could have been evicted since the last time we played the file.
     let busy = matches!(separation, Some(Separation::Waiting | Separation::Running));
-    let file = path_of(track).is_some();
+    let (status, progress) = match separation {
+        Some(Separation::Waiting) => ("Queued".into(), -1.),
+        Some(Separation::Running) => models::hq_download().unwrap_or_else(|| {
+            hq_progress(
+                stems::separating()
+                    .filter(|(p, _)| Some(p.as_path()) == path)
+                    .map(|(_, done)| done),
+            )
+        }),
+        Some(Separation::Failed(e)) => (hq_problem(&e).into(), -1.),
+        _ if cfg!(target_os = "ios") && hq && !complete => ("Partial".into(), -1.),
+        _ => (String::new(), -1.),
+    };
     DeckInfo {
         loaded: true,
         stem_names: ModelRc::new(VecModel::from(stems.map_or(Vec::new(), |s| {
@@ -762,31 +809,18 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
                 .map(|i| slint::Color::from_argb_encoded(0xff00_0000 | i.color))
                 .collect()
         }))),
-        stem_status: match &separation {
-            Some(Separation::Running) => models::hq_download()
-                .map(|pct| format!("↓{pct}%").into())
-                .unwrap_or_default(),
-            Some(Separation::Failed(e)) => hq_problem(e).into(),
-            _ if cfg!(target_os = "ios") && hq && !complete && !busy => "Partial".into(),
-            _ => SharedString::new(),
-        },
+        stem_status: status.into(),
         stem_hq: hq,
         stem_ahead: ahead.map_or(-1, |n| n as i32),
         stem_preparing: busy && !complete,
-        stem_progress: path_of(track)
-            .and_then(|path| {
-                stems::separating()
-                    .filter(|(p, _)| p == path)
-                    .map(|(_, done)| done)
-            })
-            .unwrap_or(-1.0),
+        stem_progress: progress,
         // An iOS deck starts directly from its source file. A native
         // STEM file is already mastered and loads through the decoder.
-        can_prepare_hq: file
+        can_prepare_hq: path.is_some()
             && !complete
             && !busy
             && if cfg!(target_os = "ios") {
-                !path_of(track).is_some_and(stems::is_ni_stem)
+                !path.is_some_and(stems::is_ni_stem)
             } else {
                 stems.is_some_and(|s| s.decoded() > 0)
             },
@@ -1403,11 +1437,29 @@ fn main() -> Result<(), slint::PlatformError> {
             .as_bool()
             .unwrap_or(false),
     );
+    let display = settings::load();
+    window.set_head_position(display["head_position"].as_u64().unwrap_or(1).min(2) as i32);
+    window.set_compact_four(display["compact_four"].as_bool().unwrap_or(true));
+    window.set_zoom_index(display["initial_zoom"].as_u64().unwrap_or(2).min(4) as i32);
+    window.on_display_changed(|head, compact, zoom| {
+        settings::save(|v| {
+            v["head_position"] = head.into();
+            v["compact_four"] = compact.into();
+            v["initial_zoom"] = zoom.into();
+        })
+    });
     window.on_save_set_timer(|on| settings::save(|v| v["show_set_timer"] = serde_json::json!(on)));
     online::setup(&window, engine.clone(), decks.clone());
     // Desktop test rigs start with unloaded tracks and need the browser.
     #[cfg(not(target_os = "ios"))]
     window.set_panel(0);
+    producer_ui::bind(
+        &window,
+        engine.clone(),
+        controllers.clone(),
+        output.clone(),
+        &registry,
+    );
     // Set this window's theme only. Keep lighter blue for small text on black.
     let theme = window.global::<Theme>();
     let blue = slint::Color::from_rgb_u8(0x11, 0x6d, 0xd9);
@@ -2051,7 +2103,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 } else if view_pressed {
                     nav.view();
                 }
-                if layout_step == 2 {
+                if layout_step == 2 && !engine.producer().enabled() {
                     w.set_four_channels(true);
                 }
                 if !selecting && back_pressed {
@@ -2150,7 +2202,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     w.get_channel_height(),
                     scale,
                     performance,
-                    four,
+                    four && !w.get_four_addresses(),
                 );
                 let overview_height = (36.0 * scale) as u32;
                 let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
@@ -2224,13 +2276,16 @@ fn main() -> Result<(), slint::PlatformError> {
                     let bpm = c.bpm.get();
                     let span = wave_span(zoom, track.bpm_at(seconds));
                     // The detailed waveform rasterizer centers on its time
-                    // argument. In Waveform the cursor is a quarter across.
+                    // argument. Keep the chosen cursor and cue markers aligned.
                     let center = if performance {
-                        seconds + span * 0.25
+                        seconds + span * (0.5 - f64::from(w.get_cursor_ratio()))
                     } else {
                         seconds
                     };
-                    let detail_image = if w.get_panel() == 0 || selecting {
+                    let detail_image = if w.get_panel() == 0
+                        || selecting
+                        || (w.get_four_addresses() && !visible.contains(&d))
+                    {
                         Image::default()
                     } else {
                         details[d].draw(track, signal, deck_look, center, span, wave_size)
@@ -2377,7 +2432,21 @@ mod tests {
         assert!(hq_problem("HQ needs more memory (300 MiB free)").contains("memory"));
         assert!(hq_problem("couldn't download: No space left on device").contains("storage"));
         assert!(hq_problem("couldn't download model").contains("connection"));
+        assert!(hq_problem("couldn't download model: timed out").contains("timed out"));
+        assert!(hq_problem("HQ backing: Metal failed").contains("CPU"));
+        assert!(hq_problem("HQ backing: Metal timeout").contains("CPU"));
+        assert!(hq_problem("HQ vocal model prediction failed").contains("vocals"));
+        assert!(hq_problem("HQ vocal model: checksum mismatch").contains("download"));
         assert!(!hq_problem("failed to decode /private/file").contains("private"));
+    }
+
+    #[test]
+    fn starting_a_model_is_not_zero_percent() {
+        for state in [None, Some(0.), Some(-1.), Some(f32::NAN)] {
+            assert_eq!(hq_progress(state), ("Start…".into(), -1.));
+        }
+        assert_eq!(hq_progress(Some(0.003)), ("<1%".into(), 0.003));
+        assert_eq!(hq_progress(Some(0.42)), (String::new(), 0.42));
     }
 
     #[test]

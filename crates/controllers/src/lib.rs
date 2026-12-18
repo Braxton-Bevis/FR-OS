@@ -51,7 +51,7 @@ pub use controller::Controller;
 pub use host::{LAYER_GROUP, LAYER_KEYS};
 pub use manager::{
     all_mappings, device_key, is_own_file, list_mappings, match_mapping, ConnectedController,
-    Controllers, MappingChoice, NoteSink, Port,
+    Controllers, KeyboardTap, MappingChoice, NoteSink, Port,
 };
 pub use mapping::Mapping;
 

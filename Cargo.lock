@@ -7138,6 +7138,7 @@ dependencies = [
  "alac-encoder",
  "beat-this",
  "chrono",
+ "concurrent-queue",
  "cpal",
  "flacenc",
  "flate2",

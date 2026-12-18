@@ -229,6 +229,13 @@ impl Bank {
                 let busy = matches!(status, Some(Separation::Waiting | Separation::Running));
                 let native = path.is_some_and(opendj_engine::stems::is_ni_stem);
                 let failed = matches!(status, Some(Separation::Failed(_)));
+                // Hardware can request separation while the waiting panel is
+                // hidden. Report a failed job once when it leaves the queue.
+                if side.queued {
+                    if let Some(Separation::Failed(reason)) = &status {
+                        notice = Some(format!("DECK {deck}   {}", crate::hq_problem(reason)));
+                    }
+                }
                 let action = hq::action(
                     requested,
                     path.is_some() && !busy && !native,

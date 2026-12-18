@@ -67,7 +67,7 @@ export component StemWaiting inherits Rectangle {
             color: root.busy ? #66caff : #eee;
             font-size: 14px; font-weight: 650; horizontal-alignment: center;
             text: !root.loaded ? "Load a track to use stems"
-                : root.info.stem-preparing ? (root.info.stem-status != "" ? "Downloading HQ models  " + root.info.stem-status
+                : root.info.stem-preparing ? (root.info.stem-status != "" ? root.info.stem-status
                     : root.progress < 0 ? "HQ queued"
                     : (root.progress >= 0.97 ? "Saving HQ stems" : root.info.stem-hq ? "Preparing next section" : "Preparing HQ stems")
                         + "  " + min(99, round(root.progress * 100)) + "%")

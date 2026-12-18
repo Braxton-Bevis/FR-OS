@@ -128,29 +128,25 @@ impl Waves {
                 view.last_track = revision;
             }
             let gains = audio.and_then(|a| view.gains(a));
-            if !view.audio.ptr_eq(&identity) || view.gains != gains {
+            let same_audio = view.audio.ptr_eq(&identity);
+            if !same_audio || view.gains != gains {
                 // Continuous 14-bit isolator moves must not flash silence or
                 // starve the renderer. Only changes to the audible parts
                 // or track invalidate the waveform already on screen.
                 let mask = |g: Gains| g.map(|v| v != 0.);
-                if !view.audio.ptr_eq(&identity) || view.gains.map(mask) != gains.map(mask) {
+                if !same_audio || view.gains.map(mask) != gains.map(mask) {
                     view.revision = view.revision.wrapping_add(1);
                     view.last_sent = None;
-                    // Hide removed parts immediately. When restoring the full
-                    // mix, keep this track's last stem image until its redraw.
-                    let previous = view
-                        .audio
-                        .ptr_eq(&identity)
-                        .then(|| view.image.clone())
-                        .flatten();
-                    view.image = gains.and_then(|g| {
-                        let n = audio?.stems()?.count();
-                        if g[..n].contains(&0.) {
-                            Some(self.silent.clone())
-                        } else {
-                            previous
-                        }
-                    });
+                    // Swap the visible image only when the new mix arrives.
+                    // A single muted part used to blank the entire lane and
+                    // track address while the worker was still rendering.
+                    if !same_audio || gains.is_none() || !view.visible.get_bool() {
+                        view.image = None;
+                        view.coverage.clear();
+                    }
+                    if gains.is_some_and(|g| g.iter().all(|&v| v == 0.)) {
+                        view.image = Some(self.silent.clone());
+                    }
                 }
                 view.pending |= gains.is_some() || view.gains.is_some();
                 view.audio = identity;
@@ -487,6 +483,50 @@ mod tests {
         bank.update(&tracks);
         assert_ne!(bank.views[0].revision, first);
         assert_eq!(bank.views[0].gains.unwrap()[3], 0.);
+    }
+
+    #[test]
+    fn partial_mute_keeps_this_tracks_picture_until_its_replacement_arrives() {
+        let reg = registry();
+        let mut bank = Waves::new(&reg);
+        // Hold the worker's reply to make the frame between mute and redraw deterministic.
+        let (requests, _jobs) = mpsc::sync_channel(DECKS);
+        let (tx, updates) = mpsc::sync_channel(DECKS);
+        bank.requests = requests;
+        bank.updates = updates;
+        let mut t = opendj_engine::scan::read_track(0, std::path::Path::new("none.mp3"));
+        t.audio = Some(fixture());
+        let t = Arc::new(t);
+        let mut tracks: [Option<Arc<Track>>; DECKS] = Default::default();
+        tracks[0] = Some(t.clone());
+        bank.update(&tracks);
+        let send = |revision, value| {
+            let image = Arc::new(Waveform::from_finest(512., vec![[value; 8]; 512]));
+            tx.send(Update {
+                deck: 0,
+                revision,
+                image: image.clone(),
+                coverage: vec![1],
+            })
+            .unwrap();
+            image
+        };
+        let before = bank.views[0].revision;
+        let first = send(before, 90);
+        bank.update(&tracks);
+        assert!(Arc::ptr_eq(bank.waveform(0, &t), &first));
+        reg.get(&stem_group(0, 3), "mute").unwrap().set_bool(true);
+        send(before, 120);
+        bank.update(&tracks);
+        assert!(Arc::ptr_eq(bank.waveform(0, &t), &first));
+        let replacement = send(bank.views[0].revision, 42);
+        bank.update(&tracks);
+        assert!(Arc::ptr_eq(bank.waveform(0, &t), &replacement));
+        for i in 0..3 {
+            reg.get(&stem_group(0, i), "mute").unwrap().set_bool(true);
+        }
+        bank.update(&tracks);
+        assert!(Arc::ptr_eq(bank.waveform(0, &t), &bank.silent));
     }
 
     #[test]

@@ -5,6 +5,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicI32, AtomicU8, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use opendj_engine::separation::{
@@ -39,28 +40,73 @@ pub fn hq_needs_download() -> bool {
 
 // The engine serializes downloads. Never report HQ progress as fast progress.
 static FAST_DOWNLOAD: AtomicI32 = AtomicI32::new(-1);
-static HQ_DOWNLOAD: AtomicI32 = AtomicI32::new(-1);
+static HQ_DOWNLOAD: Mutex<Option<(u8, Phase)>> = Mutex::new(None);
 
 pub fn fast_download() -> i32 {
     FAST_DOWNLOAD.load(Ordering::Relaxed)
 }
 
-pub fn hq_download() -> Option<i32> {
-    let pct = HQ_DOWNLOAD.load(Ordering::Relaxed);
-    (pct >= 0).then_some(pct)
+#[derive(Clone, Copy)]
+enum Phase {
+    Connecting,
+    Receiving(i32),
+    Verifying,
 }
 
-struct DownloadProgress(Option<&'static AtomicI32>);
-impl DownloadProgress {
-    fn set(&self, pct: i32) {
-        if let Some(value) = self.0 {
-            value.store(pct, Ordering::Relaxed);
+fn display(part: u8, phase: Phase) -> (String, f32) {
+    match phase {
+        Phase::Connecting => ("Connect…".into(), -1.),
+        Phase::Verifying => ("Verify…".into(), 1.),
+        Phase::Receiving(pct) => {
+            let prefix = if part == 0 {
+                "↓".to_string()
+            } else {
+                format!("↓{part}/2 ")
+            };
+            let text = if pct == 0 {
+                "<1%".into()
+            } else {
+                format!("{pct}%")
+            };
+            (format!("{prefix}{text}"), pct as f32 / 100.)
         }
     }
 }
-impl Drop for DownloadProgress {
+
+pub fn hq_download() -> Option<(String, f32)> {
+    let (part, phase) = (*HQ_DOWNLOAD.lock().unwrap())?;
+    Some(display(part, phase))
+}
+
+struct DownloadProgress<'a>(&'a str);
+
+impl DownloadProgress<'_> {
+    fn set(&self, phase: Option<Phase>) {
+        match self.0 {
+            SPLEETER | SPLEETER_COREML => FAST_DOWNLOAD.store(
+                match phase {
+                    None => -1,
+                    Some(Phase::Connecting) => 0,
+                    Some(Phase::Receiving(pct)) => pct,
+                    Some(Phase::Verifying) => 99,
+                },
+                Ordering::Relaxed,
+            ),
+            MEL_ROFORMER | HTDEMUCS | HTDEMUCS_COREML => {
+                let part = match self.0 {
+                    MEL_ROFORMER => 1,
+                    HTDEMUCS if cfg!(target_os = "ios") => 2,
+                    _ => 0,
+                };
+                *HQ_DOWNLOAD.lock().unwrap() = phase.map(|p| (part, p));
+            }
+            _ => {}
+        }
+    }
+}
+impl Drop for DownloadProgress<'_> {
     fn drop(&mut self) {
-        self.set(-1);
+        self.set(None);
     }
 }
 
@@ -74,13 +120,10 @@ pub fn install() {
         }
     }
     separation::set_fetch(Box::new(|name, hash, to| {
-        let progress = DownloadProgress(match name {
-            SPLEETER | SPLEETER_COREML => Some(&FAST_DOWNLOAD),
-            MEL_ROFORMER | HTDEMUCS | HTDEMUCS_COREML => Some(&HQ_DOWNLOAD),
-            _ => None,
-        });
-        progress.set(0);
+        let progress = DownloadProgress(name);
+        progress.set(Some(Phase::Connecting));
         download(&model_url(name), to, &progress)?;
+        progress.set(Some(Phase::Verifying));
         check(to, hash)?;
         installed(name);
         Ok(())
@@ -97,21 +140,31 @@ fn download(url: &str, to: &Path, progress: &DownloadProgress) -> Result<(), Str
             .build(),
     );
     let agent: ureq::Agent = builder
+        // The large weights may take minutes on a slow link. A stalled
+        // socket should still return a retry prompt within seconds.
+        .timeout_resolve(Some(Duration::from_secs(15)))
+        .timeout_connect(Some(Duration::from_secs(20)))
+        .timeout_recv_response(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(45)))
         .timeout_global(Some(Duration::from_secs(15 * 60)))
         .user_agent(format!("openDJ-tablet/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
     let mut response = agent.get(url).call().map_err(|e| e.to_string())?;
+    // Redirected CDN responses can omit Content-Length. A pinned model
+    // still has a known byte count, and SHA-256 remains the final check.
     let total = response
         .headers()
         .get("content-length")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<u64>().ok())
-        .unwrap_or(0);
+        .filter(|&n| n > 0)
+        .or_else(|| separation::model_size(progress.0));
     let mut reader = response.body_mut().with_config().limit(1 << 30).reader();
     let mut out = std::fs::File::create(to).map_err(|e| e.to_string())?;
     let mut buf = [0u8; 65536];
     let mut received = 0u64;
+    let mut previous = -1;
     loop {
         let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
         if n == 0 {
@@ -119,9 +172,17 @@ fn download(url: &str, to: &Path, progress: &DownloadProgress) -> Result<(), Str
         }
         out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         received += n as u64;
-        if total > 0 {
-            progress.set(((received * 100 / total).min(99)) as i32);
+        if let Some(total) = total {
+            let pct = (received * 100 / total).min(99) as i32;
+            if pct != previous {
+                progress.set(Some(Phase::Receiving(pct)));
+                previous = pct;
+            }
         }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    if separation::model_size(progress.0).is_some_and(|size| size != received) {
+        return Err("incomplete model download".into());
     }
     Ok(())
 }
@@ -158,6 +219,26 @@ fn sha256(file: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfer_has_distinct_phases_and_clears_on_error() {
+        let fail = || -> Result<(), ()> {
+            let transfer = DownloadProgress(MEL_ROFORMER);
+            transfer.set(Some(Phase::Connecting));
+            assert_eq!(hq_download(), Some(("Connect…".into(), -1.)));
+            transfer.set(Some(Phase::Receiving(0)));
+            assert_eq!(hq_download(), Some(("↓1/2 <1%".into(), 0.)));
+            transfer.set(Some(Phase::Receiving(55)));
+            assert_eq!(hq_download(), Some(("↓1/2 55%".into(), 0.55)));
+            assert_eq!(fast_download(), -1);
+            transfer.set(Some(Phase::Verifying));
+            assert_eq!(hq_download(), Some(("Verify…".into(), 1.)));
+            Err(())
+        };
+        assert!(fail().is_err());
+        assert_eq!(hq_download(), None);
+        assert_eq!(display(2, Phase::Receiving(77)).0, "↓2/2 77%");
+    }
 
     #[test]
     fn only_vocal_model_uses_the_pinned_hugging_face_revision() {
