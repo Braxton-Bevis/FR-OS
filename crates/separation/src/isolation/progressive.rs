@@ -4,7 +4,7 @@
 //! window without changing the rendered result.
 use std::{ops::Range, path::Path};
 
-use super::{backing, blend, check, open, zeros, BLOCK, RATE};
+use super::{backing, blend_in, check, open, refine, zeros, Workspace, BLOCK, RATE};
 use crate::htdemucs::SegmentNet;
 
 pub const WINDOW: usize = demucs_core::TRAINING_LENGTH;
@@ -89,18 +89,25 @@ pub fn separate(
     net: &dyn SegmentNet,
     mix: [&[f32]; 2],
     from: usize,
+    studio: bool,
     keep: &dyn Fn() -> bool,
     ready: impl FnMut(Range<usize>, &Parts, usize, usize) -> Result<usize, String>,
 ) -> Result<Parts, String> {
     check(keep)?;
     let mut model = open(weights)?;
+    let mut work = Workspace::new()?;
     render(
         mix,
         from,
         keep,
         ready,
-        |ch| blend(ch, &mut |_, _| {}, keep, |x, y| model.predict(x, y)),
+        |ch| {
+            blend_in(&mut work, ch, &mut |_, _| {}, keep, |x, y| {
+                model.predict(x, y)
+            })
+        },
         net,
+        studio,
     )
 }
 
@@ -111,6 +118,7 @@ pub(super) fn render(
     mut ready: impl FnMut(Range<usize>, &Parts, usize, usize) -> Result<usize, String>,
     mut vocal: impl FnMut([&[f32]; 2]) -> Result<Stereo, String>,
     net: &dyn SegmentNet,
+    studio: bool,
 ) -> Result<Parts, String> {
     let n = mix[0].len();
     if n < WINDOW || mix[1].len() != n {
@@ -147,6 +155,9 @@ pub(super) fn render(
         }
         let [drums, bass] = backing::window(net, [&backing[0], &backing[1]], keep)?;
         check(keep)?;
+        if studio {
+            refine(&mut voice, [&backing[0], &backing[1]], keep)?;
+        }
         let parts = [drums, bass, voice];
         if parts.iter().flatten().flatten().any(|x| !x.is_finite()) {
             return Err("Nonfinite HQ prediction".into());

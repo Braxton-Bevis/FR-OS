@@ -48,6 +48,8 @@ mod session;
 mod settings;
 mod shared;
 mod stem_bank;
+#[cfg(target_os = "ios")]
+mod stem_settings;
 mod stem_wave;
 mod thumbnails;
 mod usb_wave;
@@ -765,6 +767,7 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
                 .map(|pct| format!("↓{pct}%").into())
                 .unwrap_or_default(),
             Some(Separation::Failed(e)) => hq_problem(e).into(),
+            _ if cfg!(target_os = "ios") && hq && !complete && !busy => "Partial".into(),
             _ => SharedString::new(),
         },
         stem_hq: hq,
@@ -1392,6 +1395,8 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
+    #[cfg(target_os = "ios")]
+    stem_settings::bind(&window);
     window.set_hq_needs_download(models::hq_needs_download());
     window.set_show_set_timer(
         settings::load()["show_set_timer"]
@@ -2139,21 +2144,14 @@ fn main() -> Result<(), slint::PlatformError> {
                 w.set_right_deck(visible[1] as i32);
                 let four = w.get_four_channels();
                 let zoom = w.get_zoom_index();
-                // Limit the raster budget at Retina scale. The overview and
-                // controls occupy 84 logical pixels on the taller rows.
-                let row = w.get_channel_height();
                 let performance = w.get_panel() == 3;
-                let wave_height = ((row
-                    - if performance || four {
-                        2.
-                    } else if row >= 149.0 {
-                        84.0
-                    } else {
-                        49.0
-                    })
-                    * scale)
-                    .clamp(20.0, if four { 110.0 } else { 180.0 })
-                    as u32;
+                let wave_size = wave::DetailSize::for_row(
+                    width,
+                    w.get_channel_height(),
+                    scale,
+                    performance,
+                    four,
+                );
                 let overview_height = (36.0 * scale) as u32;
                 let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
                 // Read the playheads back-to-back. Rasterizing the first waveform
@@ -2235,14 +2233,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let detail_image = if w.get_panel() == 0 || selecting {
                         Image::default()
                     } else {
-                        details[d].draw(
-                            track,
-                            signal,
-                            deck_look,
-                            center,
-                            span,
-                            (width, wave_height),
-                        )
+                        details[d].draw(track, signal, deck_look, center, span, wave_size)
                     };
                     // A deck keeps the label of the drive that loaded it.
                     // No volume metadata lookups on the scrolling hot path.

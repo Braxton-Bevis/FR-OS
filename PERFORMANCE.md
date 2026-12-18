@@ -1,5 +1,43 @@
 # FR-OS performance evidence
 
+## 2026-12-18 · 1.0.1 (15) stems and large iPad waveforms
+
+The [listening guide](docs/stems-testflight.md) covers the two quality
+profiles, playback readiness, the independent CPU check and the limits
+of the five-clip comparison. A simulated empty backing estimate reproduced
+the lost rhythm before the change. The new regression test rejects it before
+publication. The cause on a physical M5 remains unconfirmed.
+
+* On an arm64 M1 Mac with macOS 26.5.2, Rust 1.100.1, Xcode 26.6 and
+  XcodeGen 2.49.1, 23 separation tests passed and six were ignored. Thirteen
+  targeted engine tests passed, including live and cached playback at
+  44.1 and 48 kHz. The profile/cache test passed separately. Separation
+  and engine Clippy checks passed without default features.
+* The signed arm64 archive passed signature verification. The bundle
+  targets iPhone and iPad and contains the checked controller files,
+  privacy manifest and icon assets. No practice audio, model weights
+  or simulator test hooks were found. Export is limited to internal
+  TestFlight. The iOS tests compiled to metadata only. The visual checks
+  below use isolated previews and still need confirmation on an iPad.
+* All 41 NS6II and DDJ-FLX10 script tests passed. An additional replay
+  muted only Instruments with FX2 on both sides. Thirty-six offscreen
+  Slint tests exercised the touch callbacks with a simulated control registry.
+  [Instruments muted](docs/screenshots/ipad/build-15/instruments-muted.png)
+  shows the expected state. The tests do not establish physical hit accuracy.
+* The [tablet](docs/screenshots/ipad/build-15/stem-settings.png) and
+  [compact](docs/screenshots/ipad/build-15/stem-settings-compact.png)
+  settings previews use the Slint viewer. The [waveform comparison](docs/screenshots/ipad/build-15/waveform-height.png)
+  uses the renderer with a test image buffer. Each pair shows the earlier
+  and new heights, first three-band and then stem colors. The 13-inch test
+  lane allows about 170 points of peaks instead of 232 at the same width,
+  bar count and raster pixel budget. All 20 isolated waveform checks passed.
+* Increasing Metal attention batch sizes from 3/60 to 6/120 or 8/120
+  produced identical samples on one M1 test input, used an additional
+  63 or 83 MiB and showed no speed gain. The batch sizes remain 3/60.
+  The progressive worker reuses its FFT plans and scratch space. Measure
+  first cue, full song latency, sustained frame rate, memory pressure and
+  output continuity on physical hardware.
+
 ## 2026-12-16 · 0.8.0 (9) DJ USB and landscape phone layout
 
 Commit `1d6dfd5` adds [DJ USB](docs/dj-usb.md), Library Link preparation

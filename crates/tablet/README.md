@@ -1,6 +1,6 @@
 # FR-OS on iPhone and iPad
 
-FR-OS build 12 runs openDJ on iPhone and iPad in landscape. Local playback
+FR-OS internal build 15 runs openDJ on iPhone and iPad in landscape. Local playback
 works without a PC. The **2 CH** view opens with two equal-height channels
 stacked vertically. Tap **4 CH** to see four equal rows in numerical order.
 Switching the view keeps all four transports running.
@@ -184,7 +184,16 @@ When prompted, choose **DOWNLOAD + HQ** on Wi-Fi. The vocal model uses
 456 MB and the backing model uses 84 MB. Existing downloads are reused.
 Cancel leaves the song untouched. Tap the waiting area to request HQ again.
 
-Keep the app open. Leave the deck paused at the cue while FR-OS prepares
+Open **MENU → Stems** to choose a profile. **Auto** selects **Studio**
+on devices with at least 10 GiB of physical memory and **HQ** elsewhere.
+Studio adds vocal cleanup while preserving the two rhythm estimates.
+Select **CPU** for the backing if you want to compare a problematic song
+with the automatic Metal result. Changes apply on the next track load.
+Older stem caches are prepared again on request. Model downloads are reused.
+
+Select **Whole track** to wait until the entire song is ready before the
+stem buttons light. In the default **Cue first** mode, keep the app open
+and leave the deck paused at the cue while FR-OS prepares
 that section first. As soon as the controls light, use the stem buttons to
 mute or solo parts. **HQ 12s** means twelve seconds are prepared ahead.
 Amber warns that fewer than four seconds remain. If you seek or play past
@@ -192,7 +201,7 @@ the prepared section, the original mix can return until the new section
 is ready. Muting all parts keeps the deck silent. The first request
 doesn't schedule a delayed mute.
 
-Wait for a steady **HQ** before relying on isolation throughout a set.
+Wait for **READY** on the player before relying on isolation throughout a set.
 Short clips and songs with limited memory can still require full-track prep.
 **SLIP** toggles the display while preserving the mix. A new track starts unmuted.
 Completed separations load from the cache. NI STEM files keep their
@@ -202,6 +211,8 @@ The app downloads Kim Vocal 2 from Hugging Face, and HTDemucs and optional
 Beat This! analysis models from openDJ releases on GitHub. Downloads are
 checked against pinned SHA-256 digests. Music stays on device during
 analysis. Ordinary local playback works without these models.
+Large iPads use shorter waveform peaks in two-deck view. Waveforms span
+the same width and the zoom controls still set the number of bars shown.
 See [the isolation test notes](../../docs/stems-testflight.md).
 
 Use **MENU → Waveform** or **INFO → COLOR** to apply one of nine looks to

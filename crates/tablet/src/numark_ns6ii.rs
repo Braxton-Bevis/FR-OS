@@ -227,6 +227,16 @@ fn direct_stems_with_independent_touch_effects_and_waveform_toggle() {
     assert!((1..=5).all(muted));
     press(&mut map, 0x98, 4);
     assert!((1..=5).all(|n| !muted(n)));
+    // From TAP's full mix, FX2 alone must leave both drum bands, bass and
+    // vocals at unity. The previous sequence pressed FX1 before FX2.
+    press(&mut map, 0x98, 1);
+    for n in 1..=5 {
+        assert_eq!(muted(n), n == 3, "FX2 changed the wrong stem {n}");
+        let level = reg.get(&format!("[Channel1_Stem{n}]"), "volume").unwrap();
+        assert_eq!(level.get(), 1.);
+    }
+    press(&mut map, 0x98, 1);
+    assert!((1..=5).all(|n| !muted(n)));
     press(&mut map, 0x98, 2);
     let fx = reg
         .get("[EffectRack1_EffectUnit1_Effect1]", "enabled")

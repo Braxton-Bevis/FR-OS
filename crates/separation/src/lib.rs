@@ -6,7 +6,7 @@
 #[cfg(target_vendor = "apple")]
 pub mod coreml;
 pub mod htdemucs;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", all(test, target_os = "macos")))]
 pub mod isolation;
 pub mod rates;
 pub mod spleeter;

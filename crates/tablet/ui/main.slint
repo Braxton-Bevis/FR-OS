@@ -1789,6 +1789,13 @@ export component AppWindow inherits Window {
 
     in-out property <bool> show-set-timer;
     callback save-set-timer(bool);
+    in property <bool> mobile-stems;
+    in property <bool> auto-studio;
+    in property <int> stem-quality;
+    in property <bool> whole-stems;
+    in property <bool> cpu-stems;
+    callback pick-stems(int, bool, bool);
+
     in-out property <bool> clock-running;
     in-out property <bool> reset-clock;
     in property <int> clock-seconds;
@@ -2302,6 +2309,12 @@ export component AppWindow inherits Window {
         close-policy: close-on-click-outside;
         Settings {
             page <=> root.settings-page;
+            mobile-stems: root.mobile-stems;
+            auto-studio: root.auto-studio;
+            stem-quality: root.stem-quality;
+            whole-stems: root.whole-stems;
+            cpu-stems: root.cpu-stems;
+            pick-stems(q,whole,cpu) => { root.pick-stems(q,whole,cpu); }
             show-set-timer: root.show-set-timer;
             pick-set-timer(on) => {
                 root.show-set-timer = on;

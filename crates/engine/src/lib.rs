@@ -1069,6 +1069,10 @@ impl AudioEngine {
         if stems::find(path).is_some() {
             return;
         }
+        // A second deck can have the same path but a different separation
+        // profile after a Settings change. Never replace its chosen stems.
+        #[cfg(target_os = "ios")]
+        let profile = track.audio.as_ref().map(|a| a.stem_options.marker());
         let loaded = self.loaded.clone();
         let file = path.clone();
         let live = {
@@ -1087,6 +1091,10 @@ impl AudioEngine {
                             return None;
                         }
                         let audio = t.audio.clone()?;
+                        #[cfg(target_os = "ios")]
+                        if profile.is_some_and(|p| audio.stem_options.marker() != p) {
+                            return None;
+                        }
                         let group = controls::deck_group(d);
                         let get = |key: &str| registry.get(&group, key).map_or(0.0, |c| c.get());
                         let at =
@@ -1120,6 +1128,10 @@ impl AudioEngine {
             for t in decks {
                 let here = matches!(&t.source, Source::File(p) if *p == file);
                 if let (true, Some(audio)) = (here, &t.audio) {
+                    #[cfg(target_os = "ios")]
+                    if profile.is_some_and(|p| audio.stem_options.marker() != p) {
+                        continue;
+                    }
                     if let Err(e) = loader::load_stems(audio, &source, || true) {
                         eprintln!("could not load stems: {e}");
                     }

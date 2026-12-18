@@ -6,7 +6,7 @@ use std::sync::{atomic::Ordering, Arc};
 
 use opendj_separation::{
     burn::prelude::Backend,
-    htdemucs::{HtDemucs, SegmentNet, STOPPED},
+    htdemucs::{HtDemucs, SegmentNet, Stem, STOPPED},
     isolation::{self, progressive},
     rates::Rates,
     Cpu, Gpu, SAMPLE_RATE,
@@ -77,13 +77,59 @@ fn remove_vocals(
     Ok(())
 }
 
+fn cpu_backing(weights: &Path) -> Result<HtDemucs<Cpu>, String> {
+    let bytes = std::fs::read(weights).map_err(|e| e.to_string())?;
+    HtDemucs::<Cpu>::load(&bytes, &Default::default())
+}
+
+/// On a roomy device verify just the suspect 7.8-second window. Replaying
+/// the whole job would also redo the (independent) Kim vocal pass and any
+/// windows already checked. Keep only one CPU model for this job.
+struct CheckedMetal<'a> {
+    net: &'a dyn SegmentNet,
+    weights: &'a Path,
+    fallback: std::cell::OnceCell<HtDemucs<Cpu>>,
+    keep: &'a dyn Fn() -> bool,
+}
+
+impl SegmentNet for CheckedMetal<'_> {
+    fn separate_segment(&self, l: &[f32], r: &[f32]) -> Result<Vec<Stem>, String> {
+        let result = isolation::CheckedGpu(self.net).separate_segment(l, r);
+        if !matches!(&result, Err(e) if e == isolation::CHECK_RHYTHM) {
+            return result;
+        }
+        check_job(self.keep)?;
+        // SAFETY: no pointers cross the memory query. If the estimate
+        // is unavailable, let with_backing release Metal before retrying.
+        let free = unsafe { fr_available_memory() };
+        if free == u64::MAX || free < (2 << 30) {
+            return result;
+        }
+        if self.fallback.get().is_none() {
+            let _ = self.fallback.set(cpu_backing(self.weights)?);
+        }
+        let cpu = self.fallback.get().ok_or("CPU check unavailable")?;
+        cpu.separate_segment(l, r)
+    }
+}
+
 fn with_backing<T>(
+    cpu: bool,
     weights: &Path,
     keep_going: &dyn Fn() -> bool,
     mut separate: impl FnMut(&dyn SegmentNet) -> Result<T, String>,
 ) -> Result<T, String> {
-    if !gpu_off() {
-        let mut result = caught(|| with_gpu_model(weights, |m| separate(m)));
+    if !cpu && !gpu_off() {
+        let mut result = caught(|| {
+            with_gpu_model(weights, |net| {
+                separate(&CheckedMetal {
+                    net,
+                    weights,
+                    fallback: std::cell::OnceCell::new(),
+                    keep: keep_going,
+                })
+            })
+        });
         // The next +HQ starts with a different model. Don't retain the
         // HTDemucs weights throughout that prediction on a phone.
         // The CubeCL server outlives a model. Return unused pooled pages
@@ -104,19 +150,20 @@ fn with_backing<T>(
         check_job(keep_going)?;
         match result {
             Ok(out) => {
-                eprintln!("HTDemucs backing complete on Metal");
+                eprintln!("HTDemucs backing validation complete");
                 return Ok(out);
             }
             Err(e) => {
                 eprintln!("HTDemucs GPU unavailable: {e}. Retrying on CPU.");
-                GPU_FAILED.store(true, Ordering::Relaxed);
+                // A quiet intro can be legitimate. Do not blacklist the GPU
+                // for the rest of the set just because we verified this track.
+                if e != isolation::CHECK_RHYTHM {
+                    GPU_FAILED.store(true, Ordering::Relaxed);
+                }
             }
         }
     }
-    let data = std::fs::read(weights).map_err(|e| e.to_string())?;
-    let model = HtDemucs::<Cpu>::load(&data, &Default::default())?;
-    drop(data);
-    separate(&model)
+    separate(&cpu_backing(weights)?)
 }
 
 /// Only the worker writes these chunks. Sharing one sparse bank between
@@ -195,14 +242,26 @@ impl<'a> Live<'a> {
                 stem_frames(&p, [0, 1, 2, 3], lead, self.track.sample_rate),
             );
         }
-        if self.bank.decoded() != 0 {
-            for (audio, _) in self.targets {
-                if audio.is_complete() && audio.len() == len && audio.stems().is_none() {
-                    audio.set_stems(self.bank.clone());
-                }
+        self.attach();
+        Ok(())
+    }
+
+    fn attach(&self) {
+        if self.bank.decoded() == 0 {
+            return;
+        }
+        for (audio, _) in self.targets {
+            // Two decks can share a song but have different readiness
+            // preferences if the DJ changed Settings between loads.
+            if audio.is_complete()
+                && audio.len() == self.track.len()
+                && audio.sample_rate == self.track.sample_rate
+                && audio.stems().is_none()
+                && (!audio.stem_options.whole_track || self.bank.is_complete())
+            {
+                audio.set_stems(self.bank.clone());
             }
         }
-        Ok(())
     }
 }
 
@@ -262,7 +321,7 @@ fn prepare(
             back.map_or(start, |b| b.input_for(start..start + 1, n).start)
         };
         let mut furthest = 0;
-        let [drums, bass, voice] = with_backing(&ht, keep_going, |net| {
+        let [drums, bass, voice] = with_backing(track.stem_options.cpu, &ht, keep_going, |net| {
             // The overlap history belongs to one attempt. Already published
             // chunks remain immutable even if Metal has to retry on CPU.
             active.spans = Stretches::default();
@@ -271,6 +330,7 @@ fn prepare(
                 net,
                 [&backing[0], &backing[1]],
                 cursor(),
+                track.stem_options.studio,
                 keep_going,
                 |stable, parts, done, total| {
                     active.publish(stable, parts, keep_going)?;
@@ -290,9 +350,10 @@ fn prepare(
         let result = cache_hq(path, track, stems, back, 1, keep_going)
             .map_err(|e| format!("HQ cache: {e}"))?;
         active.bank.finish();
+        active.attach();
         return Ok(result);
     }
-    let vocals = isolation::vocals(
+    let mut vocals = isolation::vocals(
         &mel,
         [&backing[0], &backing[1]],
         &mut |done, total| progress(60 * done / total.max(1), 100),
@@ -303,7 +364,7 @@ fn prepare(
     remove_vocals(&mut backing, &vocals, n)?;
     let input = [backing[0].as_slice(), backing[1].as_slice()];
     let mut furthest = 60;
-    let [drums, bass] = with_backing(&ht, keep_going, |net| {
+    let [drums, bass] = with_backing(track.stem_options.cpu, &ht, keep_going, |net| {
         let out = isolation::rhythm(
             net,
             input,
@@ -319,6 +380,9 @@ fn prepare(
         Ok(out)
     })
     .map_err(|e| format!("HQ backing: {e}"))?;
+    if track.stem_options.studio {
+        isolation::refine(&mut vocals, input, keep_going)?;
+    }
     drop(backing);
     check_job(keep_going)?;
     // cache_hq always skips Other. Its exact value is derived on playback.
@@ -335,10 +399,15 @@ pub(super) fn run(
     keep_going: &dyn Fn() -> bool,
 ) -> Result<StemSource, String> {
     check_job(keep_going)?;
-    let source = if let Some(cached) = crate::stems::find(path) {
+    let loaded = live.iter().find(|(a, _)| a.is_complete() && !a.is_empty());
+    let cached = match loaded {
+        Some((a, _)) => crate::stems::find_for_audio(path, a),
+        None => crate::stems::find(path),
+    };
+    let source = if let Some(cached) = cached {
         cached
     } else {
-        let track = match live.iter().find(|(a, _)| a.is_complete() && !a.is_empty()) {
+        let track = match loaded {
             Some((a, _)) => a.clone(),
             None => Arc::new(crate::decode::decode(path)?),
         };

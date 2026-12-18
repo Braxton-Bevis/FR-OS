@@ -660,6 +660,59 @@ pub fn overview(
     buffer
 }
 
+/// The scrolling image fills its lane. Its amplitude depends on the
+/// displayed height in points, even after the raster reaches its pixel cap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetailSize {
+    width: u32,
+    height: u32,
+    top: f32,
+}
+
+impl DetailSize {
+    fn fixed(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            top: WAVE_TOP,
+        }
+    }
+
+    pub fn for_row(width: u32, row: f32, scale: f32, performance: bool, four: bool) -> Self {
+        // StackChannel reserves an overview and controls. LiveWave instead
+        // has a 14-point gutter in the full-size two-deck layout.
+        let lane = row
+            - if performance || four {
+                2.
+            } else if row >= 149. {
+                84.
+            } else {
+                49.
+            };
+        let pixels = (lane * scale).clamp(20., if four { 110. } else { 180. }) as u32;
+        let mut size = Self::fixed(width, pixels);
+        if four || (width as f32) < 930. * scale {
+            return size;
+        }
+        // Keep a similar crest height on 11- and 13-inch iPads. On very
+        // tall lanes reserve at least 58% for music. Grid ticks stay at
+        // the edges, independent of amplitude and the selected bar count.
+        let visible = if performance { row - 14. } else { lane };
+        size.top = (170. / visible.max(1.)).clamp(0.58, WAVE_TOP);
+        if performance && size.top < WAVE_TOP && width > 0 {
+            // The deck and FX panels leave ~72% of the display for audio.
+            // Trade excess horizontal samples for sharper peaks within
+            // the same pixel budget. Keep the playhead on a whole column.
+            let fraction = (size.top / WAVE_TOP).max(0.75);
+            size.width = ((width as f32 * fraction).ceil() as u32)
+                .next_multiple_of(4)
+                .min(width);
+            size.height = width * pixels / size.width;
+        }
+        size
+    }
+}
+
 /// Cached raster for one playhead. The weak reference keeps track identity
 /// unambiguous without retaining decoded audio after a deck is unloaded.
 #[derive(Default)]
@@ -674,6 +727,7 @@ pub struct ScrollCache {
 
 struct Raster {
     first: f64,
+    size: DetailSize,
     pixels: SharedPixelBuffer<Rgba8Pixel>,
     grid_complete: bool,
 }
@@ -695,22 +749,21 @@ impl ScrollCache {
         look: Look,
         at: f64,
         span: f64,
-        (width, height): (u32, u32),
+        size: DetailSize,
     ) -> slint::Image {
-        let first = first_column(wave, at, span, width);
+        let first = first_column(wave, at, span, size.width);
         let previous = self.previous.as_ref().filter(|r| {
             self.track.as_ptr() == Arc::as_ptr(track)
                 && self.wave.as_ptr() == Arc::as_ptr(wave)
                 && self.look == look
                 && self.span == span
-                && height != 0
-                && r.pixels.width() == width
-                && r.pixels.height() == height
+                && size.height != 0
+                && r.size == size
         });
         if previous.is_some_and(|r| r.first == first) {
             return self.image.clone();
         }
-        let frame = raster((track, wave), look, first, span, width, height, previous);
+        let frame = raster((track, wave), look, first, span, size, previous);
         self.image = slint::Image::from_rgba8(frame.pixels.clone());
         self.previous = Some(frame);
         self.track = Arc::downgrade(track);
@@ -739,8 +792,7 @@ pub fn detail(
         look,
         first_column(&track.waveform, at, span, width),
         span,
-        width,
-        height,
+        DetailSize::fixed(width, height),
         None,
     )
     .pixels
@@ -751,12 +803,13 @@ fn raster(
     look: Look,
     first: f64,
     span: f64,
-    width: u32,
-    height: u32,
+    size: DetailSize,
     previous: Option<&Raster>,
 ) -> Raster {
+    let DetailSize { width, height, top } = size;
     let mut frame = Raster {
         first,
+        size,
         pixels: blank(width, height),
         grid_complete: true,
     };
@@ -811,7 +864,7 @@ fn raster(
         return frame;
     };
     let close = close_zoom(per_pixel);
-    let wave_span = (half - 1.0) * WAVE_TOP;
+    let wave_span = (half - 1.0) * top;
     let len = finest.len() as f64;
     // Draw the grid first, including ticks straddling the seam. Overwrite
     // it with finished pixels only where the previous view saw the same
@@ -952,7 +1005,7 @@ mod tests {
                 for at in [
                     0., 0.012, 1.99, 2., 2.01, 2.038, 2.01, 2., 1.99, 9.98, 10., 9.97,
                 ] {
-                    let _ = cache.draw(&t, &t.waveform, look, at, span, (w, h));
+                    let _ = cache.draw(&t, &t.waveform, look, at, span, DetailSize::fixed(w, h));
                     let actual = cache.previous.as_ref().unwrap().pixels.as_slice();
                     let full = detail(&t, look, at, span, w, h);
                     assert!(actual == full.as_slice(), "{style:?} at {at}, span {span}");
@@ -963,8 +1016,15 @@ mod tests {
         changed.first_beat = 0.1;
         let changed = Arc::new(changed);
         let look = Look::default();
-        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
-        let _ = cache.draw(&changed, &changed.waveform, look, 4., 2., (400, 92));
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., DetailSize::fixed(400, 92));
+        let _ = cache.draw(
+            &changed,
+            &changed.waveform,
+            look,
+            4.,
+            2.,
+            DetailSize::fixed(400, 92),
+        );
         let expected = detail(&changed, look, 4., 2., 400, 92);
         assert!(cache.previous.as_ref().unwrap().pixels.as_slice() == expected.as_slice());
     }
@@ -974,17 +1034,17 @@ mod tests {
         let t = Arc::new(track());
         let mut cache = ScrollCache::default();
         let look = Look::default();
-        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., DetailSize::fixed(400, 92));
         let original = cache.previous.as_ref().unwrap().pixels.clone();
         let silent = Arc::new(Waveform {
             bins_per_second: 512.,
             ..Default::default()
         });
-        let _ = cache.draw(&t, &silent, look, 4., 2., (400, 92));
+        let _ = cache.draw(&t, &silent, look, 4., 2., DetailSize::fixed(400, 92));
         let off = cache.previous.as_ref().unwrap().pixels.as_slice();
         assert!(off != original.as_slice());
         assert!(off.iter().any(|p| p.a > 0), "beat grid remains visible");
-        let _ = cache.draw(&t, &t.waveform, look, 4., 2., (400, 92));
+        let _ = cache.draw(&t, &t.waveform, look, 4., 2., DetailSize::fixed(400, 92));
         assert!(original.as_slice() == cache.previous.as_ref().unwrap().pixels.as_slice());
     }
 
@@ -1066,6 +1126,56 @@ mod tests {
         };
         let img = detail(&t, look, 5., 4., 400, 99);
         assert!(img.as_slice().iter().all(|p| *p == CLEAR));
+    }
+
+    #[test]
+    fn large_ipad_uses_full_lane_with_less_vertical_magnification() {
+        let size = DetailSize::for_row(2752, 294., 2., true, false);
+        assert!((size.top * 280. - 170.).abs() < 0.1);
+        assert!(size.width >= 2752 * 3 / 4);
+        assert!(size.height > 180 && size.width * size.height <= 2752 * 180);
+        let mut t = track();
+        t.waveform = Arc::new(Waveform::from_finest(1000., vec![[255; 8]; 10_000]));
+        for style in [Style::Rgb, Style::Bands, Style::Mono, Style::Stems] {
+            let look = Look { style, palette: 0 };
+            // Four seconds from 3s to 7s. The first downbeat is at 4s,
+            // precisely under the performance lane's quarter-width cursor.
+            let first = first_column(&t.waveform, 5., 4., size.width);
+            let img = raster((&t, &t.waveform), look, first, 4., size, None).pixels;
+            assert!(row(&img, size.height / 2).iter().all(|p| p.a > 0));
+            assert!(row(&img, size.height / 7).iter().all(|p| *p == CLEAR));
+            assert!(row(&img, size.height / 4).iter().all(|p| p.a > 0));
+            assert_eq!(row(&img, 0)[size.width as usize / 4], pixel(DOWNBEAT));
+        }
+    }
+
+    #[test]
+    fn compact_rows_and_four_decks_keep_their_scale_and_pixel_budget() {
+        for (width, row, scale, four, pixels) in [
+            (2388, 218., 2., false, 180),
+            (2796, 132., 3., false, 180),
+            (1680, 295., 2., false, 180),
+            (2752, 145., 2., true, 110),
+        ] {
+            assert_eq!(
+                DetailSize::for_row(width, row, scale, true, four),
+                DetailSize::fixed(width, pixels)
+            );
+        }
+    }
+
+    #[test]
+    fn paused_resize_redraws_amplitude_even_at_the_same_raster_size() {
+        let t = Arc::new(track());
+        let mut cache = ScrollCache::default();
+        let look = Look::default();
+        let a = DetailSize::for_row(2752, 294., 2., true, false);
+        let b = DetailSize::for_row(2752, 304., 2., true, false);
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        let _ = cache.draw(&t, &t.waveform, look, 5., 4., a);
+        let before = cache.previous.as_ref().unwrap().pixels.clone();
+        let _ = cache.draw(&t, &t.waveform, look, 5., 4., b);
+        assert!(before.as_slice() != cache.previous.as_ref().unwrap().pixels.as_slice());
     }
 
     #[test]

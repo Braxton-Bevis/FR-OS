@@ -988,7 +988,7 @@ fn load(
     };
     let analysis = std::thread::scope(|scope| -> Result<Analysis, String> {
         let cached_stems = || {
-            let Some(source) = path.and_then(stems::find) else {
+            let Some(source) = path.and_then(|p| stems::find_for_audio(p, &audio)) else {
                 return;
             };
             if let StemSource::Files(files) = &source {
@@ -1203,21 +1203,34 @@ mod tests {
 
     #[test]
     fn direct_hq_attaches_without_fast_and_reloads_the_same_cache() {
-        let dir = cache::test_dir().join("usb-hq");
+        for rate in [44_100, 48_000] {
+            check_direct_hq_cache(rate);
+        }
+    }
+
+    fn check_direct_hq_cache(rate: u32) {
+        let dir = cache::test_dir().join(format!("usb-hq-{rate}"));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("track.wav");
         let n = 12_000;
-        write_wav(&path, 48_000, 2, &vec![16_384; n * 2]);
+        write_wav(&path, rate, 2, &[16_384, -16_384].repeat(n));
         let output = cache::stems_dir(&path).unwrap();
         std::fs::create_dir_all(&output).unwrap();
         let marker = output.join(stems::ISOLATED_HQ);
-        std::fs::write(&marker, b"1").unwrap();
-        for (part, level) in [("drums", 0.125), ("bass", 0.0625), ("vocals", 0.25)] {
-            let values = vec![level; n];
+        std::fs::write(
+            &marker,
+            crate::separation::mobile::StemOptions::default().marker(),
+        )
+        .unwrap();
+        for (part, left, right) in [
+            ("drums", 0.125, -0.0625),
+            ("bass", 0.03125, -0.25),
+            ("vocals", 0.25, -0.125),
+        ] {
             crate::recorder::write_flac(
                 &output.join(format!("{part}.flac")),
-                48_000,
-                [&values, &values],
+                rate,
+                [&vec![left; n], &vec![right; n]],
             )
             .unwrap();
         }
@@ -1233,8 +1246,28 @@ mod tests {
             assert_eq!(bank.count(), 5);
             assert!(bank.upgrade().is_none());
             assert!((bank.preview_parts(n - 1).unwrap()[3][0] - 8192).abs() <= 1);
+            // The cache omits Instruments. Rebuilding it from the mix
+            // must leave all three stored sources independently playable.
+            for i in [0, n / 2, n - 1] {
+                for (gains, expected) in [
+                    ([1., 1., 0., 1., 1.], [13_312., -14_336.]),
+                    ([1., 0., 0., 0., 1.], [4096., -2048.]),
+                    ([0., 1., 0., 0., 0.], [1024., -8192.]),
+                    ([0., 0., 0., 1., 0.], [8192., -4096.]),
+                    ([0., 0., 1., 0., 0.], [3072., -2048.]),
+                ] {
+                    let mix = bank.tablet_mix(None, 0., i, &gains, || audio.frame(i));
+                    for (sample, target) in mix.into_iter().zip(expected) {
+                        // Allow rounding in the 16-bit FLACs and drum split.
+                        assert!(
+                            (sample * 32_768. - target).abs() <= 4.,
+                            "{rate} Hz, frame {i}, gains {gains:?}: {mix:?}"
+                        );
+                    }
+                }
+            }
         }
-        let wrong = Arc::new(Audio::from_frames(48_000, vec![[0.; 2]; n - 1]));
+        let wrong = Arc::new(Audio::from_frames(rate, vec![[0.; 2]; n - 1]));
         let source = stems::find(&path).unwrap();
         assert!(load_cached_hq(&wrong, &source, || true).is_err());
         assert!(wrong.stems().is_none() && !marker.exists() && path.exists());

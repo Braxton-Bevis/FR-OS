@@ -2609,12 +2609,12 @@ fn sync_relock_releases_a_two_way_pair_from_either_button() {
         ch(released, "beatsync").set_bool(false);
         assert_eq!(ch(released, "rate").get(), 0.5);
         assert_eq!(engine.sync_leader, None);
-        for i in 0..2 {
+        for (i, deck) in engine.decks.iter().take(2).enumerate() {
             assert!(!ch(i, "sync_enabled").get_bool());
             assert_eq!(ch(i, "sync_leader").get(), 0.);
-            assert!(!engine.decks[i].following);
-            assert_eq!(engine.decks[i].sync_speed, None);
-            assert_eq!(engine.decks[i].sync_bend, 0.);
+            assert!(!deck.following);
+            assert_eq!(deck.sync_speed, None);
+            assert_eq!(deck.sync_bend, 0.);
         }
         let held = 1 - released;
         let tempo = ch(held, "bpm").get();

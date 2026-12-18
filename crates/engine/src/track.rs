@@ -178,6 +178,8 @@ type Chunk = OnceLock<Box<[[f32; 2]]>>;
 /// than playback, so in practice only a seek far ahead in the first second
 /// after loading can land on them.
 pub struct Audio {
+    #[cfg(target_os = "ios")]
+    pub(crate) stem_options: crate::separation::mobile::StemOptions,
     pub sample_rate: u32,
     chunks: Box<[Chunk]>,
     /// Frames in the track: the decoder's estimate until decoding finishes.
@@ -221,6 +223,8 @@ impl Audio {
             .map(|_| OnceLock::new())
             .collect();
         let audio = Arc::new(Audio {
+            #[cfg(target_os = "ios")]
+            stem_options: crate::separation::mobile::StemOptions::current(),
             sample_rate,
             chunks,
             len: AtomicUsize::new(expected_frames),

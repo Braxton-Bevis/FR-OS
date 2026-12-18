@@ -214,7 +214,8 @@ mod progressive_render {
         let l = signal(n, 88);
         let r = signal(n, 43);
         let mix = [l.as_slice(), r.as_slice()];
-        let reference = render(mix, 0, &|| true, |_, _, _, _| Ok(0), voice, &TestNet).unwrap();
+        let reference =
+            render(mix, 0, &|| true, |_, _, _, _| Ok(0), voice, &TestNet, false).unwrap();
         let cut = |i| i * STRIDE + (WINDOW - STRIDE) / 2;
         let f = HALF_JOIN;
         // Check the raised-cosine blend independently of processing order.
@@ -268,6 +269,7 @@ mod progressive_render {
             },
             voice,
             &TestNet,
+            false,
         )
         .unwrap();
         assert_eq!(calls, spans.len());
@@ -299,6 +301,7 @@ mod progressive_render {
                 },
                 |ch| Ok(ch.map(<[f32]>::to_vec)),
                 &TestNet,
+                false,
             )
             .unwrap();
             assert_eq!((calls, stop), (count, 0));
@@ -334,6 +337,7 @@ mod progressive_render {
                 voice(ch)
             },
             &TestNet,
+            false,
         );
         assert_eq!(result.unwrap_err(), "deck replaced");
         assert_eq!(predictions, 2);
@@ -350,6 +354,7 @@ mod progressive_render {
                 |_, _, _, _| unreachable!(),
                 |_| unreachable!(),
                 &TestNet,
+                false,
             )
             .is_err());
         }
@@ -378,9 +383,130 @@ mod progressive_render {
                     voice(ch)
                 },
                 &TestNet,
+                false,
             );
             assert_eq!(result.unwrap_err(), STOPPED);
             assert_eq!((predictions, published), expected);
         }
     }
+}
+
+#[test]
+fn broken_backing_cannot_publish_an_instruments_only_window() {
+    struct Empty;
+    impl crate::htdemucs::SegmentNet for Empty {
+        fn separate_segment(
+            &self,
+            left: &[f32],
+            right: &[f32],
+        ) -> Result<Vec<crate::htdemucs::Stem>, String> {
+            Ok(crate::htdemucs::HTDEMUCS
+                .stems
+                .iter()
+                .map(|&id| crate::htdemucs::Stem {
+                    id,
+                    left: vec![0.; left.len()],
+                    right: vec![0.; right.len()],
+                })
+                .collect())
+        }
+    }
+    let n = progressive::WINDOW;
+    let input = signal(n, 13);
+    let mut published = false;
+    let result = progressive::render(
+        [&input; 2],
+        0,
+        &|| true,
+        |_, _, _, _| {
+            published = true;
+            Ok(0)
+        },
+        |ch| Ok([vec![0.; ch[0].len()], vec![0.; ch[0].len()]]),
+        &Empty,
+        true,
+    );
+    assert!(
+        !published,
+        "empty estimates exposed all backing under Instruments"
+    );
+    assert!(result.is_err());
+    let silence = vec![0.; n];
+    assert!(rhythm(&Empty, [&silence; 2], &mut |_, _| {}, &|| true).is_ok());
+}
+
+#[test]
+fn studio_refines_shared_audio_without_gating_voice_or_moving_the_rhythm() {
+    // Identical phase and a 1:4 ratio make the exact expected link gain 4/17.
+    for n in [1, 257, 2 * SIZE + 197] {
+        let clean = [signal(n, 40), signal(n, 52)];
+        let backing = clean
+            .each_ref()
+            .map(|c| c.iter().map(|v| v * 4.).collect::<Vec<_>>());
+        let mut voice = clean.clone();
+        refine(&mut voice, backing.each_ref().map(Vec::as_slice), &|| true).unwrap();
+        for (v, c) in voice.iter().zip(&clean) {
+            let expected = c
+                .iter()
+                .map(|s| s * (1. + (0.15 - 0.8) * 4. / 17.))
+                .collect::<Vec<_>>();
+            close(v, &expected);
+        }
+        let zeros = vec![0.; n];
+        let mut isolated = clean.clone();
+        refine(&mut isolated, [&zeros; 2], &|| true).unwrap();
+        assert_eq!(isolated, clean);
+        let mut absent = [zeros.clone(), zeros];
+        refine(&mut absent, clean.each_ref().map(Vec::as_slice), &|| true).unwrap();
+        assert!(absent.iter().flatten().all(|&v| v == 0.));
+        assert!(refine(&mut isolated, [&clean[0]; 2], &|| false).is_err());
+    }
+
+    let l = signal(progressive::WINDOW, 123);
+    let r = signal(progressive::WINDOW, 234);
+    let run = |studio| {
+        progressive::render(
+            [&l, &r],
+            0,
+            &|| true,
+            |_, _, _, _| Ok(0),
+            |mix| Ok(mix.map(|ch| ch.iter().map(|v| v * 0.2).collect())),
+            &TestNet,
+            studio,
+        )
+        .unwrap()
+    };
+    let regular = run(false);
+    let studio = run(true);
+    assert_eq!(regular[..2], studio[..2]);
+    assert_ne!(regular[2][0][200], studio[2][0][200]);
+}
+
+#[test]
+fn all_music_gpu_prediction_is_verified_but_cpu_can_confirm_a_quiet_intro() {
+    use crate::htdemucs::SegmentNet;
+    struct Piano;
+    impl SegmentNet for Piano {
+        fn separate_segment(
+            &self,
+            l: &[f32],
+            r: &[f32],
+        ) -> Result<Vec<crate::htdemucs::Stem>, String> {
+            let mut stems = TestNet.separate_segment(l, r)?;
+            for (i, stem) in stems.iter_mut().enumerate() {
+                if i == 2 {
+                    stem.left.copy_from_slice(l);
+                    stem.right.copy_from_slice(r);
+                } else {
+                    stem.left.fill(0.);
+                    stem.right.fill(0.);
+                }
+            }
+            Ok(stems)
+        }
+    }
+    let x = signal(progressive::WINDOW, 7);
+    assert!(matches!(CheckedGpu(&Piano).separate_segment(&x,&x), Err(e) if e == CHECK_RHYTHM));
+    let verified = rhythm(&Piano, [&x; 2], &mut |_, _| {}, &|| true).unwrap();
+    assert!(verified.iter().flatten().flatten().all(|&s| s == 0.));
 }

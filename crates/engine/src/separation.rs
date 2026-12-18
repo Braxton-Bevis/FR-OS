@@ -10,6 +10,8 @@
 
 #[cfg(target_os = "ios")]
 mod ios;
+#[cfg(any(target_os = "ios", test))]
+pub mod mobile;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -966,7 +968,11 @@ fn cache_hq(
             return Err(opendj_separation::htdemucs::STOPPED.into());
         }
         #[cfg(target_os = "ios")]
-        std::fs::write(work.join(crate::stems::ISOLATED_HQ), b"1").map_err(|e| e.to_string())?;
+        std::fs::write(
+            work.join(crate::stems::ISOLATED_HQ),
+            track.stem_options.marker(),
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     })();
     if let Err(e) = written {
@@ -976,7 +982,7 @@ fn cache_hq(
     crate::stems::mark_aligned(&work);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&work, &dir).map_err(|e| e.to_string())?;
-    crate::stems::find(path).ok_or_else(|| "the stems weren't written".into())
+    crate::stems::find_for_audio(path, track).ok_or_else(|| "the stems weren't written".into())
 }
 
 #[cfg(test)]

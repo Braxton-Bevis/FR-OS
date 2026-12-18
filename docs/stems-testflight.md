@@ -1,8 +1,43 @@
 # Testing higher-isolation stems on iPhone and iPad
 
+## Build 15 listening test
+
+**MENU → Stems** applies to the next track load. Reload after a change.
+The first request for each song after updating recreates the stems, since
+earlier results could have the entire backing assigned to Instruments.
+Previously downloaded models and source songs are unchanged.
+
+1. Start with **Auto**, **Whole track** and **Auto · Metal**. Load a song with a clear kick, bass line, keyboard and voice. Open **STATUS → STEMS**. Keep the app in the foreground until the player reads **READY**. Time the whole track separately from the first usable section in **Cue first** mode.
+2. Tap **ALL**, then tap **Instruments** once. Vocals, Bass and Drums should stay lit. Listen for the kick, hats and bass. Turn off Vocals as well to hear just the rhythm. Confirm Bass and Drums can each play alone. Repeat after a jump, after a reload and on the other deck. [Expected switches](screenshots/ipad/build-15/instruments-muted.png)
+3. If the rhythm disappears, switch **Drums & bass processing** to **CPU**, reload and repeat the same cue. This checks the backing model independently of Metal. The vocal model still uses Metal.
+4. For a vocal comparison use the same cue, matched levels, neutral EQ, no effects and original tempo. Compare **HQ** with **Studio** and listen for hi-hats between syllables, synths under held notes and quiet word endings. Check the backing after muting Vocals too. Compare djay Pro using the same recording and output path.
+5. **Cue first** is the default. Seconds indicate the prepared audio ahead. Jumping beyond it can bring back the original mix. In **Whole track**, buttons remain unavailable until the complete stem bank can play. Switch preferences during preparation and verify that the current track keeps its original mode.
+
+## Build 15 implementation and evidence
+
+Auto selects Studio on devices reporting at least 10 GiB physical memory, including the M5 iPad Pro configurations. It selects HQ on smaller devices and if the memory query fails. The existing separate checks on available memory still limit concurrent model use. Model downloads and the stem processing queue stay on the worker. Each loaded track captures its settings. The checked cache marker includes the quality and backing processor, while the two readiness choices share rendered audio. A new render replaces the previous profile for that track.
+
+The original two models are unchanged. Check raw HTDemucs estimates against the normalized input before residual projection. An empty result previously put the entire backing into Instruments. A near-silent pair of rhythm estimates relative to active audio triggers CPU verification. With at least 2 GiB of known free app memory the worker can verify just that window. On tighter budgets it releases Metal before retrying the backing job. A genuine beat-free introduction may still have no rhythm. The exact cause of the device report has yet to be confirmed.
+
+Studio uses one shared correction for each stereo frequency bin of the isolated voice and the backing. It makes no changes to the finalized drums or bass. Instruments receive the opposite correction when derived from the mix. FFT plans, overlap weights and prediction buffers are reused within each progressive job.
+
+An offline comparison used the same five 16-second cached reference clips described below. It held the rhythm tracks fixed and applied the Studio correction to the vocal estimate. Lower leakage is better. Higher SI-SDR is better.
+
+| Mean over five excerpts, dB | HQ | Studio |
+| --- | ---: | ---: |
+| Backing projected into voice | −36.82 | −37.33 |
+| Voice projected into instruments | −27.24 | −28.01 |
+| Vocal SI-SDR | 14.85 | 14.82 |
+| Instrument SI-SDR | 11.18 | 11.18 |
+| Combined drum and bass SI-SDR | 18.09 | 18.09 |
+
+These clips informed tuning. They show a small tradeoff in signal fidelity, and cannot establish an audible preference, M5 throughput or superiority to djay Pro.
+
+## Earlier builds
+
 Build 14 prioritizes the cue or current playback position on iPhone and iPad. Build 13 waited for the whole track before enabling the pads. Both use Kim Vocal 2 and HTDemucs without Spleeter. Completed HQ caches remain compatible.
 
-## Listening check
+### Build 14 listening check
 
 1. Load a local track and press the unshifted NS6II SLIP button, or open STATUS → STEMS. On a first install, cancel the download, confirm the original song still plays and request it again. Choose DOWNLOAD + HQ on Wi-Fi. A controller press alone cannot approve a model download.
 2. Keep FR-OS open. Note the time to the first lit pad separately from the time to finish caching the track. While the other sections process, HQ 12s means twelve seconds of source audio are ready ahead. Below four seconds the display turns amber. Wait for steady HQ for whole-track isolation.

@@ -20,13 +20,14 @@ export global StemUi {
     }
     // Quality refers to playable audio. Processing progress is separate.
     public pure function quality(info: DeckInfo) -> string {
-        info.stem-hq ? "HQ" : "FAST"
+        info.stem-hq && info.can-prepare-hq ? "…" : info.stem-hq && info.stem-preparing
+            ? (info.stem-ahead >= 0 ? info.stem-ahead + "s" : "…") : info.stem-hq ? "HQ" : "FAST"
     }
     public pure function hq-label(info: DeckInfo, stacked: bool) -> string {
         info.stem-preparing && info.stem-ahead >= 0 ? (stacked ? "HQ\n" : "HQ ") + info.stem-ahead + "s"
         : info.stem-preparing ? (info.stem-status != "" ? info.stem-status
             : info.stem-progress >= 0 ? (stacked ? "HQ\n" : "HQ ") + min(99, round(info.stem-progress * 100)) + "%" : "HQ…")
-        : info.can-prepare-hq && info.stem-status != "" ? "Retry" : info.stem-hq ? "HQ"
+        : info.can-prepare-hq && info.stem-status != "" ? "Retry" : info.stem-hq ? (stacked ? "HQ" : "READY")
         : info.can-prepare-hq ? "+ HQ" : ""
     }
 }

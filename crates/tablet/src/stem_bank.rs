@@ -205,7 +205,11 @@ impl Bank {
                     notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
                     } else if cfg!(target_os = "ios") {
-                        format!("DECK {deck}   HQ stems ready")
+                        if audio.stems().is_some_and(|s| s.current().is_complete()) {
+                            format!("DECK {deck}   Full track ready")
+                        } else {
+                            format!("DECK {deck}   Cue ready · Preparing the rest")
+                        }
                     } else {
                         format!("DECK {deck}   Stems ready")
                     });

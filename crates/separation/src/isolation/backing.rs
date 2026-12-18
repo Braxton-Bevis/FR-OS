@@ -5,7 +5,7 @@ use demucs_core::{CHUNK_STRIDE as STRIDE, TRAINING_LENGTH as WINDOW};
 
 use super::spectral::{HOP, SIZE};
 use super::{check, projection, zeros};
-use crate::htdemucs::{SegmentNet, HTDEMUCS};
+use crate::htdemucs::{SegmentNet, Stem, HTDEMUCS};
 
 type Stereo = [Vec<f32>; 2];
 
@@ -33,6 +33,55 @@ fn normalization([l, r]: [&[f32]; 2]) -> Result<(f32, f32), String> {
         return Err("Nonfinite backing mix".into());
     }
     Ok((mean as f32, std as f32))
+}
+
+/// Validate *before* residual projection. Otherwise an empty network
+/// prediction reconstructs perfectly by sending the entire mix to Other.
+/// Raw source estimates need not sum exactly. Give them 6 dB of latitude,
+/// including centered tail padding, and allow truly silent input.
+fn check_estimates(input: &Stereo, prediction: &[Stem]) -> Result<(), String> {
+    let [d, b, m, v] = prediction else {
+        return Err("Invalid HTDemucs source count".into());
+    };
+    let mut energy = 0.0f64;
+    let mut error = 0.0f64;
+    for (x, drums, bass, music, vocals) in [
+        (&input[0], &d.left, &b.left, &m.left, &v.left),
+        (&input[1], &d.right, &b.right, &m.right, &v.right),
+    ] {
+        for (i, sample) in x.iter().enumerate() {
+            let diff = sample - (drums[i] + bass[i] + music[i] + vocals[i]);
+            energy += f64::from(*sample).powi(2);
+            error += f64::from(diff).powi(2);
+        }
+    }
+    if !energy.is_finite() || !error.is_finite() || error > 0.25 * energy + 1e-7 * WINDOW as f64 {
+        return Err("Invalid HTDemucs backing reconstruction".into());
+    }
+    Ok(())
+}
+
+/// A Metal backend can return the correct tensor shape with the entire
+/// backing in Other. Recheck a near-empty rhythm prediction on the CPU.
+/// The CPU is allowed to confirm a genuinely unaccompanied instrument.
+pub struct CheckedGpu<'a>(pub &'a dyn SegmentNet);
+
+pub const CHECK_RHYTHM: &str = "Verify nearly silent drums and bass on CPU";
+
+impl SegmentNet for CheckedGpu<'_> {
+    fn separate_segment(&self, left: &[f32], right: &[f32]) -> Result<Vec<Stem>, String> {
+        let parts = self.0.separate_segment(left, right)?;
+        if let [d, b, _, _] = &parts[..] {
+            let power =
+                |channel: &[f32]| channel.iter().map(|&x| f64::from(x).powi(2)).sum::<f64>();
+            let input = power(left) + power(right);
+            let rhythm = power(&d.left) + power(&d.right) + power(&b.left) + power(&b.right);
+            if input > 1e-6 * left.len() as f64 && rhythm < 1e-5 * input {
+                return Err(CHECK_RHYTHM.into());
+            }
+        }
+        Ok(parts)
+    }
 }
 
 /// Append one prediction to the unprojected tail. A centered short window
@@ -64,6 +113,7 @@ fn append(
     {
         return Err("Unexpected HTDemucs output shape or order".into());
     }
+    check_estimates(&input, &prediction)?;
     let overlap = if start == 0 {
         0
     } else {

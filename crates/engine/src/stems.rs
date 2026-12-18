@@ -705,6 +705,25 @@ pub enum StemSource {
 /// Where the stems of the file at `path` are, if it has any: the file itself
 /// when it is an NI STEM file, else a finished separation in the cache.
 pub fn find(path: &Path) -> Option<StemSource> {
+    find_cached(
+        path,
+        #[cfg(target_os = "ios")]
+        crate::separation::mobile::StemOptions::current(),
+    )
+}
+
+pub(crate) fn find_for_audio(path: &Path, _audio: &crate::track::Audio) -> Option<StemSource> {
+    find_cached(
+        path,
+        #[cfg(target_os = "ios")]
+        _audio.stem_options,
+    )
+}
+
+fn find_cached(
+    path: &Path,
+    #[cfg(target_os = "ios")] options: crate::separation::mobile::StemOptions,
+) -> Option<StemSource> {
     if is_ni_stem(path) {
         return Some(StemSource::NiStem(path.to_owned()));
     }
@@ -712,7 +731,7 @@ pub fn find(path: &Path) -> Option<StemSource> {
     // A legacy HTDemucs-only cache has no isolated-vocal pass. Leave it
     // untouched until the DJ explicitly prepares the replacement.
     #[cfg(target_os = "ios")]
-    if !dir.join(ISOLATED_HQ).is_file() {
+    if std::fs::read(dir.join(ISOLATED_HQ)).ok().as_deref() != Some(options.marker()) {
         return None;
     }
     let files = separated_files(&dir);
@@ -729,7 +748,7 @@ const ALIGNED: &str = "aligned";
 
 /// Written only after successful Mel-RoFormer + HTDemucs separation.
 #[cfg(any(target_os = "ios", test))]
-pub(crate) const ISOLATED_HQ: &str = "mel-kim-v2-ht-linked-v1";
+pub(crate) const ISOLATED_HQ: &str = "mel-kim-v2-ht-checked-v2";
 
 /// Make a damaged generated cache eligible for fresh separation. Only
 /// retire our own marker inside the engine's stem cache.
@@ -1602,6 +1621,44 @@ pub(crate) fn run_demucs(path: &Path) -> Result<StemSource, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_hq_instruments_mute_keeps_bass_both_drum_bands_and_voice() {
+        for rate in [44_100, 48_000] {
+            let mut info = default_info();
+            assert!(split_drums(&mut info));
+            let bank = Stems::separated(info, rate, 2 * CHUNK, Quality::High);
+            // Distinct stereo contributions in kick, bass, instruments,
+            // voice and hats. The cue's chunk arrives before the intro.
+            let frame = [
+                [2048, -512],
+                [4096, -1024],
+                [8704, -2560],
+                [1024, -8192],
+                [512, -4096],
+            ];
+            bank.fill(1, vec![frame; CHUNK].into_boxed_slice());
+            let cue = CHUNK + CHUNK / 2;
+            assert!(!bank.is_complete() && bank.ready_at(cue) && !bank.ready_at(0));
+            let mix = |i, gains| {
+                bank.tablet_mix(None, 0., i, &gains, || [0.5, -0.5])
+                    .map(|x| x * 32_768.)
+            };
+            let no_instruments = [1., 1., 0., 1., 1.];
+            assert_eq!(mix(0, no_instruments), [16_384., -16_384.]);
+            assert_eq!(mix(cue, no_instruments), [7680., -13_824.]);
+            assert_eq!(mix(cue, [1., 1., 0., 0., 1.]), [6656., -5632.]);
+            assert_eq!(mix(cue, [1., 0., 0., 0., 1.]), [2560., -4608.]);
+            assert_eq!(mix(cue, [0., 1., 0., 0., 0.]), [4096., -1024.]);
+            assert_eq!(mix(cue, [0., 0., 0., 1., 0.]), [1024., -8192.]);
+            assert_eq!(mix(cue, [0., 0., 1., 0., 0.]), [8704., -2560.]);
+            bank.fill(0, vec![frame; CHUNK].into_boxed_slice());
+            bank.finish();
+            for i in [0, CHUNK - 1, CHUNK, cue] {
+                assert_eq!(mix(i, no_instruments), [7680., -13_824.]);
+            }
+        }
+    }
 
     #[test]
     fn tablet_stem_solo_excludes_residual_and_tracks_seek_readiness() {

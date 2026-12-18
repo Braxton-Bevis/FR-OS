@@ -3,6 +3,8 @@
 //! [`rhythm`] using HTDemucs and stereo-linked residual correction.
 
 mod backing;
+mod clarity;
+pub use clarity::refine;
 pub mod progressive;
 mod projection;
 mod spectral;
@@ -15,7 +17,7 @@ use std::ptr::NonNull;
 use crate::htdemucs::STOPPED;
 use spectral::{reflected, Transform, BINS, HOP, PAD, SIZE};
 
-pub use backing::rhythm;
+pub use backing::{rhythm, CheckedGpu, CHECK_RHYTHM};
 pub use projection::fuse;
 
 const RATE: usize = crate::SAMPLE_RATE as usize;
@@ -97,7 +99,65 @@ fn open(path: &Path) -> Result<Model, String> {
     ))
 }
 
+// A fresh prediction overwrites both spectra. Keep the FFT plan,
+// normalization and scratch buffers for all windows in one worker job.
+struct Workspace {
+    input: Vec<f32>,
+    output: Vec<f32>,
+    temp: Vec<f32>,
+    gain: Vec<f32>,
+    total: Vec<f32>,
+    fft: Transform,
+    ramp: Vec<f32>,
+}
+impl Workspace {
+    fn new() -> Result<Self, String> {
+        let input = zeros(VALUES)?;
+        let output = zeros(VALUES)?;
+        let temp = zeros(BLOCK + SIZE)?;
+        let mut gain = zeros(BLOCK + SIZE)?;
+        let total = zeros(BLOCK)?;
+        let fft = Transform::new();
+        for frame in 0..FRAMES {
+            fft.add_weights(&mut gain[frame * HOP..]);
+        }
+        let ramp: Vec<f32> = (0..FADE)
+            .map(|i| {
+                (std::f32::consts::FRAC_PI_2 * i as f32 / (FADE - 1) as f32)
+                    .sin()
+                    .powi(2)
+            })
+            .collect();
+
+        Ok(Self {
+            input,
+            output,
+            temp,
+            gain,
+            total,
+            fft,
+            ramp,
+        })
+    }
+}
 fn blend(
+    channels: [&[f32]; 2],
+    progress: &mut dyn FnMut(usize, usize),
+    keep_going: &dyn Fn() -> bool,
+    predict: impl FnMut(&[f32], &mut [f32]) -> Result<(), String>,
+) -> Result<[Vec<f32>; 2], String> {
+    check(keep_going)?;
+    blend_in(
+        &mut Workspace::new()?,
+        channels,
+        progress,
+        keep_going,
+        predict,
+    )
+}
+
+fn blend_in(
+    work: &mut Workspace,
     channels: [&[f32]; 2],
     progress: &mut dyn FnMut(usize, usize),
     keep_going: &dyn Fn() -> bool,
@@ -106,23 +166,16 @@ fn blend(
     check(keep_going)?;
     let n = channels[0].len();
     let mut result = [zeros(n)?, zeros(n)?];
-    let mut input = zeros(VALUES)?;
-    let mut output = zeros(VALUES)?;
-    let mut temp = zeros(BLOCK + SIZE)?;
-    let mut gain = zeros(BLOCK + SIZE)?;
-    let mut total = zeros(BLOCK)?;
-    let mut fft = Transform::new();
-    for frame in 0..FRAMES {
-        fft.add_weights(&mut gain[frame * HOP..]);
-    }
-    let ramp: Vec<f32> = (0..FADE)
-        .map(|i| {
-            (std::f32::consts::FRAC_PI_2 * i as f32 / (FADE - 1) as f32)
-                .sin()
-                .powi(2)
-        })
-        .collect();
-
+    let Workspace {
+        input,
+        output,
+        temp,
+        gain,
+        total,
+        fft,
+        ramp,
+    } = work;
+    total.fill(0.);
     // Equal spacing lands the final window at the end without a duplicate.
     let span = n.saturating_sub(BLOCK);
     let steps = span.div_ceil(STEP);
@@ -152,7 +205,7 @@ fn blend(
         if input.iter().any(|v| !v.is_finite()) {
             return Err("Nonfinite vocal input".into());
         }
-        predict(&input, &mut output)?;
+        predict(input, output)?;
         check(keep_going)?;
         if output.iter().any(|v| !v.is_finite()) {
             return Err("Nonfinite vocal prediction".into());
@@ -162,10 +215,10 @@ fn blend(
         let weights = &mut input[..len];
         weights.fill(1.);
         if start > 0 {
-            weights[..FADE].copy_from_slice(&ramp);
+            weights[..FADE].copy_from_slice(ramp);
         }
         if end < n {
-            for (weight, value) in weights.iter_mut().rev().zip(&ramp) {
+            for (weight, value) in weights.iter_mut().rev().zip(ramp.iter()) {
                 *weight *= value;
             }
         }
@@ -194,7 +247,7 @@ fn blend(
             offset(i + 1) - start
         };
         for track in &mut result {
-            for (sample, sum) in track[start..start + done].iter_mut().zip(&total) {
+            for (sample, sum) in track[start..start + done].iter_mut().zip(total.iter()) {
                 *sample /= sum;
                 if !sample.is_finite() {
                     return Err("Invalid vocal overlap".into());
