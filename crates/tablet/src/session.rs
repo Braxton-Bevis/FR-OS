@@ -255,7 +255,12 @@ pub fn set_buffer(_frames: u32) {}
 
 /// On the desktop the system's sound settings apply as they are.
 #[cfg(not(target_os = "ios"))]
-pub fn start() {}
+pub fn start() {
+    // Prime the WASAPI list before the engine starts. Using the system
+    // list avoids opening every installed ASIO driver during performance.
+    #[cfg(windows)]
+    opendj_engine::scan_devices(opendj_engine::DeviceScan::System);
+}
 
 /// On the desktop nothing interrupts the outputs.
 #[cfg(not(target_os = "ios"))]
@@ -267,9 +272,28 @@ pub fn take_resumed() -> bool {
 #[cfg(not(target_os = "ios"))]
 pub fn keep_awake() {}
 
-/// On the desktop: `OPENDJ_CHANNELS` to try the four-channel routing, else
-/// the master only.
-#[cfg(not(target_os = "ios"))]
+/// Windows follows the current WASAPI endpoint. The tablet's normal
+/// device-change path releases the carrier bus if the endpoint changes.
+#[cfg(windows)]
+pub fn output() -> Output {
+    opendj_engine::rescan_devices(opendj_engine::DeviceScan::System);
+    let name = opendj_engine::default_output_device().unwrap_or_default();
+    let channels = opendj_engine::output_devices()
+        .into_iter()
+        .find(|dev| dev.name == name)
+        .map_or(2, |dev| dev.channels);
+    Output {
+        channels,
+        uid: name.clone(),
+        name,
+        sample_rate: 0,
+        speaker: false,
+        speaker_override: false,
+    }
+}
+
+/// Other desktop test harnesses can set `OPENDJ_CHANNELS`.
+#[cfg(not(any(target_os = "ios", windows)))]
 pub fn output() -> Output {
     Output {
         channels: std::env::var("OPENDJ_CHANNELS")
