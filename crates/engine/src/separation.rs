@@ -125,7 +125,7 @@ pub fn model(name: &str) -> Option<PathBuf> {
     let meta = p.metadata().ok()?;
     // Ignore a truncated cache entry. model_or_fetch will only replace it
     // after the freshly staged file passes the download's checksum check.
-    if cfg!(target_os = "ios") && model_size(name).is_some_and(|n| n != meta.len()) {
+    if cfg!(any(target_os = "ios", windows)) && model_size(name).is_some_and(|n| n != meta.len()) {
         return None;
     }
     meta.is_file().then_some(p)
@@ -530,6 +530,19 @@ pub(crate) fn prepare_decks(
     caught(|| ios::run(path, live, playhead, progress, keep))
 }
 
+/// Windows player preferences are read once per separation. Other
+/// frontends retain the existing automatic GPU and playhead-first behavior.
+#[cfg(windows)]
+static WINDOWS_HQ: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+#[cfg(windows)]
+pub fn set_windows_hq(whole_track: bool, cpu: bool) {
+    WINDOWS_HQ.store(
+        u8::from(whole_track) | (u8::from(cpu) << 1),
+        Ordering::Release,
+    );
+}
+
 #[cfg(not(target_os = "ios"))]
 fn desktop_hq(
     path: &Path,
@@ -548,6 +561,12 @@ fn desktop_hq(
         Some(a) => a,
         None => Arc::new(crate::decode::decode(path)?),
     };
+    #[cfg(windows)]
+    let options = WINDOWS_HQ.load(Ordering::Acquire);
+    // Whole-track mode keeps the current mix until the finished cache has
+    // decoded. Reuse an already decoded deck above in either mode.
+    #[cfg(windows)]
+    let live = if options & 1 == 0 { live } else { &[] };
     let live = attach(live, &track);
     let live = live.as_ref().map(|(up, from)| (&**up, *from));
     // On Macs, Core ML on the GPU first: about twice burn's speed, and it
@@ -574,7 +593,11 @@ fn desktop_hq(
         Err(e) => return crate::stems::run_demucs(path).map_err(|_| e),
     };
     let mut result = Err(String::new());
-    if !gpu_off() {
+    #[cfg(windows)]
+    let force_cpu = options & 2 != 0;
+    #[cfg(not(windows))]
+    let force_cpu = false;
+    if !force_cpu && !gpu_off() {
         result = caught(|| {
             with_gpu_model(&weights, |model| {
                 htdemucs(path, &track, model, live, &mut *progress, keep_going)

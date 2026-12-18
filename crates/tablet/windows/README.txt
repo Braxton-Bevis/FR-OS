@@ -1,6 +1,9 @@
 FR-AZ 1.1 for Windows x64
 
-Use Extract All and keep the controllers folder next to FR-AZ.exe.
+Run FR-AZ.exe from any folder. No installer or controller folder is needed.
+The app includes NS6II, DDJ-FLX10, DDJ-FLX4 and Xone:K2 mappings.
+It opens a private working copy of those files for each session.
+Use OPENDJ_CONTROLLERS to select your own trusted mapping folder.
 Connect your audio interface and MIDI controller before opening the app.
 Quit other apps holding the controller's MIDI ports.
 
@@ -18,7 +21,23 @@ play a local track, choose its deck, arm recording, then hit a pad. In
 free length mode hit the same pad again to finish. Playback and recording
 can each wait for the beat independently. Live takes last for this session.
 
+Request stems from the deck or controller to start local HTDemucs
+separation. Approve the one-time 84 MB model download. Menu > Stems
+shows each deck's progress. Cue first starts near the playhead. Whole
+track waits for a full separation. Auto selects a compatible GPU or
+falls back to the CPU. You can also choose CPU for the next job.
+The Windows build uses HTDemucs for all four parts. The separate
+Metal vocal model and Studio profile are specific to Apple hardware.
+
 This preview is unsigned. If Windows requires a trusted signature, use
 a signed release or ask your administrator. Keep security controls enabled.
 
-Based on openDJ. See NOTICE and the enclosed license files.
+Windows notices and licenses
+
+FR-AZ is based on openDJ. The Windows executable includes NOTICE,
+LICENSE-GPL2.txt, LICENSE-GPL3.txt and this guide. To read them, paste
+%APPDATA%\FR-AZ\Notices into File Explorer. If that location is
+unwritable, check %LOCALAPPDATA%\FR-AZ\Notices or %TEMP%\FR-AZ\Notices.
+Existing documents are preserved when a newer copy is added.
+
+Product and support information is at https://barometer.bar/fr-os

@@ -42,13 +42,14 @@ jobs:
           cargo test --release --locked -p opendj-engine -p opendj-tablet
           --no-default-features --features opendj-engine/producer
           --lib --bin opendj-tablet -- producer:: producer_ folder::tests
-          folder::windows::tests bundled_mapping bundled_controller
+          folder::windows::tests windows_assets::tests bundled_mapping supported_controllers
+          stem_bank::hq::tests windows_hq_only_requires_htdemucs
       - name: Stage the portable player
         shell: pwsh
         run: scripts/bundle-fr-az-windows.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: FR-AZ-1.1-Windows-x64
-          path: dist/FR-AZ/
+          path: dist/FR-AZ/FR-AZ.exe
           if-no-files-found: error
           retention-days: 14

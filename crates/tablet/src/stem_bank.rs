@@ -68,9 +68,9 @@ impl Bank {
         reg.free("[Master]", "tablet_stems").set_bool(true);
         let (jobs, rx) = mpsc::sync_channel::<Job>(DECKS);
         let (tx, errors) = mpsc::channel();
-        // The iOS engine owns the HQ queue. Only other platforms run
-        // the legacy quick-separation worker.
-        if !cfg!(target_os = "ios") {
+        // On Windows and iOS the engine owns HQ requests. Never start
+        // a second worker that could replace or race the selected stems.
+        if !crate::models::DIRECT_HQ {
             let _ = std::thread::Builder::new()
                 .name("tablet-stems".into())
                 .stack_size(8 << 20)
@@ -140,7 +140,7 @@ impl Bank {
         self.waves.update(&tracks);
         for (i, side) in self.sides.iter_mut().enumerate() {
             side.download
-                .set(if !cfg!(target_os = "ios") && side.queued {
+                .set(if !crate::models::DIRECT_HQ && side.queued {
                     f64::from(crate::models::fast_download())
                 } else {
                     -1.
@@ -180,12 +180,12 @@ impl Bank {
                 (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
             let ready = audio.stems().is_some_and(|s| {
                 s.ready_at(frame)
-                    && (!cfg!(target_os = "ios")
+                    && (!crate::models::DIRECT_HQ
                         || s.playing_quality() == opendj_engine::stems::Quality::High)
             });
             let was_ready = side.usable.get_bool();
             side.usable.set_bool(ready);
-            if !switched && was_ready && !ready && cfg!(target_os = "ios") {
+            if !switched && was_ready && !ready && crate::models::DIRECT_HQ {
                 notice = Some(format!(
                     "DECK {deck}   Outside prepared HQ audio · Original mix"
                 ));
@@ -204,7 +204,7 @@ impl Bank {
                 if requested || (!was_ready && (panel || side.queued)) {
                     notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
-                    } else if cfg!(target_os = "ios") {
+                    } else if crate::models::DIRECT_HQ {
                         if audio.stems().is_some_and(|s| s.current().is_complete()) {
                             format!("DECK {deck}   Full track ready")
                         } else {
@@ -219,7 +219,7 @@ impl Bank {
                 side.queued = false;
                 continue;
             }
-            if cfg!(target_os = "ios") {
+            if crate::models::DIRECT_HQ {
                 // SLIP, the NS6II stem keys and touch pads all request the
                 // same bank. Never expose Fast between request and completion.
                 let track = tracks[i].as_ref().expect("loaded audio");

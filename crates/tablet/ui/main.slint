@@ -2378,7 +2378,9 @@ export component AppWindow inherits Window {
                     text: hq-body.changed-track ? "Track changed. Choose HQ again on the new track."
                         : (hq-body.problem != "" ? hq-body.problem + " " : "")
                         + (root.hq-needs-download
-                        ? "Download HQ stems models once (up to 540 MB). Use Wi-Fi. Your song keeps playing while FR-AZ separates it on this device."
+                        ? (SourceUi.windows
+                            ? "Download HTDemucs once (84 MB). Your music keeps playing while this PC separates the stems locally."
+                            : "Download HQ stems models once (up to 540 MB). Use Wi-Fi. Your song keeps playing while FR-AZ separates it on this device.")
                         : "Your original track stays available while HQ prepares.");
                 }
                 HorizontalLayout {
@@ -2407,6 +2409,7 @@ export component AppWindow inherits Window {
         Settings {
             page <=> root.settings-page;
             mobile-stems: root.mobile-stems;
+            windows-stems: SourceUi.windows;
             auto-studio: root.auto-studio;
             stem-quality: root.stem-quality;
             whole-stems: root.whole-stems;

@@ -54,12 +54,14 @@ mod session;
 mod settings;
 mod shared;
 mod stem_bank;
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", windows))]
 mod stem_settings;
 mod stem_wave;
 mod thumbnails;
 mod usb_wave;
 mod wave;
+#[cfg(windows)]
+mod windows_assets;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -165,8 +167,10 @@ fn take(c: &ControlHandle) -> f64 {
 }
 
 /// The controller files the app uses, one per line (see `controllers.txt`).
+#[cfg(any(not(windows), test))]
 const CONTROLLER_FILES: &str = include_str!("../controllers.txt");
 
+#[cfg(any(not(windows), test))]
 fn controller_files() -> impl Iterator<Item = &'static str> {
     CONTROLLER_FILES
         .lines()
@@ -177,6 +181,7 @@ fn controller_files() -> impl Iterator<Item = &'static str> {
 /// A folder with only the supported controllers' files, copied from the
 /// mappings folder (bundled beside the app on iPadOS, the repository's
 /// `res/controllers` on the desktop), so no other mapping is picked.
+#[cfg(not(windows))]
 fn controllers_dir() -> Option<PathBuf> {
     let from = opendj_controllers::default_mappings_dir()?;
     let to = opendj_engine::paths::cache_base()?
@@ -747,7 +752,7 @@ fn hq_problem(reason: &str) -> &'static str {
         "HQ vocals failed. Reload the track and retry."
     } else if reason.contains("backing") || reason.contains("htdemucs") || reason.contains("metal")
     {
-        "HQ backing failed. Try CPU in Stems settings, then reload."
+        "HQ processing failed. Try CPU in Stems settings, then reload."
     } else if reason.contains("cache") {
         "HQ could not save stems. Check storage and retry."
     } else if reason.contains("complete track") {
@@ -796,7 +801,7 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
             )
         }),
         Some(Separation::Failed(e)) => (hq_problem(&e).into(), -1.),
-        _ if cfg!(target_os = "ios") && hq && !complete => ("Partial".into(), -1.),
+        _ if models::DIRECT_HQ && hq && !complete => ("Partial".into(), -1.),
         _ => (String::new(), -1.),
     };
     DeckInfo {
@@ -818,12 +823,12 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
         stem_ahead: ahead.map_or(-1, |n| n as i32),
         stem_preparing: busy && !complete,
         stem_progress: progress,
-        // An iOS deck starts directly from its source file. A native
+        // iOS and Windows start directly from the source file. A native
         // STEM file is already mastered and loads through the decoder.
         can_prepare_hq: path.is_some()
             && !complete
             && !busy
-            && if cfg!(target_os = "ios") {
+            && if models::DIRECT_HQ {
                 !path.is_some_and(stems::is_ni_stem)
             } else {
                 stems.is_some_and(|s| s.decoded() > 0)
@@ -1355,7 +1360,7 @@ fn main() -> Result<(), slint::PlatformError> {
         opendj_engine::separation::set_on_load(false);
     }
     // Loading a track never starts stem separation by default. Use a stem control to request separation.
-    if cfg!(target_os = "ios") {
+    if models::DIRECT_HQ {
         opendj_engine::separation::set_on_load(false);
     }
     // Processing starts on a stem request. Merely loading a track should
@@ -1414,10 +1419,15 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut zoom_out = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_down"));
     let layers = Layers::new(&registry);
 
-    let mappings = std::env::var_os("FROS_TABLET_NO_MIDI")
-        .is_none()
-        .then(controllers_dir)
-        .flatten();
+    let midi_enabled = std::env::var_os("FROS_TABLET_NO_MIDI").is_none();
+    #[cfg(not(windows))]
+    let mappings = midi_enabled.then(controllers_dir).flatten();
+    // Own the private per-process directory until the controller worker
+    // has stopped. Reload can reopen its scripts at any point in a set.
+    #[cfg(windows)]
+    let resources = windows_assets::prepare(midi_enabled);
+    #[cfg(windows)]
+    let mappings = resources.as_ref().map(|dir| dir.path().to_path_buf());
     let controllers = Rc::new(match mappings {
         Some(dir) => Some(opendj_controllers::Controllers::start(
             registry.clone(),
@@ -1433,7 +1443,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", windows))]
     stem_settings::bind(&window);
     window.set_hq_needs_download(models::hq_needs_download());
     window.set_show_set_timer(

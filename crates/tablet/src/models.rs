@@ -1,6 +1,6 @@
 //! Downloads the stem separation models the first time a deck needs them,
-//! checked against the engine's SHA-256 pins. Fast separation uses
-//! Spleeter. The optional iOS HQ pass uses Mel-RoFormer and HTDemucs.
+//! checked against the engine's SHA-256 pins. Windows requests HTDemucs
+//! directly. iOS also uses Mel-RoFormer for the vocal part.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -25,7 +25,20 @@ fn model_url(name: &str) -> String {
 }
 
 // Never probe the filesystem from the frame loop or a controller callback.
+pub(crate) const DIRECT_HQ: bool = cfg!(any(target_os = "ios", windows));
 const HQ_FILES: [&str; 2] = [MEL_ROFORMER, HTDEMUCS];
+const WINDOWS_HQ: u8 = 1 << 1;
+const IOS_HQ: u8 = WINDOWS_HQ | 1;
+
+fn required_models() -> u8 {
+    if cfg!(windows) {
+        WINDOWS_HQ
+    } else if cfg!(target_os = "ios") {
+        IOS_HQ
+    } else {
+        0
+    }
+}
 static HQ_INSTALLED: AtomicU8 = AtomicU8::new(0);
 
 fn installed(name: &str) {
@@ -35,7 +48,8 @@ fn installed(name: &str) {
 }
 
 pub fn hq_needs_download() -> bool {
-    cfg!(target_os = "ios") && HQ_INSTALLED.load(Ordering::Relaxed) != 3
+    let required = required_models();
+    HQ_INSTALLED.load(Ordering::Relaxed) & required != required
 }
 
 // The engine serializes downloads. Never report HQ progress as fast progress.
@@ -112,11 +126,9 @@ impl Drop for DownloadProgress<'_> {
 
 /// Lets the engine download a model when it first needs one.
 pub fn install() {
-    if cfg!(target_os = "ios") {
-        for name in HQ_FILES {
-            if separation::model(name).is_some() {
-                installed(name);
-            }
+    for (index, name) in HQ_FILES.iter().enumerate() {
+        if required_models() & (1 << index) != 0 && separation::model(name).is_some() {
+            installed(name);
         }
     }
     separation::set_fetch(Box::new(|name, hash, to| {
@@ -258,4 +270,14 @@ mod tests {
         assert!(check(&file, "00").is_err());
         let _ = std::fs::remove_file(file);
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_hq_only_requires_htdemucs() {
+    assert_eq!(
+        required_models(),
+        1 << HQ_FILES.iter().position(|name| *name == HTDEMUCS).unwrap()
+    );
+    assert_eq!(separation::model_size(HTDEMUCS), Some(84_030_696));
 }

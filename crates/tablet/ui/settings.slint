@@ -115,6 +115,7 @@ export component Settings inherits Rectangle {
     callback open-privacy();
     in-out property <int> page;
     in property <bool> mobile-stems;
+    in property <bool> windows-stems;
     in property <bool> auto-studio;
     in property <int> stem-quality;
     in property <bool> whole-stems;
@@ -213,7 +214,39 @@ export component Settings inherits Rectangle {
         if root.page == 2 && root.mobile-stems: VerticalLayout {
             vertical-stretch: 1;
             spacing: root.compact ? 4px : 13px;
-            for option[i] in ["SEPARATION QUALITY", "ENABLE STEM BUTTONS", "DRUMS & BASS PROCESSING"]: VerticalLayout {
+            if root.windows-stems: VerticalLayout {
+                spacing: root.compact ? 3px : 9px;
+                Label { compact: root.compact; text: "HQ STEMS    /    HTDEMUCS"; }
+                Text {
+                    text: "Drums, bass, instruments and vocals. Request stems from a deck or controller to start separation.";
+                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
+                }
+                Label { compact: root.compact; text: "ENABLE STEM BUTTONS"; }
+                Segments {
+                    height: root.compact ? 33px : 42px;
+                    choices: ["Cue first", "Whole track"];
+                    chosen: root.whole-stems ? 1 : 0;
+                    picked(n) => { root.pick-stems(0, n == 1, root.cpu-stems); }
+                }
+                Text {
+                    text: root.whole-stems ? "Wait for the complete song so you can jump to any cue."
+                        : "Use stems as sections finish. Seeking ahead can bring back the full mix.";
+                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
+                }
+                Label { compact: root.compact; text: "PROCESSOR"; }
+                Segments {
+                    height: root.compact ? 33px : 42px;
+                    choices: ["Auto", "CPU"];
+                    chosen: root.cpu-stems ? 1 : 0;
+                    picked(n) => { root.pick-stems(0, root.whole-stems, n == 1); }
+                }
+                Text {
+                    text: root.cpu-stems ? "CPU separation can take longer. Use it if the display stalls."
+                        : "Use a compatible dedicated graphics card when available. Fall back to the CPU automatically.";
+                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
+                }
+            }
+            for option[i] in (root.windows-stems ? [] : ["SEPARATION QUALITY", "ENABLE STEM BUTTONS", "DRUMS & BASS PROCESSING"]): VerticalLayout {
                 spacing: root.compact ? 3px : 9px;
                 Label { compact: root.compact; text: option; }
                 Segments {
@@ -248,7 +281,8 @@ export component Settings inherits Rectangle {
                 }
             }
             Text {
-                text: "Load or reload a track to apply these settings.";
+                text: root.windows-stems ? "Applies to the next separation. Finished stems stay in the cache."
+                    : "Load or reload a track to apply these settings.";
                 color: #71c7ff; font-size: root.compact ? 12px : 15px; wrap: word-wrap;
             }
         }

@@ -12,8 +12,8 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_READ_ATTRIBUTES,
+    GetDriveTypeW, GetFileInformationByHandle, GetLogicalDrives, BY_HANDLE_FILE_INFORMATION,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES,
 };
 
 /// Drive letters are recycled. Compare both volume and object IDs before
@@ -64,6 +64,8 @@ struct Sources {
     active: Option<usize>,
     #[serde(skip)]
     slots: Slots,
+    #[serde(skip)]
+    offered: Option<(usize, u8)>,
 }
 
 enum Request {
@@ -75,6 +77,27 @@ enum Request {
 struct Update {
     selected: Option<Picked>,
     notice: Option<(usize, i32)>,
+}
+
+// Snapshot mount letters on the existing source worker. A new letter
+// only offers a picker. No track scan, slot assignment or source switch
+// takes place before an explicit selection.
+fn drive_mask() -> Option<u32> {
+    // SAFETY: GetLogicalDrives takes no arguments and returns a bit mask.
+    let bits = unsafe { GetLogicalDrives() };
+    (bits != 0).then_some(bits)
+}
+
+fn removable(index: u8) -> bool {
+    const DRIVE_REMOVABLE: u32 = 2;
+    let root = [u16::from(b'A' + index), b':' as u16, b'\\' as u16, 0];
+    // SAFETY: a drive root with its required slash and UTF-16 terminator.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOVABLE }
+}
+
+fn new_drive(before: u32, now: u32, is_removable: impl Fn(u8) -> bool) -> Option<u8> {
+    let added = now & !before;
+    (0_u8..26).find(|&index| added & (1_u32 << index) != 0 && is_removable(index))
 }
 
 impl Sources {
@@ -142,6 +165,29 @@ impl Sources {
         changed.then_some(result)
     }
 
+    fn poll_drives(&mut self, last: &mut Option<u32>) -> Option<Update> {
+        let update = self.poll();
+        let Some(mask) = drive_mask() else {
+            return update;
+        };
+        let previous = last.replace(mask);
+        if self.offered.is_some_and(|(_, i)| mask & (1_u32 << i) == 0) {
+            self.offered = None;
+        }
+        // A saved drive resuming takes priority over a new offer. Ignore
+        // already connected devices on startup and failed system probes.
+        if update.is_some() {
+            return update;
+        }
+        let index = new_drive(previous?, mask, removable)?;
+        let slot = super::free_slot(&self.slots)?;
+        self.offered = Some((slot, index));
+        Some(Update {
+            selected: None,
+            notice: Some((slot, 1)),
+        })
+    }
+
     fn select(&mut self, request: Request) -> Option<Update> {
         let mut result = Update::default();
         let mut slot = match request {
@@ -150,9 +196,15 @@ impl Sources {
         };
         if let Some(i) = slot {
             if matches!(request, Request::Choose(_)) || self.folders[i].is_none() {
-                let path = rfd::FileDialog::new()
-                    .set_title(format!("Choose the folder for USB {}", i + 1))
-                    .pick_folder()?;
+                let mut dialog = rfd::FileDialog::new()
+                    .set_title(format!("Choose the folder for USB {}", i + 1));
+                if let Some((slot, index)) = self.offered {
+                    if slot == i && self.folders[i].is_none() && removable(index) {
+                        dialog = dialog.set_directory(format!("{}:\\", char::from(b'A' + index)));
+                    }
+                }
+                let path = dialog.pick_folder()?;
+                self.offered = None;
                 if path == crate::local_music_folder() {
                     slot = None;
                 } else if let Some(folder) = Folder::open(path) {
@@ -212,6 +264,7 @@ pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
         }
     });
     std::thread::spawn(move || {
+        let mut mounted = drive_mask();
         let mut sources = Sources::load();
         let mut update = sources.poll().unwrap_or_default();
         loop {
@@ -224,7 +277,7 @@ pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
             update = loop {
                 let change = match work.recv_timeout(Duration::from_secs(2)) {
                     Err(RecvTimeoutError::Disconnected) => return,
-                    Err(RecvTimeoutError::Timeout) => sources.poll(),
+                    Err(RecvTimeoutError::Timeout) => sources.poll_drives(&mut mounted),
                     Ok(request) => sources.select(request),
                 };
                 if let Some(update) = change {
@@ -252,6 +305,9 @@ pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
                     }
                 }
                 if let Some((slot, mode)) = update.notice {
+                    if mode == 1 && ui.get_shown() {
+                        continue;
+                    }
                     ui.set_mode(mode);
                     ui.set_highlight(slot as i32);
                     ui.set_name(format!("USB {}", slot + 1).into());
@@ -266,6 +322,16 @@ pub fn monitor(window: &crate::AppWindow) -> slint::Timer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_removable_letters_offer_a_folder_picker() {
+        let old = 0b100;
+        assert_eq!(new_drive(old, old, |_| panic!("unchanged")), None);
+        assert_eq!(new_drive(old, 0, |_| panic!("removed")), None);
+        assert_eq!(new_drive(old, 0b1100, |_| false), None);
+        assert_eq!(new_drive(old, 0b11100, |index| index == 4), Some(4));
+        assert_eq!(new_drive(0, 1 << 25, |_| true), Some(25));
+    }
 
     #[test]
     fn missing_or_replaced_folder_is_not_restored_until_the_original_returns() {

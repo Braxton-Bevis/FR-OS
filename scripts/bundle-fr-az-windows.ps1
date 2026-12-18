@@ -1,4 +1,5 @@
-# Stage the portable build. Actions zips this exact directory on upload.
+# The player includes its scripts, device definitions and notices.
+# The CI artifact is a transport wrapper around this single executable.
 param(
     [string]$Binary = 'target/release/opendj-tablet.exe',
     [string]$Destination = 'dist/FR-AZ'
@@ -29,17 +30,4 @@ if (Test-Path -LiteralPath $Destination) {
 }
 $dest = (New-Item -ItemType Directory -Path $Destination).FullName
 Copy-Item -LiteralPath $Binary -Destination "$dest/FR-AZ.exe"
-Copy-Item -LiteralPath 'NOTICE', 'res/windows/LICENSE-GPL3.txt', 'crates/tablet/windows/README.txt' -Destination $dest
-Copy-Item -LiteralPath 'LICENSE' -Destination "$dest/LICENSE-GPL2.txt"
-$entries = Get-Content -LiteralPath 'crates/tablet/controllers.txt'
-foreach ($line in $entries) {
-    $name = $line.Trim()
-    if (!$name -or $name.StartsWith('#')) { continue }
-    if ([IO.Path]::IsPathRooted($name) -or $name -match '(^|[\\/])\.\.([\\/]|$)') {
-        throw 'Invalid controller file path'
-    }
-    $target = Join-Path "$dest/controllers" $name
-    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path 'res/controllers' $name) -Destination $target
-}
 Get-FileHash -Algorithm SHA256 -LiteralPath "$dest/FR-AZ.exe"
