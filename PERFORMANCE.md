@@ -31,6 +31,17 @@ publication. The cause on a physical M5 remains unconfirmed.
   and new heights, first three-band and then stem colors. The 13-inch test
   lane allows about 170 points of peaks instead of 232 at the same width,
   bar count and raster pixel budget. All 20 isolated waveform checks passed.
+* The [13-inch layout comparison](docs/screenshots/ipad/build-15/compare.html)
+  places those test waveforms in the Slint performance screen with sample
+  deck data. The two 1376 × 1032 renders differ only within the scrolling
+  lanes. The comparison switches correctly in local WebKit at tablet and
+  phone sizes.
+* The CPU reference HTDemucs model produced valid predictions for 15
+  windows from the five listening clips, including centered short tails.
+  The largest ratio of reconstruction error power to input power was
+  0.00169. All 15 passed both validation thresholds. This exercise checks
+  the thresholds against reference data. The M5 Metal backend still
+  needs an on-device check.
 * Increasing Metal attention batch sizes from 3/60 to 6/120 or 8/120
   produced identical samples on one M1 test input, used an additional
   63 or 83 MiB and showed no speed gain. The batch sizes remain 3/60.
