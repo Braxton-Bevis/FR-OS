@@ -23,7 +23,7 @@ Both keyboards already played notes, drum pads and the usual CC21–28 knobs. Th
 | Play / Stop | 115 / 114 | 115 / 116 |
 | Record / Loop | 117 / 116 | 117 / 118 |
 
-Novation documents the [MK2 Basic Mapping, p. 20](https://fael-downloads-prod.focusrite.com/customer/prod/s3fs-public/novation/downloads/10577/launchkey-mk2-ug-en_0.pdf) and [MK3 standalone controls, p. 5](https://fael-downloads-prod.focusrite.com/customer/prod/downloads/launchkey_mk3_programmer_s_reference_guide_v1_en.pdf). The MK2 guide omits the fader buttons and transport numbers. Those assignments follow this [Launchkey 49 Basic MIDI community mapping](https://forum.harrisonconsoles.com/printthread.php?tid=5874) and still need confirmation on hardware.
+Novation documents the [MK2 Basic Mapping, p. 20](https://fael-downloads-prod.focusrite.com/customer/prod/s3fs-public/novation/downloads/10577/launchkey-mk2-ug-en_0.pdf), [MK2 ports and full CC table, pp. 3–4 and 14–15](https://fael-downloads-prod.focusrite.com/customer/prod/s3fs-public/novation/downloads/10535/launchkey-mk2-programmers-reference-guide.pdf) and [MK3 standalone controls, p. 5](https://fael-downloads-prod.focusrite.com/customer/prod/downloads/launchkey_mk3_programmer_s_reference_guide_v1_en.pdf). Rewind, fast forward and the ninth fader button have no default loop action.
 
 ## Launchkey modes
 
