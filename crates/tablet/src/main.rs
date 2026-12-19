@@ -9,7 +9,8 @@
 //! mappings include the NS6II, DDJ-FLX10, DDJ-FLX4 and Xone:K2 (see
 //! `controllers.txt`), whose browse knobs and LOAD buttons pick and load
 //! tracks. The desktop app's other parts (plugin hosting, add-on programs,
-//! stems with Python, the library database, HID controllers) are left out.
+//! stems with Python and the library database) are left out. Desktop builds
+//! can also address the FLX10 jog display over USB HID.
 //!
 //! It runs on the desktop too (`cargo run -p opendj-tablet`), to try
 //! changes without an iPad. See `crates/tablet/README.md` for the iPad
@@ -171,8 +172,14 @@ const CONTROLLER_FILES: &str = include_str!("../controllers.txt");
 
 #[cfg(any(not(windows), test))]
 fn controller_files() -> impl Iterator<Item = &'static str> {
+    let hid = if cfg!(target_os = "ios") {
+        ""
+    } else {
+        include_str!("../desktop-controllers.txt")
+    };
     CONTROLLER_FILES
         .lines()
+        .chain(hid.lines())
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
 }
@@ -1418,6 +1425,17 @@ fn main() -> Result<(), slint::PlatformError> {
     let layout = registry.free("[Skin]", "layout");
     let maximize = registry.toggle("[Master]", "maximize_library");
     let mut maximized = false;
+    let mut related = automix::Press::new(registry.free("[Library]", "RelatedTracks"));
+    let mut palette = automix::Press::new(registry.free("[Library]", "PlaylistPalette"));
+    registry.create(
+        "[DDJFLX10Screens]",
+        "page",
+        1.,
+        1.,
+        5.,
+        opendj_control::Behavior::Free,
+    );
+    let pad_tabs: [_; DECKS] = std::array::from_fn(|d| registry.free(&deck_group(d), "pad_tab"));
     let mut stem_bank = stem_bank::Bank::new(&registry);
     let mut loads: [_; DECKS] = std::array::from_fn(|d| automix::Press::new(decks[d].load.clone()));
     let mut zoom_in = automix::Press::new(registry.free("[Channel1]", "waveform_zoom_up"));
@@ -1433,6 +1451,31 @@ fn main() -> Result<(), slint::PlatformError> {
     let resources = windows_assets::prepare(midi_enabled);
     #[cfg(windows)]
     let mappings = resources.as_ref().map(|dir| dir.path().to_path_buf());
+    #[cfg(not(target_os = "ios"))]
+    if mappings.is_some() {
+        // These closures are called on demand by the HID mapping. Hold
+        // the engine read lock only long enough to clone the current Arc.
+        let loaded = engine.loaded_tracks();
+        opendj_controllers::waves::set_source(Some(Arc::new(move |d, rate| {
+            let track = loaded.read().ok().and_then(|t| t.get(d).cloned().flatten());
+            track
+                .and_then(|t| {
+                    let w = &t.waveform;
+                    w.levels.first().map(|level| {
+                        opendj_controllers::waves::resample(level, w.bins_per_second, rate)
+                    })
+                })
+                .unwrap_or_default()
+        })));
+        let loaded = engine.loaded_tracks();
+        opendj_controllers::waves::set_cover_source(Some(Arc::new(move |d, size| {
+            let track = loaded.read().ok().and_then(|t| t.get(d).cloned().flatten());
+            track
+                .and_then(|t| t.cover.clone())
+                .map(|c| opendj_controllers::waves::square_cover(&c.rgba, c.width, c.height, size))
+                .unwrap_or_default()
+        })));
+    }
     let controllers = Rc::new(match mappings {
         Some(dir) => Some(opendj_controllers::Controllers::start(
             registry.clone(),
@@ -2015,6 +2058,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     w.set_hq_needs_download(false);
                 }
                 stem_bank.update(&w, &loaded, now);
+                for (d, request) in pad_tabs.iter().enumerate() {
+                    let tab = request.get();
+                    if (0.0..=7.0).contains(&tab) && request.set_if_unchanged(tab, -1.).is_some() {
+                        w.invoke_pad_mode(d as i32, tab as i32);
+                    }
+                }
                 if frames.is_multiple_of(4) {
                     if w.get_panel() == 0 && !w.global::<SourceUi>().get_shown() {
                         artwork.update(&w, &state.borrow());
@@ -2110,6 +2159,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 let source = w.global::<SourceUi>();
                 let selecting = source.get_shown() && source.get_mode() == 0;
                 let view_pressed = view != maximized || layout_step == 1;
+                let related_pressed = related.pressed();
+                let palette_pressed = palette.pressed();
                 if selecting {
                     let highlight =
                         navigation::source_step(source.get_highlight(), steps.round() as i32);
@@ -2120,17 +2171,51 @@ fn main() -> Result<(), slint::PlatformError> {
                         source.set_shown(false);
                         source.invoke_select_slot(highlight);
                     }
+                } else if related_pressed || palette_pressed {
+                    let section = if related_pressed {
+                        // Prefer the active player. With no deck loaded use
+                        // the highlighted track on this particular source.
+                        let deck = w.get_active_deck() as usize;
+                        let reference = loaded
+                            .read()
+                            .ok()
+                            .and_then(|t| t.get(deck).cloned().flatten())
+                            .or_else(|| state.borrow().picked(w.get_selected()).cloned());
+                        state
+                            .borrow_mut()
+                            .listing
+                            .set_reference(reference.as_deref());
+                        6
+                    } else if nav.panel == 0 && state.borrow().listing.section() == 4 {
+                        0
+                    } else {
+                        4
+                    };
+                    w.invoke_controller_category(section);
+                    nav.open(section != 0);
                 } else if view_pressed {
                     nav.view();
+                    w.invoke_close_browser_overlays();
                 }
                 if layout_step == 2 && !engine.producer().enabled() {
                     w.set_four_channels(true);
                 }
-                if !selecting && back_pressed {
-                    nav.open(true);
-                }
-                if !selecting && enter_pressed {
-                    nav.open(false);
+                if !selecting && (back_pressed || enter_pressed) {
+                    let row = w.get_current_folder();
+                    let folder = usize::try_from(row)
+                        .ok()
+                        .and_then(|i| w.get_folders().row_data(i));
+                    // The first BACK goes to the tree. A second BACK
+                    // collapses an open folder. A push expands a parent
+                    // before another push enters its track list.
+                    let fold = nav.folders
+                        && folder.is_some_and(|f| {
+                            (back_pressed && f.children == 2) || (enter_pressed && f.children == 1)
+                        });
+                    if fold {
+                        w.invoke_toggle_folder(row);
+                    }
+                    nav.open(back_pressed || fold);
                 }
                 let zoom_step = i32::from(zoom_out.pressed()) - i32::from(zoom_in.pressed());
                 if zoom_step != 0 {
@@ -2568,6 +2653,12 @@ mod tests {
         assert!(files.contains(&"devices/Numark NS6II.opendj-device"));
         assert!(files.contains(&"Pioneer-DDJ-FLX10.opendj-mapping"));
         assert!(files.contains(&"Pioneer-DDJ-FLX10-script.js"));
+        for screen in [
+            "Pioneer-DDJ-FLX10-screens.opendj-mapping",
+            "Pioneer-DDJ-FLX10-screens.js",
+        ] {
+            assert_eq!(files.contains(&screen), !cfg!(target_os = "ios"));
+        }
         assert!(files.contains(&"devices/Pioneer DDJ-FLX10.opendj-device"));
         assert!(files.contains(&"Pioneer-DDJ-FLX4.opendj-mapping"));
         assert!(files.contains(&"Allen and Heath Xone K2 - 2 Decks.opendj-mapping"));

@@ -19,6 +19,70 @@
     }
   ],
   "rows": [
+    {"control": "deck1.page_hotcue_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx1_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_jump_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_sampler_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_keyboard_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx2_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_loop_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_key_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_hotcue_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx1_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_jump_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_sampler_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_keyboard_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx2_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_loop_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck1.page_key_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel1]"},
+    {"control": "deck2.page_hotcue_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx1_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_jump_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_sampler_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_keyboard_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx2_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_loop_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_key_prev.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_hotcue_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx1_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_jump_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_sampler_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_keyboard_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx2_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_loop_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck2.page_key_next.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel2]"},
+    {"control": "deck1.page_hotcue_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx1_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_jump_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_sampler_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_keyboard_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx2_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_loop_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_key_prev.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_hotcue_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx1_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_jump_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_sampler_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_keyboard_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx2_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_loop_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck1.page_key_next.deck_3.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel3]"},
+    {"control": "deck2.page_hotcue_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx1_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_jump_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_sampler_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_keyboard_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx2_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_loop_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_key_prev.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_hotcue_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx1_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_jump_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_sampler_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_keyboard_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx2_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_loop_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
+    {"control": "deck2.page_key_next.deck_4.shift", "js": "PioneerDDJFLX10.jogPage", "group": "[Channel4]"},
     {
       "control": "browse.view.long_press",
       "bind": "[Library],AutoDjAddBottom",
@@ -312,6 +376,46 @@
       "group": "[Channel4]",
       "if": "[Channel4],flx10_part_iso & [Channel4],stem_count > 3"
     },
+    {"control": "deck1.page_fx1_prev", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx1_next", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx2_prev", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel1]"},
+    {"control": "deck1.page_fx2_next", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel1]"},
+    {"control": "deck2.page_fx1_prev", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx1_next", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx2_prev", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel2]"},
+    {"control": "deck2.page_fx2_next", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel2]"},
+    {"control": "deck1.page_fx1_prev.deck_3", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx1_next.deck_3", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx2_prev.deck_3", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel3]"},
+    {"control": "deck1.page_fx2_next.deck_3", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel3]"},
+    {"control": "deck2.page_fx1_prev.deck_4", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx1_next.deck_4", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx2_prev.deck_4", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel4]"},
+    {"control": "deck2.page_fx2_next.deck_4", "js": "PioneerDDJFLX10.padFxPage", "group": "[Channel4]"},
+    {"control": "deck1.page_keyboard_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck1.page_keyboard_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck1.page_loop_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck1.page_loop_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck1.page_key_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck1.page_key_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel1]"},
+    {"control": "deck2.page_keyboard_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck2.page_keyboard_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck2.page_loop_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck2.page_loop_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck2.page_key_prev", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck2.page_key_next", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel2]"},
+    {"control": "deck1.page_keyboard_prev.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck1.page_keyboard_next.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck1.page_loop_prev.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck1.page_loop_next.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck1.page_key_prev.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck1.page_key_next.deck_3", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel3]"},
+    {"control": "deck2.page_keyboard_prev.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
+    {"control": "deck2.page_keyboard_next.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
+    {"control": "deck2.page_loop_prev.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
+    {"control": "deck2.page_loop_next.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
+    {"control": "deck2.page_key_prev.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
+    {"control": "deck2.page_key_next.deck_4", "js": "PioneerDDJFLX10.secondaryPage", "group": "[Channel4]"},
     {
       "control": "deck1.page_hotcue_prev",
       "js": "PioneerDDJFLX10.page",
@@ -521,8 +625,45 @@
     },
     {
       "control": "browse.view",
-      "bind": "[Skin],layout",
-      "description": "VIEW - press - switch between the Pro and Player layouts (openDJ)"
+      "js": "PioneerDDJFLX10.viewPressed",
+      "group": "[Master]",
+      "description": "VIEW toggles the music browser"
+    },
+    {
+      "control": "browse.view.shift",
+      "js": "PioneerDDJFLX10.viewPressed",
+      "group": "[Library]",
+      "description": "SHIFT + VIEW opens Related Tracks"
+    },
+    {
+      "control": "browse.back.shift",
+      "js": "PioneerDDJFLX10.viewPressed",
+      "group": "[Library]",
+      "description": "SHIFT + BACK shows or hides playlists"
+    },
+    {
+      "control": "load_1.shift",
+      "js": "PioneerDDJFLX10.enterPressed",
+      "group": "[Channel1]",
+      "description": "SHIFT + BROWSE enters the selected list without loading a track"
+    },
+    {
+      "control": "load_2.shift",
+      "js": "PioneerDDJFLX10.enterPressed",
+      "group": "[Channel2]",
+      "description": "SHIFT + BROWSE enters the selected list without loading a track"
+    },
+    {
+      "control": "load_3.shift",
+      "js": "PioneerDDJFLX10.enterPressed",
+      "group": "[Channel3]",
+      "description": "SHIFT + BROWSE enters the selected list without loading a track"
+    },
+    {
+      "control": "load_4.shift",
+      "js": "PioneerDDJFLX10.enterPressed",
+      "group": "[Channel4]",
+      "description": "SHIFT + BROWSE enters the selected list without loading a track"
     },
     {
       "control": "mixer.master",
@@ -546,23 +687,27 @@
     },
     {
       "control": "mixer.ch1.filter",
-      "bind": "[QuickEffectRack1_[Channel1]],super1",
-      "description": "FILTER CH1 - rotate - Filter Effect Knob"
+      "js": "PioneerDDJFLX10.colorRotate",
+      "group": "[Channel1]",
+      "description": "COLOR CH1 - 14-bit Sound Color FX parameter"
     },
     {
       "control": "mixer.ch2.filter",
-      "bind": "[QuickEffectRack1_[Channel2]],super1",
-      "description": "FILTER CH2 - rotate - Filter Effect Knob"
+      "js": "PioneerDDJFLX10.colorRotate",
+      "group": "[Channel2]",
+      "description": "COLOR CH2 - 14-bit Sound Color FX parameter"
     },
     {
       "control": "mixer.ch3.filter",
-      "bind": "[QuickEffectRack1_[Channel3]],super1",
-      "description": "FILTER CH3 - rotate - Filter Effect Knob"
+      "js": "PioneerDDJFLX10.colorRotate",
+      "group": "[Channel3]",
+      "description": "COLOR CH3 - 14-bit Sound Color FX parameter"
     },
     {
       "control": "mixer.ch4.filter",
-      "bind": "[QuickEffectRack1_[Channel4]],super1",
-      "description": "FILTER CH4 - rotate - Filter Effect Knob"
+      "js": "PioneerDDJFLX10.colorRotate",
+      "group": "[Channel4]",
+      "description": "COLOR CH4 - 14-bit Sound Color FX parameter"
     },
     {
       "control": "mixer.xfader",
@@ -654,13 +799,8 @@
       "description": "Shift (DECK1)"
     },
     {
-      "control": "deck1.play.shift",
-      "bind": "[Channel1],reverseroll",
-      "description": "PLAY/PAUSE +SHIFT (DECK1) - press - Reverse playback in Slip Mode while held (Censor)"
-    },
-    {
       "control": "deck1.cue.shift",
-      "bind": "[Channel1],start_stop",
+      "bind": "[Channel1],start",
       "description": "CUE +SHIFT (DECK1) - press - Jump to track start"
     },
     {
@@ -677,8 +817,8 @@
     },
     {
       "control": "deck1.exit.shift",
-      "bind": "[Channel1],reloop_andstop",
-      "description": "RELOOP/EXIT +SHIFT (DECK1) - press - Reloop and stop"
+      "bind": "[Channel1],memory_loop_arm",
+      "description": "SHIFT + 4 BEAT/EXIT arms or disarms the nearest saved memory loop"
     },
     {
       "control": "deck1.call_l",
@@ -739,17 +879,17 @@
     },
     {
       "control": "deck1.jog.shift_touch",
-      "js": "PioneerDDJFLX10.jogTouch",
+      "js": "PioneerDDJFLX10.gridTouch",
       "group": "[Channel1]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK1) - touch - enable (on touch) / disable (on release) highspeed\n                    Pitch bend"
+      "description": "SHIFT + platter touch keeps the track playing while editing its beatgrid"
     },
     {
       "control": "deck1.quantize.shift",
-      "bind": "[Channel1],quantize",
+      "bind": "[Channel1],bpm_tap",
       "options": [
         "button"
       ],
-      "description": "Shift + Left CUE - Toggle quantize on/off (Deck1)"
+      "description": "SHIFT + QUANTIZE taps the tempo of this deck"
     },
     {
       "control": "deck1.padmode.hotcue.shift",
@@ -777,9 +917,9 @@
     },
     {
       "control": "deck1.out.shift",
-      "js": "PioneerDDJFLX10.toggleLoopAdjustOut",
+      "js": "PioneerDDJFLX10.shiftOut",
       "group": "[Channel1]",
-      "description": "SHIFT + LOOP OUT (DECK1) - Loop out adjust (using jog wheel)"
+      "description": "SHIFT + OUT reloops or selects the playing loop's out point for adjustment"
     },
     {
       "midi": "B0 00",
@@ -838,15 +978,15 @@
     },
     {
       "control": "deck1.jog.shift_side",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel1]",
-      "description": "JOG DIAL SIDE +SHIFT (DECK1) - rotate - search through the track (openDJ)"
+      "description": "SHIFT + rim slides the beatgrid"
     },
     {
       "control": "deck1.jog.shift",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel1]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK1) - rotate - Search (Fast Pitch bend)"
+      "description": "SHIFT + platter changes the beatgrid interval"
     },
     {
       "control": "deck2.play",
@@ -913,13 +1053,8 @@
       "description": "Shift (DECK2)"
     },
     {
-      "control": "deck2.play.shift",
-      "bind": "[Channel2],reverseroll",
-      "description": "PLAY/PAUSE +SHIFT (DECK2) - press - Reverse playback in Slip Mode while held (Censor)"
-    },
-    {
       "control": "deck2.cue.shift",
-      "bind": "[Channel2],start_stop",
+      "bind": "[Channel2],start",
       "description": "CUE +SHIFT (DECK2) - press - Jump to track start"
     },
     {
@@ -936,8 +1071,8 @@
     },
     {
       "control": "deck2.exit.shift",
-      "bind": "[Channel2],reloop_andstop",
-      "description": "RELOOP/EXIT +SHIFT (DECK2) - press - Reloop and stop"
+      "bind": "[Channel2],memory_loop_arm",
+      "description": "SHIFT + 4 BEAT/EXIT arms or disarms the nearest saved memory loop"
     },
     {
       "control": "deck2.call_l",
@@ -998,17 +1133,17 @@
     },
     {
       "control": "deck2.jog.shift_touch",
-      "js": "PioneerDDJFLX10.jogTouch",
+      "js": "PioneerDDJFLX10.gridTouch",
       "group": "[Channel2]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK2) - touch - enable (on touch) / disable (on release) highspeed\n                    Pitch bend"
+      "description": "SHIFT + platter touch keeps the track playing while editing its beatgrid"
     },
     {
       "control": "deck2.quantize.shift",
-      "bind": "[Channel2],quantize",
+      "bind": "[Channel2],bpm_tap",
       "options": [
         "button"
       ],
-      "description": "Shift + Right CUE - Toggle quantize on/off (Deck2)"
+      "description": "SHIFT + QUANTIZE taps the tempo of this deck"
     },
     {
       "control": "deck2.padmode.hotcue.shift",
@@ -1036,9 +1171,9 @@
     },
     {
       "control": "deck2.out.shift",
-      "js": "PioneerDDJFLX10.toggleLoopAdjustOut",
+      "js": "PioneerDDJFLX10.shiftOut",
       "group": "[Channel2]",
-      "description": "SHIFT + LOOP OUT (DECK2) - Loop out adjust (using jog wheel)"
+      "description": "SHIFT + OUT reloops or selects the playing loop's out point for adjustment"
     },
     {
       "midi": "B1 00",
@@ -1097,15 +1232,15 @@
     },
     {
       "control": "deck2.jog.shift_side",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel2]",
-      "description": "JOG DIAL SIDE +SHIFT (DECK2) - rotate - search through the track (openDJ)"
+      "description": "SHIFT + rim slides the beatgrid"
     },
     {
       "control": "deck2.jog.shift",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel2]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK2) - rotate - Search (Fast Pitch bend)"
+      "description": "SHIFT + platter changes the beatgrid interval"
     },
     {
       "control": "deck1.play.deck_3",
@@ -1172,13 +1307,8 @@
       "description": "Shift (DECK3)"
     },
     {
-      "control": "deck1.play.deck_3_shift",
-      "bind": "[Channel3],reverseroll",
-      "description": "PLAY/PAUSE +SHIFT (DECK3) - press - Reverse playback in Slip Mode while held (Censor)"
-    },
-    {
       "control": "deck1.cue.deck_3_shift",
-      "bind": "[Channel3],start_stop",
+      "bind": "[Channel3],start",
       "description": "CUE +SHIFT (DECK3) - press - Jump to track start"
     },
     {
@@ -1195,8 +1325,8 @@
     },
     {
       "control": "deck1.exit.deck_3_shift",
-      "bind": "[Channel3],reloop_andstop",
-      "description": "RELOOP/EXIT +SHIFT (DECK3) - press - Reloop and stop"
+      "bind": "[Channel3],memory_loop_arm",
+      "description": "SHIFT + 4 BEAT/EXIT arms or disarms the nearest saved memory loop"
     },
     {
       "control": "deck1.call_l.deck_3",
@@ -1257,17 +1387,17 @@
     },
     {
       "control": "deck1.jog.deck_3_shift_touch",
-      "js": "PioneerDDJFLX10.jogTouch",
+      "js": "PioneerDDJFLX10.gridTouch",
       "group": "[Channel3]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK3) - touch - enable (on touch) / disable (on release) highspeed\n                    Pitch bend"
+      "description": "SHIFT + platter touch keeps the track playing while editing its beatgrid"
     },
     {
       "control": "deck1.quantize.deck_3_shift",
-      "bind": "[Channel3],quantize",
+      "bind": "[Channel3],bpm_tap",
       "options": [
         "button"
       ],
-      "description": "Shift + Left CUE - Toggle quantize on/off (Deck1)"
+      "description": "SHIFT + QUANTIZE taps the tempo of this deck"
     },
     {
       "control": "deck1.padmode.hotcue.deck_3_shift",
@@ -1295,9 +1425,9 @@
     },
     {
       "control": "deck1.out.deck_3_shift",
-      "js": "PioneerDDJFLX10.toggleLoopAdjustOut",
+      "js": "PioneerDDJFLX10.shiftOut",
       "group": "[Channel3]",
-      "description": "SHIFT + LOOP OUT (DECK3) - Loop out adjust (using jog wheel)"
+      "description": "SHIFT + OUT reloops or selects the playing loop's out point for adjustment"
     },
     {
       "control": "deck1.tempo.deck_3",
@@ -1356,15 +1486,15 @@
     },
     {
       "control": "deck1.jog.deck_3_shift_side",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel3]",
-      "description": "JOG DIAL SIDE +SHIFT (DECK3) - rotate - search through the track (openDJ)"
+      "description": "SHIFT + rim slides the beatgrid"
     },
     {
       "control": "deck1.jog.deck_3_shift",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel3]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK3) - rotate - Search (Fast Pitch bend)"
+      "description": "SHIFT + platter changes the beatgrid interval"
     },
     {
       "control": "deck2.play.deck_4",
@@ -1431,13 +1561,8 @@
       "description": "Shift (DECK4)"
     },
     {
-      "control": "deck2.play.deck_4_shift",
-      "bind": "[Channel4],reverseroll",
-      "description": "PLAY/PAUSE +SHIFT (DECK4) - press - Reverse playback in Slip Mode while held (Censor)"
-    },
-    {
       "control": "deck2.cue.deck_4_shift",
-      "bind": "[Channel4],start_stop",
+      "bind": "[Channel4],start",
       "description": "CUE +SHIFT (DECK4) - press - Jump to track start"
     },
     {
@@ -1454,8 +1579,8 @@
     },
     {
       "control": "deck2.exit.deck_4_shift",
-      "bind": "[Channel4],reloop_andstop",
-      "description": "RELOOP/EXIT +SHIFT (DECK4) - press - Reloop and stop"
+      "bind": "[Channel4],memory_loop_arm",
+      "description": "SHIFT + 4 BEAT/EXIT arms or disarms the nearest saved memory loop"
     },
     {
       "control": "deck2.call_l.deck_4",
@@ -1516,17 +1641,17 @@
     },
     {
       "control": "deck2.jog.deck_4_shift_touch",
-      "js": "PioneerDDJFLX10.jogTouch",
+      "js": "PioneerDDJFLX10.gridTouch",
       "group": "[Channel4]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK4) - touch - enable (on touch) / disable (on release) highspeed\n                    Pitch bend"
+      "description": "SHIFT + platter touch keeps the track playing while editing its beatgrid"
     },
     {
       "control": "deck2.quantize.deck_4_shift",
-      "bind": "[Channel4],quantize",
+      "bind": "[Channel4],bpm_tap",
       "options": [
         "button"
       ],
-      "description": "Shift + Right CUE - Toggle quantize on/off (Deck2)"
+      "description": "SHIFT + QUANTIZE taps the tempo of this deck"
     },
     {
       "control": "deck2.padmode.hotcue.deck_4_shift",
@@ -1554,9 +1679,9 @@
     },
     {
       "control": "deck2.out.deck_4_shift",
-      "js": "PioneerDDJFLX10.toggleLoopAdjustOut",
+      "js": "PioneerDDJFLX10.shiftOut",
       "group": "[Channel4]",
-      "description": "SHIFT + LOOP OUT (DECK4) - Loop out adjust (using jog wheel)"
+      "description": "SHIFT + OUT reloops or selects the playing loop's out point for adjustment"
     },
     {
       "control": "deck2.tempo.deck_4",
@@ -1615,15 +1740,15 @@
     },
     {
       "control": "deck2.jog.deck_4_shift_side",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel4]",
-      "description": "JOG DIAL SIDE +SHIFT (DECK4) - rotate - search through the track (openDJ)"
+      "description": "SHIFT + rim slides the beatgrid"
     },
     {
       "control": "deck2.jog.deck_4_shift",
-      "js": "PioneerDDJFLX10.jogSearch",
+      "js": "PioneerDDJFLX10.gridTurn",
       "group": "[Channel4]",
-      "description": "JOG DIAL PLATTER +SHIFT (DECK4) - rotate - Search (Fast Pitch bend)"
+      "description": "SHIFT + platter changes the beatgrid interval"
     },
     {
       "control": "fx_on.shift",
@@ -1633,18 +1758,14 @@
     },
     {
       "control": "fx_on.state",
-      "bind": "[EffectRack1_EffectUnit5_Effect1],enabled",
-      "options": [
-        "switch"
-      ],
+      "js": "PioneerDDJFLX10.beatFxOnOffPressed",
+      "group": "[EffectRack1_EffectUnit5]",
       "description": "BEAT FX ON/OFF state - the FLX10 keeps the Beat FX on/off itself and sends 7F (on) or 00 (off) here when the button is pressed (openDJ)"
     },
     {
       "control": "fx_on",
-      "bind": "[EffectRack1_EffectUnit5_Effect1],enabled",
-      "options": [
-        "button"
-      ],
+      "js": "PioneerDDJFLX10.beatFxOnOffPressed",
+      "group": "[EffectRack1_EffectUnit5]",
       "description": "BEAT FX ON/OFF (FX1-1) - press - turn the Beat FX on or off (openDJ)"
     },
     {
@@ -1660,10 +1781,10 @@
       "description": "BEAT > +SHIFT (FX1) - press - TAP tempo (openDJ)"
     },
     {
-      "midi": "B4 02",
+      "control": "fx_level",
       "js": "PioneerDDJFLX10.beatFxLevelDepthRotate",
       "group": "[EffectRack1_EffectUnit5]",
-      "description": "BEAT FX LEVEL/DEPTH (FX1-1) - rotate (MSB) - the Beat FX depth (openDJ)"
+      "description": "BEAT FX LEVEL/DEPTH - 14-bit depth for the Beat FX slot"
     },
     {
       "control": "deck1.pad1",
@@ -1713,96 +1834,112 @@
       "group": "[Channel1]",
       "description": "PAD 8 (DECK1) HOT CUE MODE - press - set hotcue"
     },
+    {"control": "deck1.pad1.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad1.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 1 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad2.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad2.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 2 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad3.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad3.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 3 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad4.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad4.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 4 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad5.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad5.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 5 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad6.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad6.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 6 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad7.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad7.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 7 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad8.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad8.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 8 (DECK1) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad1.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad1.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 1 (DECK1) BEAT JUMP MODE - press - Jump 1 Beat backwards"
     },
+    {"control": "deck1.pad2.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad2.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 2 (DECK1) BEAT JUMP MODE - press - Jump 1 Beat forwards"
     },
+    {"control": "deck1.pad3.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad3.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 3 (DECK1) BEAT JUMP MODE - press - Jump 2 Beats backwards"
     },
+    {"control": "deck1.pad4.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad4.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 4 (DECK1) BEAT JUMP MODE - press - Jump 2 Beats forwards"
     },
+    {"control": "deck1.pad5.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad5.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 5 (DECK1) BEAT JUMP MODE - press - Jump 4 Beats backwards"
     },
+    {"control": "deck1.pad6.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad6.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 6 (DECK1) BEAT JUMP MODE - press - Jump 4 Beats forwards"
     },
+    {"control": "deck1.pad7.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad7.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel1]",
       "description": "PAD 7 (DECK1) BEAT JUMP MODE - press - Jump 8 Beats backwards"
     },
+    {"control": "deck1.pad8.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad8.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
@@ -1905,94 +2042,78 @@
       "group": "[Channel1]",
       "description": "PAD 8 (DECK1) KEYBOARD MODE - press - Keyboard pitch, or in stems mode: Toggle Stem 4 FX"
     },
+    {"control": "deck1.pad1.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad1.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 1 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad2.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad2.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 2 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad3.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad3.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 3 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad4.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad4.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 4 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad5.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad5.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 5 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad6.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad6.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 6 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad7.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad7.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 7 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad8.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad8.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel1]",
       "description": "PAD 8 (DECK1) PAD FX2 MODE - hold - Pad FX"
     },
-    {
-      "control": "deck1.pad1.beat_loop",
-      "bind": "[Channel1],beatloop_0.25_toggle",
-      "description": "PAD 1 (DECK1) BEAT LOOP MODE - press - 1/4 Beatloop"
-    },
-    {
-      "control": "deck1.pad2.beat_loop",
-      "bind": "[Channel1],beatloop_0.5_toggle",
-      "description": "PAD 2 (DECK1) BEAT LOOP MODE - press - 1/2 Beatloop"
-    },
-    {
-      "control": "deck1.pad3.beat_loop",
-      "bind": "[Channel1],beatloop_1_toggle",
-      "description": "PAD 3 (DECK1) BEAT LOOP MODE - press - 1/1 Beatloop"
-    },
-    {
-      "control": "deck1.pad4.beat_loop",
-      "bind": "[Channel1],beatloop_2_toggle",
-      "description": "PAD 4 (DECK1) BEAT LOOP MODE - press - 2 Beatloop"
-    },
-    {
-      "control": "deck1.pad5.beat_loop",
-      "bind": "[Channel1],beatloop_4_toggle",
-      "description": "PAD 5 (DECK1) BEAT LOOP MODE - press - 4 Beatloop"
-    },
-    {
-      "control": "deck1.pad6.beat_loop",
-      "bind": "[Channel1],beatloop_8_toggle",
-      "description": "PAD 6 (DECK1) BEAT LOOP MODE - press - 8 Beatloop"
-    },
-    {
-      "control": "deck1.pad7.beat_loop",
-      "bind": "[Channel1],beatloop_16_toggle",
-      "description": "PAD 7 (DECK1) BEAT LOOP MODE - press - 16 Beatloop"
-    },
-    {
-      "control": "deck1.pad8.beat_loop",
-      "bind": "[Channel1],beatloop_32_toggle",
-      "description": "PAD 8 (DECK1) BEAT LOOP MODE - press - 32 Beatloop"
-    },
+    {"control": "deck1.pad1.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad1.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad2.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad2.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad3.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad3.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad4.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad4.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad5.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad5.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad6.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad6.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad7.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad7.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad8.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
+    {"control": "deck1.pad8.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel1]"},
     {
       "control": "deck1.pad1.key_shift",
       "js": "PioneerDDJFLX10.pitchPadPressed",
@@ -2333,96 +2454,112 @@
       "group": "[Channel2]",
       "description": "PAD 8 (DECK2) HOT CUE MODE - press - set hotcue"
     },
+    {"control": "deck2.pad1.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad1.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 1 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad2.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad2.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 2 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad3.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad3.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 3 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad4.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad4.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 4 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad5.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad5.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 5 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad6.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad6.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 6 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad7.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad7.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 7 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad8.pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad8.pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 8 (DECK2) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad1.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad1.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 1 (DECK2) BEAT JUMP MODE - press - Jump 1 Beat backwards"
     },
+    {"control": "deck2.pad2.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad2.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 2 (DECK2) BEAT JUMP MODE - press - Jump 1 Beat forwards"
     },
+    {"control": "deck2.pad3.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad3.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 3 (DECK2) BEAT JUMP MODE - press - Jump 2 Beats backwards"
     },
+    {"control": "deck2.pad4.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad4.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 4 (DECK2) BEAT JUMP MODE - press - Jump 2 Beats forwards"
     },
+    {"control": "deck2.pad5.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad5.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 5 (DECK2) BEAT JUMP MODE - press - Jump 4 Beats backwards"
     },
+    {"control": "deck2.pad6.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad6.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 6 (DECK2) BEAT JUMP MODE - press - Jump 4 Beats forwards"
     },
+    {"control": "deck2.pad7.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad7.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel2]",
       "description": "PAD 7 (DECK2) BEAT JUMP MODE - press - Jump 8 Beats backwards"
     },
+    {"control": "deck2.pad8.beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad8.beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
@@ -2525,94 +2662,78 @@
       "group": "[Channel2]",
       "description": "PAD 8 (DECK2) KEYBOARD MODE - press - Keyboard pitch, or in stems mode: Toggle Stem 4 FX"
     },
+    {"control": "deck2.pad1.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad1.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 1 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad2.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad2.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 2 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad3.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad3.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 3 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad4.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad4.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 4 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad5.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad5.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 5 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad6.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad6.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 6 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad7.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad7.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 7 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad8.pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad8.pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel2]",
       "description": "PAD 8 (DECK2) PAD FX2 MODE - hold - Pad FX"
     },
-    {
-      "control": "deck2.pad1.beat_loop",
-      "bind": "[Channel2],beatloop_0.25_toggle",
-      "description": "PAD 1 (DECK2) BEAT LOOP MODE - press - 1/4 Beatloop"
-    },
-    {
-      "control": "deck2.pad2.beat_loop",
-      "bind": "[Channel2],beatloop_0.5_toggle",
-      "description": "PAD 2 (DECK2) BEAT LOOP MODE - press - 1/2 Beatloop"
-    },
-    {
-      "control": "deck2.pad3.beat_loop",
-      "bind": "[Channel2],beatloop_1_toggle",
-      "description": "PAD 3 (DECK2) BEAT LOOP MODE - press - 1/1 Beatloop"
-    },
-    {
-      "control": "deck2.pad4.beat_loop",
-      "bind": "[Channel2],beatloop_2_toggle",
-      "description": "PAD 4 (DECK2) BEAT LOOP MODE - press - 2 Beatloop"
-    },
-    {
-      "control": "deck2.pad5.beat_loop",
-      "bind": "[Channel2],beatloop_4_toggle",
-      "description": "PAD 5 (DECK2) BEAT LOOP MODE - press - 4 Beatloop"
-    },
-    {
-      "control": "deck2.pad6.beat_loop",
-      "bind": "[Channel2],beatloop_8_toggle",
-      "description": "PAD 6 (DECK2) BEAT LOOP MODE - press - 8 Beatloop"
-    },
-    {
-      "control": "deck2.pad7.beat_loop",
-      "bind": "[Channel2],beatloop_16_toggle",
-      "description": "PAD 7 (DECK2) BEAT LOOP MODE - press - 16 Beatloop"
-    },
-    {
-      "control": "deck2.pad8.beat_loop",
-      "bind": "[Channel2],beatloop_32_toggle",
-      "description": "PAD 8 (DECK2) BEAT LOOP MODE - press - 32 Beatloop"
-    },
+    {"control": "deck2.pad1.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad1.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad2.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad2.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad3.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad3.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad4.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad4.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad5.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad5.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad6.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad6.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad7.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad7.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad8.beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
+    {"control": "deck2.pad8.beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel2]"},
     {
       "control": "deck2.pad1.key_shift",
       "js": "PioneerDDJFLX10.pitchPadPressed",
@@ -2953,96 +3074,112 @@
       "group": "[Channel3]",
       "description": "PAD 8 (DECK3) HOT CUE MODE - press - set hotcue"
     },
+    {"control": "deck1.pad1.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad1.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 1 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad2.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad2.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 2 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad3.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad3.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 3 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad4.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad4.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 4 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad5.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad5.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 5 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad6.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad6.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 6 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad7.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad7.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 7 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad8.deck_3_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad8.deck_3_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 8 (DECK3) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad1.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad1.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 1 (DECK3) BEAT JUMP MODE - press - Jump 1 Beat backwards"
     },
+    {"control": "deck1.pad2.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad2.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 2 (DECK3) BEAT JUMP MODE - press - Jump 1 Beat forwards"
     },
+    {"control": "deck1.pad3.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad3.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 3 (DECK3) BEAT JUMP MODE - press - Jump 2 Beats backwards"
     },
+    {"control": "deck1.pad4.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad4.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 4 (DECK3) BEAT JUMP MODE - press - Jump 2 Beats forwards"
     },
+    {"control": "deck1.pad5.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad5.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 5 (DECK3) BEAT JUMP MODE - press - Jump 4 Beats backwards"
     },
+    {"control": "deck1.pad6.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad6.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 6 (DECK3) BEAT JUMP MODE - press - Jump 4 Beats forwards"
     },
+    {"control": "deck1.pad7.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad7.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel3]",
       "description": "PAD 7 (DECK3) BEAT JUMP MODE - press - Jump 8 Beats backwards"
     },
+    {"control": "deck1.pad8.deck_3_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad8.deck_3_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
@@ -3145,94 +3282,78 @@
       "group": "[Channel3]",
       "description": "PAD 8 (DECK3) KEYBOARD MODE - press - Keyboard pitch, or in stems mode: Toggle Stem 4 FX"
     },
+    {"control": "deck1.pad1.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad1.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 1 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad2.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad2.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 2 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad3.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad3.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 3 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad4.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad4.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 4 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad5.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad5.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 5 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad6.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad6.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 6 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad7.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad7.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 7 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck1.pad8.deck_3_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad8.deck_3_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel3]",
       "description": "PAD 8 (DECK3) PAD FX2 MODE - hold - Pad FX"
     },
-    {
-      "control": "deck1.pad1.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_0.25_toggle",
-      "description": "PAD 1 (DECK3) BEAT LOOP MODE - press - 1/4 Beatloop"
-    },
-    {
-      "control": "deck1.pad2.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_0.5_toggle",
-      "description": "PAD 2 (DECK3) BEAT LOOP MODE - press - 1/2 Beatloop"
-    },
-    {
-      "control": "deck1.pad3.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_1_toggle",
-      "description": "PAD 3 (DECK3) BEAT LOOP MODE - press - 1/1 Beatloop"
-    },
-    {
-      "control": "deck1.pad4.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_2_toggle",
-      "description": "PAD 4 (DECK3) BEAT LOOP MODE - press - 2 Beatloop"
-    },
-    {
-      "control": "deck1.pad5.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_4_toggle",
-      "description": "PAD 5 (DECK3) BEAT LOOP MODE - press - 4 Beatloop"
-    },
-    {
-      "control": "deck1.pad6.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_8_toggle",
-      "description": "PAD 6 (DECK3) BEAT LOOP MODE - press - 8 Beatloop"
-    },
-    {
-      "control": "deck1.pad7.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_16_toggle",
-      "description": "PAD 7 (DECK3) BEAT LOOP MODE - press - 16 Beatloop"
-    },
-    {
-      "control": "deck1.pad8.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_32_toggle",
-      "description": "PAD 8 (DECK3) BEAT LOOP MODE - press - 32 Beatloop"
-    },
+    {"control": "deck1.pad1.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad1.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad2.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad2.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad3.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad3.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad4.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad4.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad5.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad5.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad6.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad6.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad7.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad7.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad8.deck_3_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
+    {"control": "deck1.pad8.deck_3_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel3]"},
     {
       "control": "deck1.pad1.deck_3_key_shift",
       "js": "PioneerDDJFLX10.pitchPadPressed",
@@ -3573,96 +3694,112 @@
       "group": "[Channel4]",
       "description": "PAD 8 (DECK4) HOT CUE MODE - press - set hotcue"
     },
+    {"control": "deck2.pad1.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad1.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 1 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad2.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad2.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 2 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad3.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad3.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 3 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad4.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad4.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 4 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad5.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad5.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 5 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad6.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad6.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 6 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad7.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad7.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 7 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad8.deck_4_pad_fx_1_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad8.deck_4_pad_fx_1",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 8 (DECK4) PAD FX1 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad1.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad1.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 1 (DECK4) BEAT JUMP MODE - press - Jump 1 Beat backwards"
     },
+    {"control": "deck2.pad2.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad2.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 2 (DECK4) BEAT JUMP MODE - press - Jump 1 Beat forwards"
     },
+    {"control": "deck2.pad3.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad3.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 3 (DECK4) BEAT JUMP MODE - press - Jump 2 Beats backwards"
     },
+    {"control": "deck2.pad4.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad4.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 4 (DECK4) BEAT JUMP MODE - press - Jump 2 Beats forwards"
     },
+    {"control": "deck2.pad5.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad5.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 5 (DECK4) BEAT JUMP MODE - press - Jump 4 Beats backwards"
     },
+    {"control": "deck2.pad6.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad6.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 6 (DECK4) BEAT JUMP MODE - press - Jump 4 Beats forwards"
     },
+    {"control": "deck2.pad7.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad7.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
       "group": "[Channel4]",
       "description": "PAD 7 (DECK4) BEAT JUMP MODE - press - Jump 8 Beats backwards"
     },
+    {"control": "deck2.pad8.deck_4_beat_jump_shift", "js": "PioneerDDJFLX10.beatjumpPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad8.deck_4_beat_jump",
       "js": "PioneerDDJFLX10.beatjumpPadPressed",
@@ -3765,94 +3902,78 @@
       "group": "[Channel4]",
       "description": "PAD 8 (DECK4) KEYBOARD MODE - press - Keyboard pitch, or in stems mode: Toggle Stem 4 FX"
     },
+    {"control": "deck2.pad1.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad1.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 1 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad2.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad2.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 2 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad3.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad3.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 3 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad4.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad4.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 4 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad5.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad5.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 5 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad6.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad6.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 6 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad7.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad7.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 7 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
+    {"control": "deck2.pad8.deck_4_pad_fx_2_shift", "js": "PioneerDDJFLX10.padFxPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad8.deck_4_pad_fx_2",
       "js": "PioneerDDJFLX10.padFxPressed",
       "group": "[Channel4]",
       "description": "PAD 8 (DECK4) PAD FX2 MODE - hold - Pad FX"
     },
-    {
-      "control": "deck2.pad1.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_0.25_toggle",
-      "description": "PAD 1 (DECK4) BEAT LOOP MODE - press - 1/4 Beatloop"
-    },
-    {
-      "control": "deck2.pad2.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_0.5_toggle",
-      "description": "PAD 2 (DECK4) BEAT LOOP MODE - press - 1/2 Beatloop"
-    },
-    {
-      "control": "deck2.pad3.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_1_toggle",
-      "description": "PAD 3 (DECK4) BEAT LOOP MODE - press - 1/1 Beatloop"
-    },
-    {
-      "control": "deck2.pad4.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_2_toggle",
-      "description": "PAD 4 (DECK4) BEAT LOOP MODE - press - 2 Beatloop"
-    },
-    {
-      "control": "deck2.pad5.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_4_toggle",
-      "description": "PAD 5 (DECK4) BEAT LOOP MODE - press - 4 Beatloop"
-    },
-    {
-      "control": "deck2.pad6.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_8_toggle",
-      "description": "PAD 6 (DECK4) BEAT LOOP MODE - press - 8 Beatloop"
-    },
-    {
-      "control": "deck2.pad7.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_16_toggle",
-      "description": "PAD 7 (DECK4) BEAT LOOP MODE - press - 16 Beatloop"
-    },
-    {
-      "control": "deck2.pad8.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_32_toggle",
-      "description": "PAD 8 (DECK4) BEAT LOOP MODE - press - 32 Beatloop"
-    },
+    {"control": "deck2.pad1.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad1.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad2.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad2.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad3.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad3.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad4.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad4.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad5.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad5.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad6.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad6.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad7.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad7.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad8.deck_4_beat_loop_shift", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
+    {"control": "deck2.pad8.deck_4_beat_loop", "js": "PioneerDDJFLX10.loopPadPressed", "group": "[Channel4]"},
     {
       "control": "deck2.pad1.deck_4_key_shift",
       "js": "PioneerDDJFLX10.pitchPadPressed",
@@ -4170,8 +4291,9 @@
     },
     {
       "control": "deck1.slip_rev",
-      "bind": "[Channel1],reverseroll",
-      "description": "SLIP REVERSE (DECK1) - hold - play backwards, slipping"
+      "js": "PioneerDDJFLX10.slipReverse",
+      "group": "[Channel1]",
+      "description": "SLIP REVERSE until released or eight beats at the current tempo"
     },
     {
       "control": "deck1.slip",
@@ -4254,8 +4376,9 @@
     },
     {
       "control": "deck2.slip_rev",
-      "bind": "[Channel2],reverseroll",
-      "description": "SLIP REVERSE (DECK2) - hold - play backwards, slipping"
+      "js": "PioneerDDJFLX10.slipReverse",
+      "group": "[Channel2]",
+      "description": "SLIP REVERSE until released or eight beats at the current tempo"
     },
     {
       "control": "deck2.slip",
@@ -4338,8 +4461,9 @@
     },
     {
       "control": "deck1.slip_rev.deck_3",
-      "bind": "[Channel3],reverseroll",
-      "description": "SLIP REVERSE (DECK3) - hold - play backwards, slipping"
+      "js": "PioneerDDJFLX10.slipReverse",
+      "group": "[Channel3]",
+      "description": "SLIP REVERSE until released or eight beats at the current tempo"
     },
     {
       "control": "deck1.slip.deck_3",
@@ -4422,8 +4546,9 @@
     },
     {
       "control": "deck2.slip_rev.deck_4",
-      "bind": "[Channel4],reverseroll",
-      "description": "SLIP REVERSE (DECK4) - hold - play backwards, slipping"
+      "js": "PioneerDDJFLX10.slipReverse",
+      "group": "[Channel4]",
+      "description": "SLIP REVERSE until released or eight beats at the current tempo"
     },
     {
       "control": "deck2.slip.deck_4",
@@ -4599,13 +4724,13 @@
       "control": "fx_ch.mic",
       "js": "PioneerDDJFLX10.beatFxChannelSelect",
       "group": "[EffectRack1_EffectUnit5]",
-      "description": "BEAT FX CH SELECT MIC - rotate - where the Beat FX goes (openDJ)"
+      "description": "BEAT FX CH SELECT MIC - disengage unsupported bus"
     },
     {
       "control": "fx_ch.sampler",
       "js": "PioneerDDJFLX10.beatFxChannelSelect",
       "group": "[EffectRack1_EffectUnit5]",
-      "description": "BEAT FX CH SELECT SAMPLER - rotate - where the Beat FX goes (openDJ)"
+      "description": "BEAT FX CH SELECT SAMPLER - disengage unsupported bus"
     },
     {
       "control": "beat_l",
@@ -5126,6 +5251,126 @@
   ],
   "lights": [
     {
+      "control": "deck1.exit.shift",
+      "bind": "[Channel1],active_loop_end",
+      "min": 0.001,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip_rev.shift",
+      "bind": "[Channel1],reverse",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip_rev",
+      "bind": "[Channel1],reverseroll",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip.shift",
+      "bind": "[Channel1],vinyl_mode",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.key_sync.long_press",
+      "bind": "[Channel1],keylock",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.exit.shift",
+      "bind": "[Channel2],active_loop_end",
+      "min": 0.001,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip_rev.shift",
+      "bind": "[Channel2],reverse",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip_rev",
+      "bind": "[Channel2],reverseroll",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip.shift",
+      "bind": "[Channel2],vinyl_mode",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.key_sync.long_press",
+      "bind": "[Channel2],keylock",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.exit.deck_3_shift",
+      "bind": "[Channel3],active_loop_end",
+      "min": 0.001,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip_rev.deck_3_shift",
+      "bind": "[Channel3],reverse",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip_rev.deck_3",
+      "bind": "[Channel3],reverseroll",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.slip.deck_3_shift",
+      "bind": "[Channel3],vinyl_mode",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck1.key_sync.deck_3_long_press",
+      "bind": "[Channel3],keylock",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.exit.deck_4_shift",
+      "bind": "[Channel4],active_loop_end",
+      "min": 0.001,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip_rev.deck_4_shift",
+      "bind": "[Channel4],reverse",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip_rev.deck_4",
+      "bind": "[Channel4],reverseroll",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.slip.deck_4_shift",
+      "bind": "[Channel4],vinyl_mode",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
+      "control": "deck2.key_sync.deck_4_long_press",
+      "bind": "[Channel4],keylock",
+      "min": 0.5,
+      "on_value": 127
+    },
+    {
       "control": "fx_on.state",
       "bind": "[EffectRack1_EffectUnit5_Effect1],enabled",
       "min": 0.5,
@@ -5150,7 +5395,7 @@
       "on_value": 127
     },
     {
-      "control": "deck1.play.shift",
+      "control": "deck1.cue.shift",
       "bind": "[Channel1],cue_indicator",
       "min": 0.5,
       "on_value": 127
@@ -5186,7 +5431,7 @@
       "on_value": 127
     },
     {
-      "control": "deck2.play.shift",
+      "control": "deck2.cue.shift",
       "bind": "[Channel2],cue_indicator",
       "min": 0.5,
       "on_value": 127
@@ -5222,7 +5467,7 @@
       "on_value": 127
     },
     {
-      "control": "deck1.play.deck_3_shift",
+      "control": "deck1.cue.deck_3_shift",
       "bind": "[Channel3],cue_indicator",
       "min": 0.5,
       "on_value": 127
@@ -5258,7 +5503,7 @@
       "on_value": 127
     },
     {
-      "control": "deck2.play.deck_4_shift",
+      "control": "deck2.cue.deck_4_shift",
       "bind": "[Channel4],cue_indicator",
       "min": 0.5,
       "on_value": 127
@@ -5274,54 +5519,6 @@
       "bind": "[Channel4],sync_enabled",
       "min": 0.5,
       "on_value": 127
-    },
-    {
-      "control": "deck1.pad1.beat_loop",
-      "bind": "[Channel1],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad2.beat_loop",
-      "bind": "[Channel1],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad3.beat_loop",
-      "bind": "[Channel1],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad4.beat_loop",
-      "bind": "[Channel1],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.beat_loop",
-      "bind": "[Channel1],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad6.beat_loop",
-      "bind": "[Channel1],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad7.beat_loop",
-      "bind": "[Channel1],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad8.beat_loop",
-      "bind": "[Channel1],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
     },
     {
       "control": "deck1.pad1.loop_roll",
@@ -5384,54 +5581,6 @@
       "on_value": 127
     },
     {
-      "control": "deck1.pad1.beat_loop_shift",
-      "bind": "[Channel1],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad2.beat_loop_shift",
-      "bind": "[Channel1],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad3.beat_loop_shift",
-      "bind": "[Channel1],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad4.beat_loop_shift",
-      "bind": "[Channel1],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.beat_loop_shift",
-      "bind": "[Channel1],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad6.beat_loop_shift",
-      "bind": "[Channel1],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad7.beat_loop_shift",
-      "bind": "[Channel1],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad8.beat_loop_shift",
-      "bind": "[Channel1],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
       "midi": "98 78",
       "bind": "[Channel1],beatlooproll_0.0625_activate",
       "min": 0.5,
@@ -5478,54 +5627,6 @@
       "bind": "[Channel1],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck2.pad1.beat_loop",
-      "bind": "[Channel2],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad2.beat_loop",
-      "bind": "[Channel2],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad3.beat_loop",
-      "bind": "[Channel2],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad4.beat_loop",
-      "bind": "[Channel2],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.beat_loop",
-      "bind": "[Channel2],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad6.beat_loop",
-      "bind": "[Channel2],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad7.beat_loop",
-      "bind": "[Channel2],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad8.beat_loop",
-      "bind": "[Channel2],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
     },
     {
       "control": "deck2.pad1.loop_roll",
@@ -5588,54 +5689,6 @@
       "on_value": 127
     },
     {
-      "control": "deck2.pad1.beat_loop_shift",
-      "bind": "[Channel2],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad2.beat_loop_shift",
-      "bind": "[Channel2],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad3.beat_loop_shift",
-      "bind": "[Channel2],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad4.beat_loop_shift",
-      "bind": "[Channel2],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.beat_loop_shift",
-      "bind": "[Channel2],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad6.beat_loop_shift",
-      "bind": "[Channel2],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad7.beat_loop_shift",
-      "bind": "[Channel2],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad8.beat_loop_shift",
-      "bind": "[Channel2],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
       "midi": "9A 78",
       "bind": "[Channel2],beatlooproll_0.0625_activate",
       "min": 0.5,
@@ -5682,54 +5735,6 @@
       "bind": "[Channel2],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck1.pad1.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad2.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad3.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad4.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad6.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad7.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad8.deck_3_beat_loop",
-      "bind": "[Channel3],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
     },
     {
       "control": "deck1.pad1.deck_3_loop_roll",
@@ -5792,54 +5797,6 @@
       "on_value": 127
     },
     {
-      "control": "deck1.pad1.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad2.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad3.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad4.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad5.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad6.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad7.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck1.pad8.deck_3_beat_loop_shift",
-      "bind": "[Channel3],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
       "midi": "9C 78",
       "bind": "[Channel3],beatlooproll_0.0625_activate",
       "min": 0.5,
@@ -5886,54 +5843,6 @@
       "bind": "[Channel3],beatlooproll_8_activate",
       "min": 0.5,
       "on_value": 61
-    },
-    {
-      "control": "deck2.pad1.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad2.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad3.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad4.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad6.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad7.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad8.deck_4_beat_loop",
-      "bind": "[Channel4],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
     },
     {
       "control": "deck2.pad1.deck_4_loop_roll",
@@ -5994,54 +5903,6 @@
       "bind": "[Channel4],track_loaded",
       "min": 0.5,
       "on_value": 127
-    },
-    {
-      "control": "deck2.pad1.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_0.25_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad2.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_0.5_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad3.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_1_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad4.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_2_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad5.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_4_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad6.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_8_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad7.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_16_enabled",
-      "min": 0.5,
-      "on_value": 37
-    },
-    {
-      "control": "deck2.pad8.deck_4_beat_loop_shift",
-      "bind": "[Channel4],beatloop_32_enabled",
-      "min": 0.5,
-      "on_value": 37
     },
     {
       "midi": "9E 78",

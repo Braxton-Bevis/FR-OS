@@ -2755,6 +2755,34 @@ fn a_prepared_saved_loop_keeps_the_deck_paused_and_can_be_adjusted() {
 }
 
 #[test]
+fn armed_memory_loop_catches_playback_without_seeking_and_resets_on_reload() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, short_track(120.0, 10.0));
+    run(&mut engine, 0.02);
+    let c = |k: &str| reg.get("[Channel1]", k).unwrap();
+    c("active_loop_start").set(2.);
+    c("active_loop_end").set(3.);
+    c("playposition").set(0.15);
+    run(&mut engine, 0.04);
+    assert!(!c("play").get_bool() && !c("loop_enabled").get_bool());
+    c("play").set_bool(true);
+    run(&mut engine, 0.25);
+    assert!(!c("loop_enabled").get_bool());
+    assert!((1.7..1.8).contains(&engine.decks[0].seconds()));
+    run(&mut engine, 1.5);
+    assert!(c("loop_enabled").get_bool());
+    assert!((2.2..2.35).contains(&engine.decks[0].seconds()));
+    c("reloop_toggle").set_bool(true);
+    run(&mut engine, 1.);
+    assert!(!c("loop_enabled").get_bool());
+    assert!(engine.decks[0].seconds() > 3.);
+    load(&mut input, 0, short_track(120.0, 10.0));
+    run(&mut engine, 0.02);
+    assert_eq!(c("active_loop_end").get(), 0.);
+    assert_eq!(c("loop_end_position").get(), 0.);
+}
+
+#[test]
 fn a_saved_loop_plays_from_its_start() {
     let (reg, mut engine, mut input) = setup();
     load(&mut input, 0, short_track(120.0, 10.0));

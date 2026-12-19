@@ -265,6 +265,8 @@ pub(crate) struct DeckControls {
     /// Not in Mixxx: a saved loop to play next, its start and end in
     /// seconds, for `saved_loop_activate` (Prep's Loops pads).
     pub(crate) saved_loop: [ControlHandle; 2],
+    /// A memory loop to enter as the deck plays across its start. End zero disarms it.
+    pub(crate) active_loop: [ControlHandle; 2],
     /// Not in Mixxx: to the memory cue before (`memory_prev`) or after
     /// (`memory_next`) the playhead, as a CDJ's CALL buttons. The app
     /// handles them, as memory cues live in the library.
@@ -275,7 +277,7 @@ pub(crate) struct DeckControls {
     /// loop the playhead is on (`memory_delete`), as a CDJ's MEMORY and
     /// DELETE buttons. The app handles them too.
     #[allow(dead_code)]
-    pub(crate) memory_edit: [ControlHandle; 2],
+    pub(crate) memory_edit: [ControlHandle; 3],
     /// Moves the loop by that many beats (Mixxx's loop_move), or by that many
     /// of its own lengths (openDJ's loop_move_loops, VirtualDJ's loop_move).
     pub(crate) loop_move: [ControlHandle; 2],
@@ -377,6 +379,20 @@ impl DeckControls {
         // mode buttons: 0-3 plain, 4-7 with Shift), whatever panel it shows;
         // the app sets this back to -1 once the skin has seen it.
         reg.create(g, "pad_tab", -1.0, -1.0, 7.0, Behavior::Free);
+        // Persistent FLX10 Pad FX page and hardware-held pads for the
+        // mobile deck strip. The pad_tab request itself is consumed once.
+        reg.create(g, "pad_jump_page", 1.0, 0.0, 2.0, Behavior::Free);
+        reg.create(g, "pad_fx_bank", 0.0, 0.0, 3.0, Behavior::Free);
+        reg.create(g, "pad_fx_touch", 0.0, 0.0, 32.0, Behavior::Free);
+        reg.create(g, "pad_fx_held", 0.0, 0.0, 255.0, Behavior::Free);
+        for key in [
+            "pad_loop_page",
+            "pad_key_page",
+            "pad_keyboard_page",
+            "pad_keyboard_select",
+        ] {
+            reg.create(g, key, 0.0, 0.0, 1.0, Behavior::Free);
+        }
         // The pad panel in each of the eight pad tabs (numbers as for
         // `pad_panel`), in the DDJ-FLX4's pad mode order. The skin changes
         // them; a controller's pads follow them.
@@ -609,8 +625,10 @@ impl DeckControls {
             loop_scale: reg.create(g, "loop_scale", 0.0, 0.0, 64.0, Behavior::Free),
             saved_loop: ["saved_loop_start", "saved_loop_end"]
                 .map(|k| reg.create(g, k, -1.0, -1.0, 36000.0, Behavior::Free)),
+            active_loop: ["active_loop_start", "active_loop_end"]
+                .map(|k| reg.create(g, k, 0.0, 0.0, 36000.0, Behavior::Free)),
             memory_call: ["memory_prev", "memory_next"].map(|k| reg.push(g, k)),
-            memory_edit: ["memory_set", "memory_delete"].map(|k| reg.push(g, k)),
+            memory_edit: ["memory_set", "memory_delete", "memory_loop_arm"].map(|k| reg.push(g, k)),
             loop_move: ["loop_move", "loop_move_loops"]
                 .map(|k| reg.create(g, k, 0.0, -512.0, 512.0, Behavior::Free)),
             grid_move: reg.create(g, "beats_translate_by", 0.0, -60.0, 60.0, Behavior::Free),

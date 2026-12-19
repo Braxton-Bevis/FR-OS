@@ -7,6 +7,24 @@ Use OPENDJ_CONTROLLERS to select your own trusted mapping folder.
 Connect your audio interface and MIDI controller before opening the app.
 Quit other apps holding the controller's MIDI ports.
 
+DDJ-FLX10 on Windows
+Install AlphaTheta's DDJ-FLX10 audio driver and connect with a USB data
+cable. Close rekordbox or Serato. Set DDJ-FLX10 as the Windows sound output
+before opening FR-AZ. In Menu > Audio, check the available channel
+pairs for master and cue. A stereo-only endpoint has no extra cue pair.
+FR-AZ uses Windows MIDI and HID directly. No extra jog relay is included
+or required. Leave the normal USB driver in place.
+VIEW toggles Browse. SHIFT + VIEW opens related tracks. SHIFT + BACK
+shows playlists. PAD FX1 and SHIFT + PAD FX1 show the active bank.
+SHIFT + PAGE cycles display modes with a working USB HID screen connection.
+If only the basic MIDI displays appear, check Info > Controller and
+reconnect after closing other DJ software. The waveform and artwork
+connection still needs verification on a physical FLX10.
+
+Launchkey 49 MK2 and MK3
+Choose Menu > Producer > On. Connect the primary MIDI port in standalone
+mode. In Setup > MIDI, use Learn for nonstandard control assignments.
+
 The initial library is your Windows Music folder. Open SOURCE to choose
 the folder for USB 1 or USB 2. Pick the top of the exported drive for a
 DJ library, or switch on Load MP3s for a folder of ordinary audio files.

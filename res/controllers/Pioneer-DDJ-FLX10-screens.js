@@ -267,7 +267,11 @@ PioneerDDJFLX10Screens.entries = function(wave) {
 
 PioneerDDJFLX10Screens.init = function() {
     const S = PioneerDDJFLX10Screens;
+    // Older MIDI/HID sessions may have left the gate open. Only a new
+    // SysEx handshake can enable this device instance.
     S.gate = 0;
+    engine.setValue(S.screens, "gate", 0);
+    S.pendingPage = 0;
     S.decks = [0, 1, 2, 3].map(function(i) {
         return {
             group: "[Channel" + (i + 1) + "]",
@@ -283,13 +287,23 @@ PioneerDDJFLX10Screens.init = function() {
         const loaded = function() { S.trackChanged(i); };
         engine.makeConnection(d.group, "track_loaded", loaded);
         engine.makeConnection(d.group, "duration", loaded);
+        // FR-AZ increments this even when the new track has the exact
+        // duration of the previous track and the deck never went empty.
+        engine.makeConnection(d.group, "stem_revision", loaded);
+    });
+    // The five global page numbers in the observed 00 3D report are
+    // dual waves, single wave, deck, logo, artwork. Hardware confirmation
+    // still needed. Do not force a view on the initial handshake.
+    engine.makeConnection(S.screens, "page", function(value) {
+        if (value >= 1 && value <= 5) S.pendingPage = Math.round(value);
     });
     // The MIDI mapping switched the screens over: send everything again.
     engine.makeConnection(S.screens, "gate", function(value) {
         S.gate = value;
+        const page = engine.getValue(S.screens, "page");
+        S.pendingPage = page > 1 && page <= 5 ? Math.round(page) : 0;
         S.decks.forEach(function(_, i) { S.trackChanged(i); });
     });
-    S.gate = engine.getValue(S.screens, "gate");
     S.timer = engine.beginFastTimer(S.stateMs, S.tick);
     engine.setValue(S.screens, "running", 1);
 };
@@ -297,6 +311,8 @@ PioneerDDJFLX10Screens.init = function() {
 PioneerDDJFLX10Screens.shutdown = function() {
     const S = PioneerDDJFLX10Screens;
     engine.stopTimer(S.timer);
+    S.gate = 0;
+    engine.setValue(S.screens, "gate", 0);
     engine.setValue(S.screens, "running", 0);
 };
 
@@ -308,6 +324,11 @@ PioneerDDJFLX10Screens.trackChanged = function(i) {
     d.loadedAt = Date.now();
     d.entries = null;
     d.queue = [];
+    d.nextReport = 0;
+    d.retryAt = 0;
+    d.partial = false;
+    d.artRetryAt = 0;
+    d.trickleAt = 0;
     d.trickled = -1;
     d.played.target = -1;
 };
@@ -335,6 +356,14 @@ PioneerDDJFLX10Screens.tick = function() {
     if (!(S.gate > 0)) {
         return;
     }
+    if (S.pendingPage) {
+        const view = new Uint8Array(128);
+        view[1] = 0x3D;
+        view[2] = S.pendingPage;
+        view[4] = 5;
+        S.send(view);
+        S.pendingPage = 0;
+    }
     const now = Date.now();
     S.decks.forEach(function(d, i) {
         const group = d.group;
@@ -348,20 +377,39 @@ PioneerDDJFLX10Screens.tick = function() {
         const ms = S.played(d, now, seconds, ratio, playing);
         S.send(S.state(i, ms, durationS, engine.getValue(group, "bpm"), ratio, engine.getValue(group, "key")));
 
-        if (d.entries === null && d.loadedAt) {
-            // Wait for the analysis to cover the track, then load it.
+        // Poll analysis separately from the high-rate transport stream.
+        // getWaveform copies a complete track and must not run at 200 Hz.
+        if (!d.queue.length && (d.entries === null || d.partial) && d.loadedAt && now >= d.retryAt) {
             const wave = engine.getWaveform(group, S.entriesPerSecond);
-            const whole = wave.length / 4 >= Math.floor(durationS * S.entriesPerSecond) - S.entriesPerSecond;
-            if (whole || (wave.length > 0 && now - d.loadedAt > S.analysisWaitMs)) {
+            const count = Math.floor(wave.length / 4);
+            const expected = Math.floor(durationS * S.entriesPerSecond);
+            const whole = count > 0 && count >= expected - 1;
+            const overdue = now - d.loadedAt > S.analysisWaitMs;
+            d.retryAt = now + (overdue ? 1000 : 125);
+            if (whole || (count > 0 && !d.entries && overdue)) {
+                const art = engine.getCoverArt(group, S.artSize);
+                d.artRetryAt = art.length ? 0 : now + 1000;
                 d.entries = S.entries(wave);
-                d.queue = S.loadReports(i, durationS, d.entries, engine.getCoverArt(group, S.artSize));
+                d.partial = !whole;
+                d.queue = S.loadReports(i, durationS, d.entries, art);
+                d.nextReport = 0;
+                d.trickled = -1;
             }
         }
-        if (d.queue.length > 0) {
-            d.queue.splice(0, S.uploadPerTick).forEach(S.send);
-            if (d.queue.length === 0) {
-                // Loading leaves the screen at the end of the track: bring
-                // it back to the playhead at once.
+        if (!d.queue.length && d.artRetryAt && now >= d.artRetryAt) {
+            const art = engine.getCoverArt(group, S.artSize);
+            d.artRetryAt = art.length || now - d.loadedAt > S.analysisWaitMs ? 0 : now + 1000;
+            d.queue = S.artReports(i, art);
+            d.nextReport = 0;
+        }
+        if (d.queue.length) {
+            // Avoid shifting the whole remaining upload on every 5 ms tick.
+            const end = Math.min(d.queue.length, d.nextReport + S.uploadPerTick);
+            while (d.nextReport < end) S.send(d.queue[d.nextReport++]);
+            if (d.nextReport === d.queue.length) {
+                d.queue = [];
+                d.nextReport = 0;
+                // Re-park at the playhead after the end of the bulk data.
                 d.trickleAt = 0;
             }
             return;
@@ -369,7 +417,8 @@ PioneerDDJFLX10Screens.tick = function() {
         if (d.entries && d.entries.length > 0 && now - d.trickleAt >= S.trickleMs) {
             const last = Math.max(0, d.entries.length - S.entriesPerReport);
             const at = Math.max(0, Math.min(last, Math.floor(seconds * S.entriesPerSecond)));
-            if (at !== d.trickled) {
+            // A paused deck also needs an occasional waveform refresh.
+            if (at !== d.trickled || now - d.trickleAt >= 1000) {
                 S.send(S.entriesReport(i, d.entries, at));
                 d.trickled = at;
                 d.trickleAt = now;

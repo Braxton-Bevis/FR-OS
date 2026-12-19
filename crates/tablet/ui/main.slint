@@ -3,6 +3,7 @@
 import { Studio, ProducerDeck, LoopView } from "producer.slint";
 export { Studio, LoopView }
 import { RxBeatFx, RxFxBar } from "rx-effects.slint";
+import { ControllerPads } from "controller-pads.slint";
 import { RxTimer } from "rx-time.slint";
 import { ListView } from "std-widgets.slint";
 import { Prep, PrepPanel } from "dj-usb.slint";
@@ -1830,6 +1831,15 @@ export component AppWindow inherits Window {
             root.make-hq(d);
         }
     }
+    property <[int]> pad-modes: [0,0,0,0];
+    public function pad-mode(d: int, tab: int) {
+        root.pad-modes[d] = tab;
+        StemUi.player[d] = tab == 4 && Controls.value(Controls.resolve("[Channel" + (d+1) + "]","pad_slot_5"),Controls.tick) == 4;
+        if !root.producing && !SourceUi.shown && (d == root.left-deck || d == root.right-deck) {
+            root.show-beat-fx = false;
+            root.panel = 3;
+        }
+    }
     public function slip-view(d: int, show: bool) {
         StemUi.player[d] = show;
         if show {
@@ -1881,7 +1891,7 @@ export component AppWindow inherits Window {
     in-out property <bool> show-beat-fx;
     property <bool> info;
     property <int> selected-side;
-    property <int> active-deck: selected-side == 0 ? left-deck : right-deck;
+    out property <int> active-deck: selected-side == 0 ? left-deck : right-deck;
     property <string> grid-group: "[Channel" + (active-deck + 1) + "]";
     property <int> grid-lock: Controls.resolve(grid-group,"bpmlock");
     property <bool> grid-locked: Controls.value(grid-lock,Controls.tick) > 0;
@@ -2107,7 +2117,14 @@ export component AppWindow inherits Window {
             x: mod(d, 2) * (root.half + root.gap); width: root.half; height: parent.height;
             channel: d; loaded: root.decks[d].loaded; info: root.decks[d].info;
             make-hq => { root.request-hq(d); }
-            RxPads { channel: d; }
+            RxPads { channel: d; visible: root.pad-modes[d] == 0; }
+            ControllerPads {
+                deck: d; mode: root.pad-modes[d];
+                displayed: root.panel == 3 && !root.producing && !root.show-beat-fx && !StemUi.player[d]
+                    && (d == root.left-deck || d == root.right-deck) && root.pad-modes[d] != 0;
+                visible: self.displayed;
+                cues => { root.pad-modes[d] = 0; }
+            }
         }
     }
     for i in (root.phone ? 2 : 0): PhonePlayer {
@@ -2350,6 +2367,18 @@ export component AppWindow inherits Window {
         library.restore-source-view(query, category, folders, browse);
     }
 
+    public function close-browser-overlays() {
+        root.show-queue = false;
+        root.info = false;
+        OnlineUi.shown = false;
+        Prep.shown = false;
+    }
+    public function controller-category(index: int) {
+        root.close-browser-overlays();
+        root.panel = 0;
+        library.close-search();
+        library.open-category(index);
+    }
     public function source-open() {
         root.source-banner = true;
         root.panel = 0;

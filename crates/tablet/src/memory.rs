@@ -9,7 +9,7 @@ use opendj_engine::{deck_group, Hotcue, MEMORY_CUE};
 const ON_POINT: f64 = 0.25;
 
 pub(super) struct Memory {
-    buttons: [Press; 4],
+    buttons: [Press; 5],
     position: ControlHandle,
     duration: ControlHandle,
     play: ControlHandle,
@@ -19,6 +19,7 @@ pub(super) struct Memory {
     end: ControlHandle,
     pending: [ControlHandle; 2],
     prepare: ControlHandle,
+    active: [ControlHandle; 2],
 }
 
 impl Memory {
@@ -26,8 +27,14 @@ impl Memory {
         let group = deck_group(deck);
         let control = |key| reg.free(&group, key);
         Self {
-            buttons: ["memory_prev", "memory_next", "memory_set", "memory_delete"]
-                .map(|k| Press::new(control(k))),
+            buttons: [
+                "memory_prev",
+                "memory_next",
+                "memory_set",
+                "memory_delete",
+                "memory_loop_arm",
+            ]
+            .map(|k| Press::new(control(k))),
             position: control("playposition"),
             duration: control("duration"),
             play: control("play"),
@@ -37,16 +44,17 @@ impl Memory {
             end: control("loop_end_position"),
             pending: [control("saved_loop_start"), control("saved_loop_end")],
             prepare: control("saved_loop_prepare"),
+            active: [control("active_loop_start"), control("active_loop_end")],
         }
     }
 
-    pub(super) fn presses(&mut self) -> [bool; 4] {
+    pub(super) fn presses(&mut self) -> [bool; 5] {
         self.buttons.each_mut().map(Press::pressed)
     }
 
     /// Returns true when an edit needs persisting.
-    pub(super) fn apply(&self, events: [bool; 4], cues: &mut Vec<Hotcue>) -> bool {
-        let [prev, next, save, delete] = events;
+    pub(super) fn apply(&self, events: [bool; 5], cues: &mut Vec<Hotcue>) -> bool {
+        let [prev, next, save, delete, arm] = events;
         let duration = self.duration.get();
         if duration <= 0.0 {
             return false;
@@ -93,6 +101,8 @@ impl Memory {
         let matching = cues
             .iter()
             .position(|c| c.is_memory() && (c.seconds - seconds).abs() < 0.01 && c.end == end);
+        let armed =
+            |c: &Hotcue| c.seconds == self.active[0].get() && c.end == Some(self.active[1].get());
         if delete {
             let nearby = cues
                 .iter()
@@ -103,6 +113,9 @@ impl Memory {
                 })
                 .map(|(i, _)| i);
             if let Some(i) = nearby.or(matching) {
+                if armed(&cues[i]) {
+                    self.active[1].set(0.);
+                }
                 cues.remove(i);
                 return true;
             }
@@ -118,6 +131,23 @@ impl Memory {
                 ..Default::default()
             });
             return true;
+        } else if arm {
+            // SHIFT + 4 BEAT/EXIT arms the closest memory loop on this
+            // deck only. It neither seeks nor writes to the source drive.
+            let nearest = cues
+                .iter()
+                .filter(|c| {
+                    c.is_memory()
+                        && c.seconds >= 0.
+                        && c.end.is_some_and(|end| end > c.seconds && end <= duration)
+                })
+                .min_by(|a, b| (a.seconds - now).abs().total_cmp(&(b.seconds - now).abs()));
+            let next = nearest.filter(|c| !armed(c));
+            self.active[1].set(0.);
+            if let Some(c) = next {
+                self.active[0].set(c.seconds);
+                self.active[1].set(c.end.unwrap_or_default());
+            }
         }
         false
     }
@@ -137,8 +167,8 @@ mod tests {
             ..Default::default()
         };
         let mut cues = vec![pad.clone()];
-        let save = [false, false, true, false];
-        let delete = [false, false, false, true];
+        let save = [false, false, true, false, false];
+        let delete = [false, false, false, true, false];
         m.duration.set(100.);
         m.position.set(0.15);
         assert!(!m.apply(delete, &mut cues));
@@ -155,7 +185,7 @@ mod tests {
         m.end.set(0.);
         m.play.set(1.);
         m.position.set(0.4);
-        assert!(!m.apply([true, false, false, false], &mut cues));
+        assert!(!m.apply([true, false, false, false, false], &mut cues));
         assert_eq!(m.position.get(), 0.3);
         assert_eq!((m.pending[0].get(), m.pending[1].get()), (30., 35.));
         assert_eq!(m.prepare.version(), 2);
@@ -170,5 +200,49 @@ mod tests {
         m.position.set(0.15);
         assert!(m.apply(delete, &mut cues));
         assert_eq!(cues, vec![pad]);
+    }
+
+    #[test]
+    fn active_loop_uses_nearest_saved_loop_and_disarms_on_delete() {
+        let reg = ControlRegistry::new();
+        let mut m = Memory::new(&reg, 0);
+        let mut cues = vec![
+            Hotcue {
+                number: MEMORY_CUE,
+                seconds: 2.,
+                end: Some(4.),
+                ..Default::default()
+            },
+            Hotcue {
+                number: MEMORY_CUE + 1,
+                seconds: 12.,
+                end: Some(15.),
+                ..Default::default()
+            },
+            Hotcue {
+                number: 1,
+                seconds: 11.,
+                end: Some(13.),
+                ..Default::default()
+            },
+        ];
+        m.duration.set(100.);
+        m.position.set(0.11);
+        m.play.set(1.);
+        let button = reg.free(&deck_group(0), "memory_loop_arm");
+        for end in [15., 0., 15.] {
+            button.set(1.);
+            button.set(0.);
+            let events = m.presses();
+            assert!(!m.apply(events, &mut cues));
+            assert_eq!(m.active[0].get(), 12.);
+            assert_eq!(m.active[1].get(), end);
+            assert_eq!(m.position.get(), 0.11);
+            assert!(m.play.get_bool());
+            assert!(!m.looping.get_bool());
+        }
+        m.position.set(0.12);
+        assert!(m.apply([false, false, false, true, false], &mut cues));
+        assert_eq!(m.active[1].get(), 0.);
     }
 }

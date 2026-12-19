@@ -486,6 +486,47 @@ impl Deck {
         (self.c.live_input.get().round().max(0.0) as usize).min(crate::inputs::MAX_LIVE_INPUT)
     }
 
+    pub(super) fn reset_loops(&mut self) {
+        self.loop_start = 0.;
+        self.loop_end = 0.;
+        self.c.loop_enabled.set_bool(false);
+        self.c.active_loop[1].set(0.);
+        self.c.active_loop[0].set(0.);
+        self.c.loop_start.set(0.);
+        self.c.loop_end.set(0.);
+        self.loop_in_pending = false;
+        self.c.loop_in_pending.set_bool(false);
+    }
+
+    /// Enable the ordinary loop renderer for the buffer crossing the armed
+    /// start. Let it wrap at the exact end, including loops shorter than a
+    /// UI frame. Seeking beyond the start never pulls playback backwards.
+    pub(super) fn enter_armed_loop(&mut self, dt: f64, speed: f64) {
+        let end = self.c.active_loop[1].get();
+        if end <= 0.
+            || speed <= 0.
+            || !self.c.play.get_bool()
+            || self.c.loop_enabled.get_bool()
+            || self.loop_in_pending
+            || self.c.scrub_enable.get_bool()
+            || self.c.scratch2_enable.get_bool()
+            || self.c.rate_search.get() != 0.
+        {
+            return;
+        }
+        let start = self.c.active_loop[0].get();
+        let now = self.seconds();
+        if start >= now
+            && start <= now + dt * speed.max(self.velocity)
+            && end > start
+            && end <= self.c.duration.get()
+        {
+            self.loop_start = start;
+            self.loop_end = end;
+            self.c.loop_enabled.set_bool(true);
+        }
+    }
+
     pub(super) fn unload(&mut self) -> Option<Arc<Track>> {
         let track = self.track.take()?;
         self.audio = None;
@@ -514,7 +555,7 @@ impl Deck {
         self.c.playposition.set(0.0);
         self.last_written_position = 0.0;
         self.c.cue_point.set(0.0);
-        self.c.loop_enabled.set_bool(false);
+        self.reset_loops();
         for h in &self.c.hotcues {
             h.enabled.set_bool(false);
             h.status.set(0.0);

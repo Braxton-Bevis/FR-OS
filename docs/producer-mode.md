@@ -36,7 +36,7 @@ Choose four bars and Grid 1/16. Tap **Record**. Watch the slot count down **4, 3
 
 Open **Setup → Timing** to select **Off**, **Headphones** or **Master** for the metronome. For a private click, assign a separate headphone output under **Menu → Audio**. Without it, the headphone click stays silent. Use the click button in Loops to toggle the selected output. Selecting **Master** makes the click audible to the room. **Timing** also lets you quantize recorded notes only or both live and recorded notes. Pad recording and playback have their own controls.
 
-See the [Launchkey MK3 and MK4 setup chart](producer-midi.md) for sizes, pad modes, knobs, faders and MIDI Learn. The [loop performance guide](producer-looper.md) covers timing, recording limits, handy control assignments and undo.
+See the [Launchkey MK2, MK3 and MK4 setup chart](producer-midi.md) for sizes, pad modes, knobs, faders and MIDI Learn. The [loop performance guide](producer-looper.md) covers timing, recording limits, handy control assignments and undo.
 
 ## Powered talkbox
 

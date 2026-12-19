@@ -1493,18 +1493,31 @@ fn run_hid(
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default(),
     });
-    let flush = |c: &mut Controller| {
+    let screens = mapping_path.ends_with("Pioneer-DDJ-FLX10-screens.opendj-mapping");
+    let mut writes = hid::ScreenWrites::default();
+    let mut flush = |c: &mut Controller| {
         for report in c.take_reports() {
-            if let Err(e) = device.write(&report) {
+            let result = device.write(&report);
+            if let Err(e) = &result {
                 eprintln!("{port}: HID write failed: {e}");
                 c.report_failed(report[0]);
             }
+            if screens && !writes.keep_running(result.is_ok()) {
+                // Keep the MIDI controller alive. Avoid a reconnect loop
+                // while this device remains read-only, until Refresh.
+                shared.problems.lock().unwrap().insert(
+                    port.to_string(),
+                    "Jog screen writes failed. Using MIDI displays until reconnect.".into(),
+                );
+                return false;
+            }
         }
+        true
     };
-    flush(&mut controller);
+    let mut writable = flush(&mut controller);
     let mut buf = [0u8; hid::BUFFER];
     let mut midi_out = None;
-    'run: while !stop.load(Ordering::Relaxed) {
+    'run: while writable && !stop.load(Ordering::Relaxed) {
         let now = Instant::now();
         let deadline = controller
             .next_deadline()
@@ -1534,7 +1547,7 @@ fn run_hid(
             controller.receive_twin(msg);
         }
         controller.poll(Instant::now());
-        flush(&mut controller);
+        writable = flush(&mut controller);
         // And what the mapping sends back to that MIDI port.
         let out = controller.take_output();
         if !out.is_empty() {
@@ -1557,7 +1570,9 @@ fn run_hid(
     }
     controller.shutdown();
     controller.poll(Instant::now());
-    flush(&mut controller);
+    if writable {
+        flush(&mut controller);
+    }
     connected.lock().unwrap().retain(|c| c.port != port);
 }
 

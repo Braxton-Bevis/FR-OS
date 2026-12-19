@@ -134,7 +134,7 @@ export component TabletLibrary inherits Rectangle {
     public function restore-source-view(query: string, category: int, folders: bool, focus: bool) {
         sort-menu.close();
         if focus { keyboard.focus(); }
-        root.section = clamp(category, 0, 5);
+        root.section = clamp(category, 0, 6);
         search-box.text = query;
         root.search-open = query != "";
         root.browsing = folders;
@@ -266,7 +266,7 @@ export component TabletLibrary inherits Rectangle {
             if !root.search-open && header.options-x > (header.back ? 96px : 56px): RowText {
                 x: header.back ? 60px : 13px;
                 width: max(0px, header.options-x - self.x - (header.totals ? 173px : 9px));
-                text: (header.folder || root.announce-source) && root.source-name != "" ? root.source-name : root.browsing ? root.names[root.section] : root.folder-name;
+                text: (header.folder || root.announce-source) && root.source-name != "" ? root.source-name : root.browsing ? (root.section == 6 ? "RELATED TRACKS" : root.names[root.section]) : root.folder-name;
                 color: root.announce-source ? #68dfff : #fafafa;
                 font-size: root.phone ? 15px : 20px; font-weight: 600;
             }
@@ -426,7 +426,7 @@ export component TabletLibrary inherits Rectangle {
             if !root.scanning && root.rows.length == 0: RowText {
                 x: 12px; width: parent.width - 24px;
                 font-size: root.phone ? 15px : 19px; wrap: word-wrap;
-                text: root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : SourceUi.active-slot >= 0 && !SourceUi.loose(SourceUi.active-slot) ? "No exported tracks here. Try Load MP3s in SOURCE." : "No tracks here. Select a source or choose another folder.";
+                text: root.section == 6 && !root.searching ? "No related tracks." : root.searching ? "No matching tracks" : root.section == 4 ? "No tracks in this playlist" : SourceUi.active-slot >= 0 && !SourceUi.loose(SourceUi.active-slot) ? "No exported tracks here. Try Load MP3s in SOURCE." : "No tracks here. Select a source or choose another folder.";
                 horizontal-alignment: center; color: #c9ccce;
             }
             if root.show-info && root.valid: TrackInfo {
@@ -441,7 +441,7 @@ export component TabletLibrary inherits Rectangle {
             property <length> left: root.key-panel ? round(parent.width / 2px) * 1px : parent.width;
             ColumnTitle {
                 x: 0px; y: 0px; width: picker.left; height: root.head-h;
-                label: root.section == 0 ? "LIBRARY" : root.names[root.section];
+                label: root.section == 0 ? "LIBRARY" : root.section == 6 ? "RELATED" : root.names[root.section];
             }
             if SourceUi.active-slot >= 0 && (root.section == 0 || root.section == 4 || root.section == 5): BrowserButton {
                 x: parent.width - self.width; y: 0px; width: 147px; height: root.head-h;
@@ -495,7 +495,7 @@ export component TabletLibrary inherits Rectangle {
             }
             if !root.scanning && root.folders.length == 0: RowText {
                 x: 14px; width: parent.width - 28px;
-                text: root.section == 4 ? "No playlists found. Choose the USB root containing a OneLibrary, rekordbox, Engine DJ or M3U export." : "No tracks in this category.";
+                text: root.section == 6 ? "No matches. Select a track with a key, tempo or artist." : root.section == 4 ? "No playlists found. Choose the USB root containing a OneLibrary, rekordbox, Engine DJ or M3U export." : "No tracks in this category.";
                 horizontal-alignment: center; color: #c9ccce; wrap: word-wrap;
             }
             if root.key-panel: Rectangle {

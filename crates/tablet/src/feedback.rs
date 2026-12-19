@@ -104,6 +104,20 @@ impl Monitor {
             }
         }
         m.slot(reg, BEAT_FX_UNIT, 0, "BEAT FX".into());
+        if let Some(route) = reg.get(&opendj_engine::effect_unit_group(BEAT_FX_UNIT), "route") {
+            m.watch(route, 6, |c| {
+                let label = match c.get() as usize {
+                    1 => "Deck 1",
+                    2 => "Deck 2",
+                    3 => "Deck 3",
+                    4 => "Deck 4",
+                    5 => "1 + 2",
+                    6 => "Master",
+                    _ => "Off",
+                };
+                dial("Beat FX", "CHANNEL", label.to_owned(), c.get() / 6., false)
+            });
+        }
         m
     }
 

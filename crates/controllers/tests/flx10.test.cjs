@@ -123,9 +123,9 @@ test("tempo range requests use the speed-preserving engine action", () => {
     }
 });
 
-test("SHIFT jog platter and BEAT FX AUTO/TAP accept their own MIDI messages", () => {
+test("JUMP jog platter and BEAT FX AUTO/TAP accept their own MIDI messages", () => {
     const {send,get,writes} = rig();
-    send("B2 1F", 67);
+    send("B2 29", 67);
     assert.ok(get("[Channel3]","jog_search") > 0);
     send("94 66");
     send("94 6B");
@@ -340,4 +340,33 @@ test("jog adjusts loop boundaries in seconds and 4 BEAT resets the length when e
     assert.equal(get(g,"saved_loop_start"),4);
     assert.equal(get(g,"saved_loop_end"),5.9975);
     assert.equal(get(g,"play"),0);
+});
+
+test("VIEW on either side toggles the live library once, including after a touch close", () => {
+    const {send, set, get} = rig();
+    const key = "maximize_library";
+    for (const expected of [1, 0, 1]) {
+        send("96 7A");
+        send("96 7A", 0);
+        assert.equal(get("[Master]", key), expected);
+    }
+    set("[Master]", key, 0);
+    send("96 7A");
+    assert.equal(get("[Master]", key), 1);
+});
+
+test("shifted browse notes are distinct, even when SHIFT releases first", () => {
+    const {send, get, writes} = rig();
+    for (const [note, key] of [["68","RelatedTracks"],["66","PlaylistPalette"]]) {
+        send("96 " + note);
+        send("96 " + note, 0);
+        assert.equal(get("[Library]", key), 1);
+        assert.equal(get("[Master]", "maximize_library"), 0);
+    }
+    for (const [i,note] of ["5D","6D","5E","6F"].entries()) {
+        send("96 " + note);
+        send("96 " + note, 0);
+        assert.equal(get("[Channel" + (i+1) + "]","LoadSelectedTrack"), 0);
+    }
+    assert.equal(writes.filter(x => x[1] === "GoToItem").length,4);
 });

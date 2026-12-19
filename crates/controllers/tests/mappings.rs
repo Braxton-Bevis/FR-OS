@@ -2424,7 +2424,9 @@ fn ddj_flx10_decks_mixer_fx_and_displays() {
     let fx = "[EffectRack1_EffectUnit5_Effect1]";
     c.receive(&[0x94, 0x47, 0x7F]);
     assert_eq!(get(&reg, fx, "enabled"), 1.0);
-    // The FLX10 keeps ON/OFF itself and sends the state on 94 46.
+    c.receive(&[0x94, 0x47, 0x00]);
+    assert_eq!(get(&reg, fx, "enabled"), 1.0);
+    // Accept the alternate hardware state message as well as F16.
     c.receive(&[0x94, 0x46, 0x00]);
     assert_eq!(get(&reg, fx, "enabled"), 0.0);
     c.take_output();
@@ -2436,12 +2438,36 @@ fn ddj_flx10_decks_mixer_fx_and_displays() {
         out.iter().any(|m| m[..] == [0x94, 0x46, 0x7F]),
         "Beat FX state sent back: {out:x?}"
     );
+    assert!(
+        out.iter().any(|m| m[..] == [0x94, 0x47, 0x7F]),
+        "F16 LED follows enabled: {out:x?}"
+    );
+
+    // The first complete hardware position wins without sweeping through
+    // the screen value. Interleaving another knob keeps both fine bytes.
+    c.receive(&[0xB4, 0x02, 1]);
+    c.receive(&[0xB6, 0x1A, 0x76]);
+    c.receive(&[0xB4, 0x22, 7]);
+    c.receive(&[0xB6, 0x3A, 101]);
+    assert!((get(&reg, fx, "meta") - 135.0 / 16383.0).abs() < 1e-6);
+    let color4 = "[QuickEffectRack1_[Channel4]]";
+    assert!((get(&reg, color4, "super1") - 15205.0 / 16383.0).abs() < 1e-6);
+    c.receive(&[0xB6, 0x1A, 64]);
+    c.receive(&[0xB6, 0x3A, 0]);
+    assert_eq!(get(&reg, color4, "super1"), 0.5);
     c.receive(&[0x94, 0x24, 0x7F]);
     assert_eq!(get(&reg, fx, "loaded_effect"), 2.0);
     c.receive(&[0x94, 0x12, 0x7F]);
     assert_eq!(get(&reg, unit, "route"), 3.0);
     c.receive(&[0x94, 0x14, 0x7F]);
     assert_eq!(get(&reg, unit, "route"), 6.0);
+
+    for note in [0x15, 0x16] {
+        c.receive(&[0x94, note, 0x7F]);
+        c.receive(&[0x94, 0x47, 0x7F]);
+        assert_eq!(get(&reg, unit, "route"), 0.0);
+        assert_eq!(get(&reg, fx, "enabled"), 0.0);
+    }
 
     // SOUND COLOR FX: NOISE on every deck's COLOR knob, lit.
     c.receive(&[0x96, 0x04, 0x7F]);
@@ -2483,7 +2509,7 @@ fn ddj_flx10_decks_mixer_fx_and_displays() {
         "NOISE lit: {out:x?}"
     );
 
-    // SOUND COLOR FX PITCH: the Pitch Color FX; SHIFT + PITCH back to FILTER.
+    // SOUND COLOR FX PITCH: SHIFT + PITCH cancels the active selection.
     c.receive(&[0x96, 0x03, 0x7F]);
     assert_eq!(
         get(&reg, "[QuickEffectRack1_[Channel3]]", "loaded_chain_preset"),
@@ -2492,8 +2518,15 @@ fn ddj_flx10_decks_mixer_fx_and_displays() {
     c.receive(&[0x96, 0x0B, 0x7F]);
     assert_eq!(
         get(&reg, "[QuickEffectRack1_[Channel3]]", "loaded_chain_preset"),
-        1.0
+        0.0
     );
+    c.receive(&[0x96, 0x05, 0x7F]);
+    assert_eq!(get(&reg, color4, "loaded_chain_preset"), 1.0);
+    settle(&mut c, 2);
+    let out = c.take_output();
+    for note in [0x05, 0x0D] {
+        assert!(out.iter().any(|m| m[..] == [0x96, note, 0x7F]));
+    }
     assert_eq!(c.errors(), Vec::<String>::new());
     c.shutdown();
 }
@@ -2572,6 +2605,21 @@ fn ddj_flx10_pad_colours_lights_and_jog_scale() {
 fn ddj_flx10_browse_loops_deck_select_and_search() {
     let (reg, mut c) = load("Pioneer-DDJ-FLX10.opendj-mapping");
     settle(&mut c, 50);
+
+    // Even an entire tap between two UI ticks leaves a single transition.
+    let view = reg.toggle("[Master]", "maximize_library");
+    for visible in [true, false, true] {
+        c.receive(&[0x96, 0x7a, 127]);
+        c.receive(&[0x96, 0x7a, 0]);
+        assert_eq!(view.get_bool(), visible);
+    }
+    for (note, key) in [(0x68, "RelatedTracks"), (0x66, "PlaylistPalette")] {
+        let action = reg.free("[Library]", key);
+        c.receive(&[0x96, note, 127]);
+        c.receive(&[0x96, note, 0]);
+        assert!(action.get_bool());
+        assert!(view.get_bool());
+    }
 
     // BROWSE press (sent as LOAD for the side's deck): in the folders it
     // opens the picked item, in the track list it loads the track.
@@ -4132,7 +4180,7 @@ fn ddj_flx10_memory_reverse_range_and_jump_pages() {
         // Relative steps accumulate until the audio thread consumes them.
         // This harness has no audio callback, so finish that block here.
         reg.get(&group, "beatjump").unwrap().set(0.);
-        c.receive(&[0xB0 + deck, 0x1F, 67]);
+        c.receive(&[0xB0 + deck, 0x29, 67]);
         assert!(get(&reg, &group, "jog_search") > 0.);
     }
     c.receive(&[0x90, 0x2E, 127]);

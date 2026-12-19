@@ -1,0 +1,103 @@
+// Mirrors the selected performance mode for one physical deck. Only held
+// buttons own FX slots. The MIDI mapping also handles combined touch + pad.
+import { Controls } from "../../app/ui/controls.slint";
+
+export component ControllerPads inherits Rectangle {
+    in property <int> deck;
+    in property <int> mode;
+    in property <bool> displayed;
+    callback cues();
+    property <string> group: "[Channel" + (deck + 1) + "]";
+    pure function read(key: string) -> float {
+        return Controls.value(Controls.resolve(root.group, key), Controls.tick);
+    }
+    in property <int> bank: clamp(round(read("pad_fx_bank")),0,3);
+    in property <int> held: round(read("pad_fx_held"));
+    property <bool> fx: mode == 1 || mode == 5;
+    property <bool> selecting: mode == 4 && read("pad_keyboard_select") > 0;
+    property <bool> negative: read(mode == 4 ? "pad_keyboard_page" : "pad_key_page") > 0;
+    property <int> cue-base: read("hotcue_page") > 0 ? 8 : 0;
+    property <int> sampler-base: read("sampler_page") > 0 ? 8 : 0;
+    property <int> jump: clamp(round(read("pad_jump_page")),0,2);
+    property <bool> long-loops: read("pad_loop_page") > 0;
+    property <[float]> beats: long-loops ? [4,8,16,32,64,128,256,512] : [0.03125,0.03125,0.0625,0.125,0.25,0.5,1,2];
+    property <[int]> steps: negative ? [-4,-3,-2,-1,-6,-6,-6,-5] : [4,5,6,6,0,1,2,3];
+    property <[string]> fx-labels: [
+        "Echo", "Reverb", "Low Pass", "High Pass", "Flanger", "Phaser", "Crush", "Full Echo",
+        "Sweep", "Chorus", "Filter Echo", "Tape Echo", "Drive", "Hall", "Multi Tap", "Pan",
+        "Roll", "Gate", "Echo Out", "Brake", "Noise", "Spiral", "Deep Gate", "Full Verb",
+        "Slip Roll", "Rev Roll", "Rev Echo", "Helix", "Robot", "Pitch Echo", "Spiral Up", "Spiral Dn"
+    ];
+    property <color> accent: mode == 1 ? #50beff : mode == 5 ? #c693ff : mode == 6 ? #ffaf33 : #77ddbf;
+    property <int> touch-index: Controls.resolve(group,"pad_fx_touch");
+    property <int> down: 0;
+    property <int> owner: -1;
+    property <length> heading: root.height < 64px ? 13px : 17px;
+    pure function caption() -> string {
+        if root.fx { return ["PAD FX 1   A–H","PAD FX 1   I–P","PAD FX 2   Q–X","PAD FX 2   Y–AF"][root.bank]; }
+        if root.selecting { return "KEYBOARD    SELECT CUE"; }
+        return ["HOT CUE","","BEAT JUMP","SAMPLER","KEYBOARD","","BEAT LOOP","KEY SHIFT"][root.mode];
+    }
+    pure function label(i: int) -> string {
+        if root.fx { return root.fx-labels[root.bank * 8 + i]; }
+        if root.mode == 3 { return "S" + (root.sampler-base+i+1); }
+        if root.mode == 6 {
+            return root.long-loops ? "" + root.beats[i] : ["1/32","1/32","1/16","1/8","1/4","1/2","1","2"][i];
+        }
+        if root.mode == 2 {
+            return (mod(i,2) == 0 ? "−" : "+") + ["1/16","1/8","1/4","1/2","1","2","4","8","16","32","64","128"][4*root.jump + floor(i/2)];
+        }
+        if root.selecting { return ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][root.cue-base+i]; }
+        return (root.steps[i] > 0 ? "+" : "") + root.steps[i];
+    }
+    pure function lit(i: int) -> bool {
+        if root.fx { return mod(floor(root.held / [1,2,4,8,16,32,64,128][i]),2) > 0; }
+        if root.mode == 6 { return root.read("loop_enabled") > 0 && abs(root.read("beatloop_size") - root.beats[i]) < 0.001; }
+        if root.mode == 3 { return Controls.value(Controls.resolve("[Sampler"+(root.sampler-base+i+1)+"]","play"),Controls.tick) > 0; }
+        if root.selecting { return root.read("hotcue_" + (root.cue-base+i+1) + "_enabled") > 0; }
+        return (root.mode == 4 || root.mode == 7) && abs(root.read("pitch") - root.steps[i]) < 0.01;
+    }
+    function release() {
+        if root.down > 0 {
+            Controls.set-value(root.owner,0);
+            root.down = 0;
+        }
+    }
+    changed deck => { root.release(); }
+    changed bank => { root.release(); }
+    changed mode => { root.release(); }
+    changed displayed => { if !root.displayed { root.release(); } }
+    background: #050507;
+    Text {
+        y: 0; height: root.heading; color: root.accent;
+        text: root.caption(); font-size: root.heading - 2px; font-weight: 700;
+        horizontal-alignment: center; vertical-alignment: center;
+        TouchArea { clicked => { root.release(); root.cues(); } }
+    }
+    for i in 8: Rectangle {
+        x: mod(i,4) * root.width / 4 + 1px;
+        width: root.width / 4 - 2px;
+        height: (root.height - root.heading) / 2 - 2px;
+        y: root.heading + floor(i / 4) * (self.height + 2px);
+        property <bool> lit: root.lit(i);
+        background: lit ? root.accent : root.fx ? #19212b : #222427;
+        Rectangle { x: 0; width: 2px; background: root.accent; }
+        Text {
+            x: 2px; width: parent.width - 3px;
+            text: root.label(i); color: parent.lit ? #08090b : #f5f8fb;
+            font-weight: 600; font-size: min(14px, parent.height * 0.64, self.width / 5.3);
+            horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+        }
+        if root.fx: TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.down = 1 + root.bank * 8 + i;
+                    root.owner = root.touch-index;
+                    Controls.set-value(root.owner,root.down);
+                } else if e.kind == PointerEventKind.cancel || e.kind == PointerEventKind.up {
+                    root.release();
+                }
+            }
+        }
+    }
+}

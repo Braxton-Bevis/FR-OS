@@ -36,14 +36,19 @@ fn windows_resources() {
         .expect("embed Windows resources");
 }
 
-/// Keep the Windows executable and iOS bundle on exactly the same manifest.
+/// Include the shared MIDI manifest and the desktop-only HID endpoints.
 /// Cargo watches every payload, including JavaScript and v2 device descriptors.
 fn embedded_controllers() {
     use std::{collections::HashSet, fmt::Write, path::Path};
     println!("cargo:rerun-if-changed=controllers.txt");
     let mut names = HashSet::new();
     let mut table = String::from("const CONTROLLERS: &[(&str, &[u8])] = &[\n");
-    for name in include_str!("controllers.txt").lines().map(str::trim) {
+    println!("cargo:rerun-if-changed=desktop-controllers.txt");
+    for name in include_str!("controllers.txt")
+        .lines()
+        .chain(include_str!("desktop-controllers.txt").lines())
+        .map(str::trim)
+    {
         if name.is_empty() || name.starts_with('#') {
             continue;
         }

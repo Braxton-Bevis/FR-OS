@@ -35,6 +35,11 @@ jobs:
         with:
           key: fraz-win-${{ env.IMAGE_VERSION }}
           cache-on-failure: true
+      - name: Exercise controller notes, effects and jog reports
+        shell: pwsh
+        run: |
+          $tests = (Get-ChildItem crates/controllers/tests/flx10*.test.cjs).FullName
+          node --test @tests
       - name: Build the Windows player
         run: cargo build --locked --release -p opendj-tablet
       - name: Exercise Producer, source selection and bundled controller mappings
@@ -45,6 +50,8 @@ jobs:
           folder::windows::tests windows_assets::tests bundled_mapping supported_controllers
           stem_bank:: stem_settings::tests models::tests windows_hq_only_requires_htdemucs
           direct_hq_attaches_without_fast_and_reloads_the_same_cache
+          flx10 navigation:: related_tracks_keep_source_indices active_loop_uses_nearest
+          armed_memory_loop beat_fx_rolls_keep_length_separate_from_level
       - name: Check Fast stems on 44.1 and 48 kHz generated tracks
         shell: pwsh
         timeout-minutes: 10

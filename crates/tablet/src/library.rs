@@ -221,6 +221,7 @@ pub struct Listing {
     /// Number of permanent nodes before the current metadata groups.
     base_len: usize,
     category: i32,
+    reference: Option<browser::Reference>,
     tree_dirty: std::cell::Cell<bool>,
     /// The rows shown: indices into `nodes`, without the folded-away ones.
     visible: Vec<usize>,
@@ -384,8 +385,12 @@ impl Listing {
     /// TRACK, ARTIST, ALBUM, KEY, PLAYLIST or FOLDER on the left rail.
     /// Opening a category restores original playlist order and clears any
     /// column sort. Search remains active until the user clears it.
+    pub fn set_reference(&mut self, track: Option<&Track>) {
+        self.reference = track.map(browser::Reference::from_track);
+    }
+
     pub fn category(&mut self, id: i32, root: &Path, tracks: &[Arc<Track>]) {
-        if !(0..=5).contains(&id) {
+        if !(0..=6).contains(&id) {
             return;
         }
         self.category = id;
@@ -396,7 +401,13 @@ impl Listing {
 
     fn rebuild_category(&mut self, open: Option<String>, root: &Path, tracks: &[Arc<Track>]) {
         self.nodes.truncate(self.base_len);
-        self.nodes.extend(browser::groups(self.category, tracks));
+        if self.category == 6 {
+            if let Some(reference) = self.reference.as_ref() {
+                self.nodes.extend(reference.related(tracks));
+            }
+        } else {
+            self.nodes.extend(browser::groups(self.category, tracks));
+        }
         // A collapsed parent hides the open child without closing it.
         // An empty category has no selection to restore on its first scan.
         if self.current < 0 && !self.visible.is_empty() {
@@ -438,7 +449,7 @@ impl Listing {
         let mut hide_below: Option<i32> = None;
         for (i, n) in self.nodes.iter().enumerate() {
             let include = match self.category {
-                1..=3 => i >= self.base_len,
+                1..=3 | 6 => i >= self.base_len,
                 4 => matches!(n.opens, Opens::Tracks(_)),
                 // The drive view includes exported lists as well as physical
                 // folders. PLAYLIST remains the lists-only shortcut.
@@ -541,7 +552,7 @@ impl Listing {
             .get(self.open_node)
             .map_or(Opens::All, |n| n.opens.clone());
         self.shown = match opens {
-            Opens::All if self.category == 4 => Vec::new(),
+            Opens::All if matches!(self.category, 4 | 6) => Vec::new(),
             Opens::All => (0..tracks.len()).collect(),
             Opens::Folder(f) => (0..tracks.len())
                 .filter(|&i| {
@@ -574,6 +585,9 @@ impl Listing {
 
     /// The open row's name, for the list's header.
     pub fn name(&self) -> String {
+        if self.visible.is_empty() && self.category == 6 {
+            return "Related Tracks".into();
+        }
         if self.visible.is_empty() && self.category == 4 {
             return "Playlists".into();
         }
@@ -877,6 +891,23 @@ mod tests {
                 assert_eq!(listing.shown.last(), Some(&4), "column {column}");
             }
         }
+    }
+
+    #[test]
+    fn related_tracks_keep_source_indices_and_exclude_the_reference() {
+        let root = Path::new("/music");
+        let tracks = sort_tracks(root);
+        let mut list = Listing::default();
+        list.refresh(root, &tracks, None);
+        list.reference = Some(browser::Reference::from_track(&tracks[3]));
+        list.category(6, root, &tracks);
+        assert_eq!(list.shown, [1, 2]);
+        list.open(1, root, &tracks);
+        assert_eq!(list.shown, [0]);
+        list.refresh(root, &tracks, None);
+        assert_eq!(list.shown, [0]);
+        list.category(0, root, &tracks);
+        assert_eq!(list.shown, [0, 1, 2, 3]);
     }
 
     #[test]

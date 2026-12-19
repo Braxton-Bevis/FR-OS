@@ -1257,12 +1257,10 @@ impl Engine {
                     d.show_grid_mode(&track);
                     d.c.beats_edit.set_bool(false);
                     d.c.cue_point.set(track.first_beat);
-                    d.c.loop_enabled.set_bool(false);
-                    d.loop_in_pending = false;
+                    d.reset_loops();
                     d.hotcue_request = None;
                     d.pending_hotcue = None;
                     d.hotcue_hold = None;
-                    d.c.loop_in_pending.set_bool(false);
                     for h in &d.c.hotcues {
                         h.enabled.set_bool(false);
                         h.kind.set(0.0);
@@ -2870,9 +2868,10 @@ impl Engine {
                 .prepare(d.c.cfx_preset.get(), d.c.filter.get(), beat);
             let k = d.c.sculpt.each_ref().map(|c| c.get());
             d.sculpt.set(k[0], k[1], k[2], k[3]);
+            let target = d.target_velocity(dt);
+            d.enter_armed_loop(dt, target);
             let loop_frames = (d.c.loop_enabled.get_bool() && d.loop_end > d.loop_start)
                 .then_some((d.loop_start * sr, d.loop_end * sr));
-            let target = d.target_velocity(dt);
             let ratio = sr / self.sample_rate;
             let playing = d.c.play.get_bool() && d.audio.is_some();
             let auto_target = match d.audio.as_ref().and_then(|a| a.loudness()) {

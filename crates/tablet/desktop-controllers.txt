@@ -1,0 +1,3 @@
+# Native HID jog screens. iOS only uses the shared FLX10 MIDI mapping.
+Pioneer-DDJ-FLX10-screens.opendj-mapping
+Pioneer-DDJ-FLX10-screens.js

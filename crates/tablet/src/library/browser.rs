@@ -21,6 +21,59 @@ fn append(node: &mut Node, index: usize) {
     }
 }
 
+// Keep metadata, never the deck audio, across an asynchronous rescan.
+#[derive(Clone, Debug)]
+pub(super) struct Reference {
+    path: Option<std::path::PathBuf>,
+    key: Option<Key>,
+    bpm: f64,
+    artist: String,
+}
+
+impl Reference {
+    pub(super) fn from_track(t: &Track) -> Self {
+        Self {
+            path: super::path_of(t).map(|p| p.to_owned()),
+            key: Key::parse(&t.key),
+            bpm: t.bpm,
+            artist: t.artist.trim().to_lowercase(),
+        }
+    }
+
+    pub(super) fn related(&self, tracks: &[Arc<Track>]) -> Vec<Node> {
+        let mut matches = [
+            group("Compatible key".into(), "related:key".into()),
+            group(
+                format!("Tempo ±6% · {:.1} BPM", self.bpm),
+                "related:bpm".into(),
+            ),
+            group("Same artist".into(), "related:artist".into()),
+        ];
+        for (i, track) in tracks.iter().enumerate() {
+            if self.path.is_some() && self.path.as_deref() == super::path_of(track) {
+                continue;
+            }
+            if self
+                .key
+                .zip(Key::parse(&track.key))
+                .is_some_and(|(a, b)| a.compatible(b))
+            {
+                append(&mut matches[0], i);
+            }
+            if self.bpm > 0. && (track.bpm / self.bpm - 1.).abs() <= 0.060001 {
+                append(&mut matches[1], i);
+            }
+            if !self.artist.is_empty() && self.artist == track.artist.trim().to_lowercase() {
+                append(&mut matches[2], i);
+            }
+        }
+        matches
+            .into_iter()
+            .filter(|n| matches!(&n.opens, Opens::Tracks(ids) if !ids.is_empty()))
+            .collect()
+    }
+}
+
 pub(super) fn groups(category: i32, tracks: &[Arc<Track>]) -> Vec<Node> {
     if category == 3 {
         return keys(tracks);

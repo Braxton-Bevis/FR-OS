@@ -75,11 +75,11 @@ PioneerDDJFLX10.padModeLights = {
     hotcueMode: 0x1B,
     keyboardMode: 0x69,
     padFX1Mode: 0x1E,
-    padFX2Mode: 0x6F,   // SHIFT + PAD FX lights the note SHIFT + SAMPLER sends
+    padFX2Mode: 0x6B,
     beatJumpMode: 0x20,
     beatLoopMode: 0x6D,
     samplerMode: 0x22,
-    keyShiftMode: 0x6B, // and the other way round
+    keyShiftMode: 0x6F,
 };
 
 // Store timer IDs
@@ -118,7 +118,7 @@ PioneerDDJFLX10.jogTicksPerTurn = 5760;
 // What one FLX10 tick is worth in the FLX4's 720-a-turn ticks.
 PioneerDDJFLX10.jogScale = 720 / PioneerDDJFLX10.jogTicksPerTurn;
 
-// Multiplier for fast seek through track using SHIFT+JOGWHEEL
+// Multiplier for fast seek through track using 4 BEAT JUMP + platter
 // openDJ: half of Mixxx's 150, which searched too fast; per FLX4 tick.
 PioneerDDJFLX10.fastSeekScale = 75;
 
@@ -181,7 +181,15 @@ PioneerDDJFLX10.init = function() {
         midi.sendShortMsg(0xB0 + PioneerDDJFLX10.deckIndex(group), 0x02, 0);
         engine.softTakeover(group, "rate", true);
     });
-    engine.softTakeover(PioneerDDJFLX10.beatFxSlot, "meta", true);
+    if (typeof PioneerDDJ1000 !== "undefined") {
+        engine.softTakeover(PioneerDDJFLX10.beatFxSlot, "meta", true);
+    } else {
+        const light = PioneerDDJFLX10.beatFxLights;
+        engine.makeConnection(PioneerDDJFLX10.beatFxSlot, "enabled", light);
+        engine.makeConnection(PioneerDDJFLX10.beatFxUnit, "enabled", light);
+        engine.makeConnection(PioneerDDJFLX10.beatFxUnit, "route", light);
+        light();
+    }
 
     const samplerCount = 16;
     if (engine.getValue("[App]", "num_samplers") < samplerCount) {
@@ -201,7 +209,29 @@ PioneerDDJFLX10.init = function() {
             for (let cue = 1; cue <= 16; ++cue) {
                 engine.makeConnection(group, "hotcue_" + cue + "_status", PioneerDDJFLX10.cueChanged);
             }
+            // The rekordbox default assigns the left pads slots 1–8 and
+            // the right pads 9–16. PAGE can switch either side.
+            engine.setValue(group, "sampler_page", PioneerDDJFLX10.deckIndex(group) & 1);
+            PioneerDDJFLX10.jumpPage[group] = 1;
+            engine.setValue(group, "pad_jump_page", 1);
             PioneerDDJFLX10.pageChanged(0, group);
+            engine.makeConnection(group, "track_loaded", PioneerDDJFLX10.padFxTrackChanged);
+            engine.makeConnection(group, "loop_enabled", PioneerDDJFLX10.loopPadLights);
+            engine.makeConnection(group, "beatloop_size", PioneerDDJFLX10.loopPadLights);
+            engine.setValue(group, "pad_keyboard_select", 0);
+            PioneerDDJFLX10.loopPadLights(0, group);
+            engine.setValue(group, "pad_fx_bank", 0);
+            engine.setValue(group, "pad_fx_touch", 0);
+            engine.makeConnection(group, "pad_fx_touch", PioneerDDJFLX10.padFxTouch);
+            const rack = "[EffectRack1_EffectUnit" + (PioneerDDJFLX10.deckIndex(group) + 6);
+            for (let i = 1; i <= 3; ++i) {
+                engine.makeConnection(rack + "_Effect" + i + "]", "enabled", function(on, slot) {
+                    if (!on) PioneerDDJFLX10.padFxSlotOff(group, slot);
+                });
+            }
+            engine.setValue(group, "pad_fx_held", 0);
+            PioneerDDJFLX10.padFxLights(group, 0, 0);
+            PioneerDDJFLX10.padFxLights(group, 2, 0);
         }
 
         PioneerDDJFLX10.setLoopButtonLights(PioneerDDJFLX10.deckStatus(group), 0x7F);
@@ -284,6 +314,23 @@ PioneerDDJFLX10.screenSysex = (function() {
     };
 })();
 PioneerDDJFLX10.screenKeepalive = 0;
+PioneerDDJFLX10.remaining = [false, false, false, false];
+
+// P13–P14 send a different SHIFT+PAGE note in each pad mode. HID can
+// change the global jog view. With MIDI only the documented per-deck
+// ELAPSED/REMAIN format is available, so change both its flag and clock.
+PioneerDDJFLX10.jogPage = function(channel, control, value, status) {
+    if (!value || (status & 0xF0) === 0x80) return;
+    const P = PioneerDDJFLX10;
+    if (P.screenKeepalive) {
+        const page = engine.getValue(P.screens, "page") || 1;
+        const previous = control >= 1 && control <= 8;
+        engine.setValue(P.screens, "page", 1 + (page + (previous ? 3 : 0)) % 5);
+    } else {
+        P.remaining[channel] = !P.remaining[channel];
+        midi.sendShortMsg(0x9F, 0x14 + channel, P.remaining[channel] ? 127 : 0);
+    }
+};
 
 PioneerDDJFLX10.screensRunning = function(value) {
     const sysex = PioneerDDJFLX10.screenSysex;
@@ -304,6 +351,9 @@ PioneerDDJFLX10.screensRunning = function(value) {
         engine.setValue(PioneerDDJFLX10.screens, "gate", engine.getValue(PioneerDDJFLX10.screens, "gate") + 1);
     } else {
         // Back to the MIDI displays: send all of them again.
+        PioneerDDJFLX10.remaining.forEach(function(remain, i) {
+            midi.sendShortMsg(0x9F, 0x14 + i, remain ? 127 : 0);
+        });
         PioneerDDJFLX10.jogDisplays = PioneerDDJFLX10.decks.map(function() { return [-1, -1, -1, -1, -1, -1, -1, -1]; });
     }
 };
@@ -362,7 +412,8 @@ PioneerDDJFLX10.jogDisplayUpdate = function() {
         if (loaded && point >= 0) {
             cue = PioneerDDJFLX10.degrees(point);
         }
-        const left = Math.max(0, Math.floor(loaded ? seconds : 0));
+        const clock = PioneerDDJFLX10.remaining[i] ? Math.ceil(duration - seconds) : Math.floor(seconds);
+        const left = loaded ? Math.max(0, clock) : 0;
         const now = [
             loaded ? PioneerDDJFLX10.degrees(seconds) : 0,
             cue,
@@ -467,7 +518,7 @@ PioneerDDJFLX10.syncLeaderLight = function(value, group) {
 
 // openDJ: the BEAT FX section drives openDJ's Beat FX unit, one effect
 // sent to deck 1, deck 2 or both, as in rekordbox:
-//   FX SELECT steps through the effects (SHIFT: backwards),
+//   FX SELECT sends one note per physical detent,
 //   BEAT < > halve and double its length (SHIFT: AUTO tempo, TAP tempo),
 //   LEVEL/DEPTH is the effect's depth (its meta knob),
 //   ON/OFF turns it on and off (SHIFT: release, letting the tail ring out).
@@ -478,40 +529,57 @@ PioneerDDJFLX10.shifted = function() {
     return PioneerDDJFLX10.shiftButtonDown.some(function(down) { return down; });
 };
 
-// The FLX10's BEAT FX has no lights of its own to follow the unit.
-
-PioneerDDJFLX10.beatFxLevelDepthRotate = function(_channel, _control, value) {
-    engine.setParameter(PioneerDDJFLX10.beatFxSlot, "meta", value / 0x7F);
+// F15. The FLX10 sends a 14-bit absolute position. The DDJ-1000's
+// separate mapping supplies only the coarse byte to this shared handler.
+PioneerDDJFLX10.beatFxLevelDepthRotate = function(_channel, control, value) {
+    if (typeof PioneerDDJ1000 !== "undefined") {
+        engine.setParameter(PioneerDDJFLX10.beatFxSlot, "meta", value / 127);
+        return;
+    }
+    const full = PioneerDDJFLX10.pair("[Master]", control, value);
+    if (full !== undefined) engine.setParameter(PioneerDDJFLX10.beatFxSlot, "meta", full / 16383);
 };
 
-// BEAT FX SELECT sends the position it lands on (notes 0x20 to 0x2D), here
-// to the nearest engine effect (loaded_effect: 1 Echo, 2 Reverb, 3 Filter,
-// 4 Flanger, 6 Phaser, 7 Gate, 8 Roll, 12 Spiral).
+// F13. Use the engine's stable loaded_effect IDs (not menu indices).
+// Shepard is an endless filter sweep. It approximates the rising/falling
+// effects, but cannot generate the two Mobius waveforms on silence.
 PioneerDDJFLX10.beatFxEffects = {
-    0x20: 1, // LOW CUT ECHO
+    0x20: 18, // LOW CUT ECHO → Filter Echo
     0x21: 1, // ECHO
-    0x22: 1, // MT DELAY
+    0x22: 27, // MT DELAY → Multi Tap
     0x23: 12, // SPIRAL
     0x24: 2, // REVERB
     0x25: 7, // TRANS
-    0x26: 4, // ENIGMA JET
+    0x26: 25, // ENIGMA JET → Shepard
     0x27: 4, // FLANGER
     0x28: 6, // PHASER
-    0x29: 3, // STRETCH
-    0x2A: 8, // SLIP ROLL
+    0x29: 24, // STRETCH
+    0x2A: 36, // SLIP ROLL
     0x2B: 8, // ROLL
-    0x2C: 6, // MOBIUS SAW
-    0x2D: 6, // MOBIUS TRI
+    0x2C: 25, // MOBIUS SAW → Shepard
+    0x2D: 25, // MOBIUS TRI → Shepard
 };
 
 PioneerDDJFLX10.beatFxSelect = function(_channel, control, value) {
     if (value === 0) { return; }
-    engine.setValue(PioneerDDJFLX10.beatFxSlot, "loaded_effect", PioneerDDJFLX10.beatFxEffects[control]);
+    const slot = PioneerDDJFLX10.beatFxSlot;
+    const id = PioneerDDJFLX10.beatFxEffects[control];
+    engine.setValue(slot, "loaded_effect", id);
+    // The tablet starts in Ping Pong, another preset of Echo. Turning
+    // SELECT to ECHO must also restore straight stereo feedback.
+    if (id === 1) engine.setValue(slot, "parameter3", 0);
 };
 
 // Halves (-1) or doubles (+1) the effect's length, within the effect's
 // own limits; effects without a length stay as they are.
 PioneerDDJFLX10.changeBeatFxBeats = function(direction) {
+    const slot = PioneerDDJFLX10.beatFxSlot;
+    // Reverb has no beat period. F11/F12 adjust its size (decay).
+    if (engine.getValue(slot, "loaded_effect") === 2 && typeof PioneerDDJ1000 === "undefined") {
+        const size = engine.getValue(slot, "parameter1");
+        engine.setValue(slot, "parameter1", Math.max(0.01, Math.min(1, size + direction * 0.05)));
+        return;
+    }
     const key = direction > 0 ? "beats_double" : "beats_halve";
     engine.setValue(PioneerDDJFLX10.beatFxSlot, key, 1);
     engine.setValue(PioneerDDJFLX10.beatFxSlot, key, 0);
@@ -542,24 +610,32 @@ PioneerDDJFLX10.beatFxRightPressed = function(_channel, _control, value) {
     }
 };
 
-PioneerDDJFLX10.beatFxOnOffPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
-
-    const toggleEnabled = !engine.getValue(PioneerDDJFLX10.beatFxSlot, "enabled");
-    engine.setValue(PioneerDDJFLX10.beatFxSlot, "enabled", toggleEnabled);
+// F16 sends a momentary press on 94 47. Some units also report absolute
+// state on 94 46. Keep this separate from the release effect (94 43).
+PioneerDDJFLX10.beatFxLights = function() {
+    const unit = PioneerDDJFLX10.beatFxUnit;
+    const on = engine.getValue(unit, "route") && engine.getValue(unit, "enabled") &&
+        engine.getValue(PioneerDDJFLX10.beatFxSlot, "enabled");
+    midi.sendShortMsg(0x94, 0x47, on ? 127 : 0);
 };
 
-// The FLX10 (like the DDJ-1000) keeps BEAT FX ON/OFF in the hardware: a
-// press sends the new state on 94 46 (7F on, 00 off) rather than 94 47,
-// and the app's state goes back on 94 46 to keep its light in step.
-PioneerDDJFLX10.beatFxStateChanged = function(_channel, _control, value) {
-    engine.setValue(PioneerDDJFLX10.beatFxSlot, "enabled", value > 0 ? 1 : 0);
+PioneerDDJFLX10.beatFxOnOffPressed = function(_channel, control, value, status) {
+    const unit = PioneerDDJFLX10.beatFxUnit;
+    const slot = PioneerDDJFLX10.beatFxSlot;
+    const pressed = value && (status & 0xF0) !== 0x80;
+    if (control === 0x47 && !pressed) return;
+    const wasOn = engine.getValue(unit, "enabled") && engine.getValue(slot, "enabled");
+    const on = engine.getValue(unit, "route") && (control === 0x46 ? pressed : !wasOn);
+    if (on) engine.setValue(unit, "enabled", 1);
+    engine.setValue(slot, "enabled", on ? 1 : 0);
 };
 
-PioneerDDJFLX10.beatFxOnOffShiftPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
-
-    PioneerDDJFLX10.pushBeatFxUnit("release");
+PioneerDDJFLX10.beatFxOnOffShiftPressed = function(_channel, _control, value, status) {
+    const pressed = value && (status & 0xF0) !== 0x80;
+    if (typeof PioneerDDJ1000 === "undefined") {
+        midi.sendShortMsg(0x94, 0x43, pressed ? 127 : 0);
+    }
+    if (pressed) PioneerDDJFLX10.pushBeatFxUnit("release");
 };
 
 // CH SELECT sends the position it lands on: CH1 to CH4 (notes 0x10 to
@@ -570,6 +646,11 @@ PioneerDDJFLX10.beatFxChannelSelect = function(_channel, control, value) {
 
     const route = control === 0x14 ? 6 : control >= 0x10 && control <= 0x13 ? control - 0x10 + 1 : 0;
     engine.setValue(PioneerDDJFLX10.beatFxUnit, "route", route);
+    // The engine cannot send Unit 5 to these buses. Don't leave it armed
+    // for the next time the selector passes through a live channel.
+    if (!route && typeof PioneerDDJ1000 === "undefined") {
+        engine.setValue(PioneerDDJFLX10.beatFxSlot, "enabled", 0);
+    }
 };
 
 // DECK 1/3 and 2/4: the FLX10 says which deck a side now plays with note 0x3C
@@ -587,6 +668,26 @@ PioneerDDJFLX10.deckSelected = function(channel, _control, value) {
         engine.setValue("[Skin]", "layout", PioneerDDJFLX10.fourDeckLayout);
     }
     engine.setValue("[Controller]", channel % 2 === 0 ? "deck3" : "deck4", upper ? 1 : 0);
+};
+
+// VIEW shares the live, touch-synchronised browser flag. A press and its
+// release can arrive between two display frames, so only the press toggles.
+PioneerDDJFLX10.viewPressed = function(_channel, control, value) {
+    if (!value) return;
+    if (control === 0x68 || control === 0x66) {
+        engine.setValue("[Library]", control === 0x68 ? "RelatedTracks" : "PlaylistPalette", 1);
+    } else {
+        const key = "maximize_library";
+        engine.setValue("[Master]", key, engine.getValue("[Master]", key) ? 0 : 1);
+    }
+};
+
+// The shifted encoder push has no assigned rekordbox load action. It can
+// move from the folder tree into a list, but must never replace a deck.
+PioneerDDJFLX10.enterPressed = function(_channel, _control, value) {
+    if (value && engine.getValue("[Library]", "focused_widget") < 2.5) {
+        engine.setValue("[Library]", "GoToItem", 1);
+    }
 };
 
 // BROWSE press: the FLX10 sends it as LOAD for the deck the side plays
@@ -607,27 +708,40 @@ PioneerDDJFLX10.browsePressed = function(_channel, _control, value, _status, gro
 // openDJ: the FLX10's own buttons
 //
 
-// SOUND COLOR FX: each picks the Color FX the COLOR knobs play; pressing
-// the lit one goes back to the filter. Numbers as in the engine's COLOR_FX
-// (1 Filter, 2 Space, 3 Dub Echo, 4 Noise, 5 Crush, 6 Pitch). With SHIFT
-// the buttons send 8 higher and do the same.
+// F1. COLOR knobs are dedicated to their channels. Apply each complete
+// hardware position immediately, with the center detent exactly dry.
+PioneerDDJFLX10.colorRotate = function(_channel, control, value, _status, group) {
+    const full = PioneerDDJFLX10.pair(group, control, value);
+    if (full === undefined) return;
+    const p = full === 8192 ? 0.5 : full / 16383;
+    engine.setParameter("[QuickEffectRack1_" + group + "]", "super1", p);
+};
+
+// F2–F7. Pressing the selected effect again cancels it across all four
+// decks. Preset 0 is bypass. FILTER is a real effect (preset 1).
 PioneerDDJFLX10.colorFxButtons = {0x00: 2, 0x01: 3, 0x02: 5, 0x03: 6, 0x04: 4, 0x05: 1};
 
-PioneerDDJFLX10.colorFxPressed = function(_channel, control, value) {
-    if (!value) { return; }
-    const preset = PioneerDDJFLX10.colorFxButtons[control >= 0x08 ? control - 0x08 : control];
+PioneerDDJFLX10.colorFxPressed = function(_channel, control, value, status) {
+    if (!value || (status & 0xF0) === 0x80) return;
+    const preset = PioneerDDJFLX10.colorFxButtons[control & 7];
     const current = engine.getValue("[QuickEffectRack1_[Channel1]]", "loaded_chain_preset");
-    const next = current === preset ? 1 : preset;
+    const legacy = typeof PioneerDDJ1000 !== "undefined";
+    const next = current === preset ? (legacy ? 1 : 0) : preset;
     PioneerDDJFLX10.decks.forEach(function(group) {
-        engine.setValue("[QuickEffectRack1_" + group + "]", "loaded_chain_preset", next);
+        const rack = "[QuickEffectRack1_" + group + "]";
+        engine.setValue(rack, "loaded_chain_preset", next);
+        if (!legacy && next) engine.setValue(rack, "enabled", 1);
     });
 };
 
 PioneerDDJFLX10.colorFxLights = function() {
     const current = engine.getValue("[QuickEffectRack1_[Channel1]]", "loaded_chain_preset");
+    const legacy = typeof PioneerDDJ1000 !== "undefined";
     Object.keys(PioneerDDJFLX10.colorFxButtons).forEach(function(control) {
         const preset = PioneerDDJFLX10.colorFxButtons[control];
-        midi.sendShortMsg(0x96, parseInt(control), preset === current && preset !== 1 ? 0x7F : 0x00);
+        const value = preset === current && !(legacy && preset === 1) ? 127 : 0;
+        midi.sendShortMsg(0x96, Number(control), value);
+        if (!legacy) midi.sendShortMsg(0x96, Number(control) + 8, value);
     });
 };
 
@@ -650,7 +764,7 @@ PioneerDDJFLX10.togglePartIso = function(_channel, control, value, status, group
     midi.sendShortMsg(status, control, on ? 127 : 0);
 };
 
-// M4–M6 and M20. The mapping forwards the individual CC bytes for
+// M4–M6, M20, F1 and F15. The mapping forwards individual CC bytes for
 // scripted rows. Pair them by deck and knob before applying a value.
 PioneerDDJFLX10.pair = function(group, control, value) {
     const key = control & 31;
@@ -729,6 +843,26 @@ PioneerDDJFLX10.activePartLights = function(group) {
     });
 };
 
+// D20. Only momentary SLIP REVERSE has the eight-beat limit.
+// Use the deck's playing BPM at press time. Without a grid, release
+// still ends the roll. The shifted REVERSE latch stays independent.
+PioneerDDJFLX10.reverseTimers = {};
+PioneerDDJFLX10.slipReverse = function(_channel, _control, value, _status, group) {
+    const timers = PioneerDDJFLX10.reverseTimers;
+    if (timers[group] !== undefined) {
+        engine.stopTimer(timers[group]);
+        delete timers[group];
+    }
+    engine.setValue(group, "reverseroll", value ? 1 : 0);
+    const bpm = engine.getValue(group, "bpm");
+    if (value && bpm > 0) {
+        timers[group] = engine.beginTimer(8 * 60000 / bpm, function() {
+            delete timers[group];
+            engine.setValue(group, "reverseroll", 0);
+        }, true);
+    }
+};
+
 // 4 BEAT JUMP < >.
 PioneerDDJFLX10.beatJump = function(beats) {
     return function(_channel, _control, value, _status, group) {
@@ -804,6 +938,18 @@ PioneerDDJFLX10.toggleLoopAdjustIn = function(channel, _control, value, _status,
     PioneerDDJFLX10.loopAdjustOut[channel] = false;
 };
 
+PioneerDDJFLX10.shiftOut = function(channel, control, value, status, group) {
+    // D15. Always release RELOOP, even if the engine enabled the loop
+    // between the two MIDI packets. Trimming starts on a fresh press.
+    if (!value) {
+        engine.setValue(group, "reloop_toggle", 0);
+    } else if (engine.getValue(group, "loop_enabled")) {
+        PioneerDDJFLX10.toggleLoopAdjustOut(channel, control, value, status, group);
+    } else if (engine.getValue(group, "loop_end_position") > engine.getValue(group, "loop_start_position")) {
+        engine.setValue(group, "reloop_toggle", 1);
+    }
+};
+
 PioneerDDJFLX10.toggleLoopAdjustOut = function(channel, _control, value, _status, group) {
     if (value === 0 || engine.getValue(group, "loop_enabled") === 0) {
         return;
@@ -812,10 +958,10 @@ PioneerDDJFLX10.toggleLoopAdjustOut = function(channel, _control, value, _status
     PioneerDDJFLX10.loopAdjustIn[channel] = false;
 };
 
-// Two signals are sent here so that the light stays lit/unlit in its shift state too
+// The FLX10's shifted light follows Active Loop separately in the mapping.
 PioneerDDJFLX10.setReloopLight = function(status, value) {
     midi.sendShortMsg(status, 0x14, value);
-    midi.sendShortMsg(status, 0x50, value);
+    if (typeof PioneerDDJ1000 !== "undefined") midi.sendShortMsg(status, 0x50, value);
 };
 
 
@@ -970,10 +1116,33 @@ PioneerDDJFLX10.jogTurn = function(channel, control, value, _status, group) {
 };
 
 
+// D3. The FLX10 sends distinct messages for shifted top and rim, even
+// when the SHIFT key itself arrives later. Accumulate motion until the
+// engine consumes the request. Edit the grid's original BPM at any tempo.
+PioneerDDJFLX10.gridTurn = function(_channel, control, value, _status, group) {
+    const ticks = value - 64;
+    if (!ticks || !engine.getValue(group, "track_loaded") || engine.getValue(group, "bpmlock")) return;
+    if (control === 0x26) {
+        const pending = engine.getValue(group, "beats_translate_by");
+        engine.setValue(group, "beats_translate_by", pending + ticks * PioneerDDJFLX10.loopTickSeconds);
+    } else if (control === 0x1F) {
+        const speed = engine.getValue(group, "speed");
+        if (!(speed > 0)) return;
+        const bpm = engine.getValue(group, "beats_set_bpm") || engine.getValue(group, "bpm") / speed;
+        if (bpm >= 20 && bpm <= 300) {
+            engine.setValue(group, "beats_set_bpm", Math.max(20, Math.min(300, bpm + ticks * 0.001)));
+        }
+    }
+};
+
+PioneerDDJFLX10.gridTouch = function(channel) {
+    // A normal touch may have preceded SHIFT. End that scratch, and
+    // never start a new one from a shifted touch or release.
+    if (engine.isScratching(channel + 1)) engine.scratchDisable(channel + 1);
+};
+
 PioneerDDJFLX10.jogSearch = function(_channel, _control, value, _status, group) {
     const newVal = (value - 64) * PioneerDDJFLX10.jogScale * PioneerDDJFLX10.fastSeekScale;
-    // openDJ: SHIFT + turn moves the position (jog_search); plain jog bends
-    // the speed as in Mixxx.
     engine.setValue(group, "jog_search", newVal);
 };
 
@@ -999,7 +1168,11 @@ PioneerDDJFLX10.jogTouch = function(channel, _control, value) {
 
 PioneerDDJFLX10.shiftPressed = function(channel, _control, value, _status, _group) {
     const wasShifted = PioneerDDJFLX10.shifted();
-    PioneerDDJFLX10.shiftButtonDown[channel] = value === 0x7F;
+    // One SHIFT key per side. DECK SELECT can change the channel
+    // between that physical key's press and release.
+    const held = value > 0 && (_status & 0xF0) !== 0x80;
+    PioneerDDJFLX10.shiftButtonDown[channel] = held;
+    if (typeof PioneerDDJ1000 === "undefined") PioneerDDJFLX10.shiftButtonDown[channel ^ 2] = held;
     if (wasShifted !== PioneerDDJFLX10.shifted()) {
         PioneerDDJFLX10.crossStarts = {};
         PioneerDDJFLX10.crossPosition = engine.getValue("[Master]", "crossfader");
@@ -1071,7 +1244,7 @@ PioneerDDJFLX10.jumpUnit = function(group) {
 };
 
 PioneerDDJFLX10.beatjumpPadPressed = function(_channel, control, value, _status, group) {
-    if (!value) return;
+    if (!value || (_status & 0xF0) === 0x80) return;
     const size = PioneerDDJFLX10.jumpUnit(group) * (1 << ((control & 7) >> 1));
     engine.setValue(group, "beatjump_size", size);
     engine.setValue(group, "beatjump", (control & 1) ? size : -size);
@@ -1079,17 +1252,27 @@ PioneerDDJFLX10.beatjumpPadPressed = function(_channel, control, value, _status,
 
 PioneerDDJFLX10.changeJumpPage = function(factor) {
     return function(_channel, _control, value, _status, group) {
-        if (!value) return;
+        if (!value || (_status & 0xF0) === 0x80) return;
+        if (PioneerDDJFLX10.padFallback[group] === 2) {
+            PioneerDDJFLX10.secondaryPage(_channel, factor > 1 ? 0x32 : 0x2A, value, _status, group);
+            return;
+        }
         const size = PioneerDDJFLX10.jumpUnit(group) * factor;
         if (size < 1 / 16 || size > 16) return;
         PioneerDDJFLX10.jumpPage[group] = size;
         engine.setValue(group, "beatjump_size", size);
         if (typeof PioneerDDJ1000 === "undefined") {
-            const status = PioneerDDJFLX10.deckStatus(group);
-            midi.sendShortMsg(status, 0x26, size > 1 / 16 ? 127 : 0);
-            midi.sendShortMsg(status, 0x2E, size < 16 ? 127 : 0);
+            engine.setValue(group, "pad_jump_page", size < 1 ? 0 : size > 1 ? 2 : 1);
+            engine.setValue(group, "pad_tab", 2);
+            PioneerDDJFLX10.jumpLights(group);
         }
     };
+};
+PioneerDDJFLX10.jumpLights = function(group) {
+    const size = PioneerDDJFLX10.jumpUnit(group);
+    const status = PioneerDDJFLX10.deckStatus(group);
+    midi.sendShortMsg(status, 0x26, size > 1 / 16 ? 127 : 0);
+    midi.sendShortMsg(status, 0x2E, size < 16 ? 127 : 0);
 };
 PioneerDDJFLX10.increaseBeatjumpSizes = PioneerDDJFLX10.changeJumpPage(16);
 PioneerDDJFLX10.decreaseBeatjumpSizes = PioneerDDJFLX10.changeJumpPage(1 / 16);
@@ -1135,9 +1318,14 @@ PioneerDDJFLX10.samplerPlayOutputCallbackFunction = function(_value, _group, _co
 
 // DDJ-FLX10 MIDI list P13/P14. Page selection belongs to each deck.
 PioneerDDJFLX10.page = function(_channel, control, value, _status, group) {
-    if (!value) return;
+    if (!value || (_status & 0xF0) === 0x80) return;
     const sampler = control === 0x27 || control === 0x2F;
+    if (PioneerDDJFLX10.padFallback[group] === (sampler ? 3 : 0)) {
+        PioneerDDJFLX10.secondaryPage(_channel, control + 4, value, _status, group);
+        return;
+    }
     engine.setValue(group, sampler ? "sampler_page" : "hotcue_page", control >= 0x2C ? 1 : 0);
+    engine.setValue(group, "pad_tab", sampler ? 3 : 0);
     PioneerDDJFLX10.pageChanged(0, group);
 };
 
@@ -1173,7 +1361,7 @@ PioneerDDJFLX10.routeBankNotes = function(group) {
     const samples = engine.getValue(group, "sampler_page");
     for (let pad = 0; pad < 8; ++pad) {
         for (let ch = first; ch <= first + 1; ++ch) {
-            const id = ch + ":" + pad;
+            const id = group + ":" + pad;
             midi.routeNote(ch, 0x08 + pad, cues || PioneerDDJFLX10.heldCues[id] ? pad : 0x08 + pad);
             midi.routeNote(ch, 0x38 + pad, samples || PioneerDDJFLX10.heldSamples[id] ? 0x30 + pad : 0x38 + pad);
         }
@@ -1185,7 +1373,8 @@ PioneerDDJFLX10.heldCues = {};
 PioneerDDJFLX10.heldSamples = {};
 PioneerDDJFLX10.hotCue = function(_channel, control, value, status, group) {
     const pad = control & 7;
-    const id = (status & 15) + ":" + pad;
+    const id = group + ":" + pad;
+    if ((status & 0xF0) === 0x80) value = 0;
     if (value) {
         if (PioneerDDJFLX10.heldCues[id]) return;
         const n = (engine.getValue(group, "hotcue_page") ? 8 : 0) + pad + 1;
@@ -1228,12 +1417,20 @@ PioneerDDJFLX10.routePads = function(group) {
     const first = PioneerDDJFLX10.padStatus(group) & 0x0F;
     const channels = [first, first + 1];
     for (let tab = 0; tab < 8; ++tab) {
-        const panel = engine.getValue(group, "pad_slot_" + (tab + 1));
+        const target = PioneerDDJFLX10.padFallback[group] === tab ? tab + 4 : tab;
+        const panel = engine.getValue(group, "pad_slot_" + (target + 1));
         const to = PioneerDDJFLX10.panelNotes[panel];
         for (let pad = 0; pad < 8; ++pad) {
             const from = PioneerDDJFLX10.padModeNotes[tab] + pad;
             channels.forEach(function(channel) {
-                midi.routeNote(channel, from, to === undefined ? from : to + pad);
+                const dest = to === undefined ? from : to + pad;
+                midi.routeNote(channel, from, dest);
+                // P1–P8 add 8 on the second hardware page. Route once to the
+                // panel's canonical note so PAGE 2 never hits FREEZE or ROLL.
+                // HOT CUE and SAMPLER have their own held-note routing.
+                if (typeof PioneerDDJ1000 === "undefined" && tab !== 0 && tab !== 3) {
+                    midi.routeNote(channel, from + 8, dest);
+                }
             });
         }
     }
@@ -1259,36 +1456,154 @@ PioneerDDJFLX10.padMode = {"[Channel1]": 0x1B, "[Channel2]": 0x1B, "[Channel3]":
 // (see stemPads), and back.
 PioneerDDJFLX10.keyboardStems = {"[Channel1]": false, "[Channel2]": false, "[Channel3]": false, "[Channel4]": false};
 
-PioneerDDJFLX10.padModeKeyPressed = function(channel, control, value, _status, _group) {
+// The FLX10's P13/P14 keys send distinct notes in each mode. Keyboard
+// and Key Shift expose the two pages around the root note. FR-AZ's
+// pitch range is ±6, and the loop engine bottoms out at 1/32 beat.
+PioneerDDJFLX10.loopPadBeats = [
+    [1/32, 1/32, 1/16, 1/8, 1/4, 1/2, 1, 2],
+    [4, 8, 16, 32, 64, 128, 256, 512],
+];
+PioneerDDJFLX10.pitchPages = [
+    [4, 5, 6, 6, 0, 1, 2, 3],
+    [-4, -3, -2, -1, -6, -6, -6, -5],
+];
+PioneerDDJFLX10.pageControl = {4: "pad_keyboard_page", 6: "pad_loop_page", 7: "pad_key_page"};
+PioneerDDJFLX10.secondaryPage = function(_channel, control, value, status, group) {
+    if (!value || (status & 0xF0) === 0x80) return;
+    const tab = (control - 0x24) & 7;
+    engine.setValue(group, PioneerDDJFLX10.pageControl[tab], control >= 0x2C ? 1 : 0);
+    engine.setValue(group, "pad_tab", tab);
+    PioneerDDJFLX10.secondaryLights(group, tab);
+};
+
+PioneerDDJFLX10.secondaryLights = function(group, tab) {
+    const page = engine.getValue(group, PioneerDDJFLX10.pageControl[tab]);
+    const deck = PioneerDDJFLX10.deckStatus(group);
+    midi.sendShortMsg(deck, 0x24 + tab, page ? 127 : 0);
+    midi.sendShortMsg(deck, 0x2C + tab, page ? 0 : 127);
+    if (tab === 6) PioneerDDJFLX10.loopPadLights(0, group);
+    else if (tab === 4) PioneerDDJFLX10.keyboardLights(group);
+    else PioneerDDJFLX10.keyPadLights(group, false);
+};
+
+PioneerDDJFLX10.loopPadLights = function(_value, group) {
+    const size = engine.getValue(group, "loop_enabled") ? engine.getValue(group, "beatloop_size") : 0;
+    const page = engine.getValue(group, "pad_loop_page");
+    const pads = PioneerDDJFLX10.padStatus(group);
+    PioneerDDJFLX10.loopPadBeats[page].forEach(function(beats, i) {
+        const light = beats === size ? PioneerDDJFLX10.color.orange : 0;
+        midi.sendShortMsg(pads, 0x60 + i, light);
+        midi.sendShortMsg(pads + 1, 0x60 + i, light);
+    });
+};
+
+// The audio engine counts both edges even when MIDI arrives faster
+// than one audio block. A held pad can't leave an action stuck on.
+PioneerDDJFLX10.padTrigger = function(group, key) {
+    engine.setValue(group, key, 1);
+    engine.setValue(group, key, 0);
+};
+
+PioneerDDJFLX10.loopPadPressed = function(_channel, control, value, status, group) {
+    if (!value || (status & 0xF0) === 0x80) return;
+    const page = engine.getValue(group, "pad_loop_page");
+    const beats = PioneerDDJFLX10.loopPadBeats[page][control & 7];
+    const current = engine.getValue(group, "beatloop_size");
+    if (!engine.getValue(group, "loop_enabled") || current === beats) {
+        engine.setValue(group, "beatloop_size", beats);
+        PioneerDDJFLX10.padTrigger(group, "beatloop_activate");
+    } else if (beats >= 1/16 && beats <= 64) {
+        PioneerDDJFLX10.padTrigger(group, "beatloop_" + beats + "_toggle");
+    } else {
+        // Sizes outside the fixed beatloop_N controls still need to
+        // preserve the playing loop's start when switching lengths.
+        const halve = beats < 1/16;
+        engine.setValue(group, "beatloop_size", halve ? beats * 2 : beats / 2);
+        PioneerDDJFLX10.padTrigger(group, halve ? "loop_halve" : "loop_double");
+    }
+};
+
+PioneerDDJFLX10.keyPadLights = function(group, keyboard) {
+    const status = PioneerDDJFLX10.padStatus(group);
+    const page = engine.getValue(group, keyboard ? "pad_keyboard_page" : "pad_key_page");
+    const select = keyboard && engine.getValue(group, "pad_keyboard_select");
+    const focus = engine.getValue(group, "hotcue_focus");
+    const pitch = engine.getValue(group, "pitch_adjust");
+    const start = keyboard ? 0x40 : 0x70;
+    const base = engine.getValue(group, "hotcue_page") ? 8 : 0;
+    const colour = keyboard && focus > 0 ? PioneerDDJFLX10.hotcueColors[(focus - 1) & 7] : 127;
+    PioneerDDJFLX10.pitchPages[page].forEach(function(shift, i) {
+        let light = Math.abs(shift - pitch) < 0.01 ? colour : 0;
+        if (select) {
+            light = engine.getValue(group, "hotcue_" + (base + i + 1) + "_status")
+                ? PioneerDDJFLX10.hotcueColors[i] : 0;
+        }
+        midi.sendShortMsg(status, start + i, light);
+        midi.sendShortMsg(status + 1, start + i, light);
+    });
+};
+
+PioneerDDJFLX10.keyPad = function(group, pad, keyboard) {
+    if (keyboard && engine.getValue(group, "pad_keyboard_select")) {
+        const cue = (engine.getValue(group, "hotcue_page") ? 8 : 0) + pad + 1;
+        if (!engine.getValue(group, "hotcue_" + cue + "_status")) {
+            PioneerDDJFLX10.padTrigger(group, "hotcue_" + cue + "_activate");
+        }
+        engine.setValue(group, "hotcue_focus", cue);
+        engine.setValue(group, "pad_keyboard_select", 0);
+        PioneerDDJFLX10.keyPadLights(group, true);
+        return;
+    }
+    const page = engine.getValue(group, keyboard ? "pad_keyboard_page" : "pad_key_page");
+    engine.setValue(group, "pitch_adjust", PioneerDDJFLX10.pitchPages[page][pad]);
+    if (keyboard) {
+        const cue = engine.getValue(group, "hotcue_focus");
+        const key = cue > 0 && engine.getValue(group, "hotcue_" + cue + "_status")
+            ? "hotcue_" + cue + "_gotoandplay" : "cue_gotoandplay";
+        PioneerDDJFLX10.padTrigger(group, key);
+    }
+};
+
+PioneerDDJFLX10.padFallback = {};
+PioneerDDJFLX10.padModeKeyPressed = function(channel, control, value, messageStatus, _group) {
+    if (!value || (messageStatus & 0xF0) === 0x80) return;
     const group = PioneerDDJFLX10.decks[channel];
     const status = 0x90 + channel;
-
-    if (value && control in PioneerDDJFLX10.padTabForMode) {
-        const again = PioneerDDJFLX10.padMode[group] === control;
-        const tab = PioneerDDJFLX10.padTabForMode[control];
-        PioneerDDJFLX10.padMode[group] = control;
-        engine.setValue(group, "pad_tab", tab);
-        // KEYBOARD again swaps its tab between keyboard and stems.
-        const slot = "pad_slot_" + (tab + 1);
-        const panel = engine.getValue(group, slot);
-        if (control === 0x69 && again && (panel === 7 || panel === 4)) {
-            engine.setValue(group, slot, panel === 7 ? 4 : 7);
-        }
-        PioneerDDJFLX10.routePads(group);
+    const flx = typeof PioneerDDJ1000 === "undefined";
+    const ordinary = PioneerDDJFLX10.padTabForMode[control];
+    if (ordinary === undefined) return;
+    // The FLX10 normally sends dedicated shifted mode notes. Some MIDI
+    // paths forward SHIFT + the ordinary key instead. Only that side's
+    // SHIFT may cause the fallback; explicit shifted notes work on their own.
+    const fallback = flx && ordinary < 4 && PioneerDDJFLX10.shiftButtonDown[channel];
+    PioneerDDJFLX10.padFallback[group] = fallback ? ordinary : -1;
+    if (fallback) control = [0x69, 0x6B, 0x6D, 0x6F][ordinary];
+    const again = PioneerDDJFLX10.padMode[group] === control;
+    const tab = PioneerDDJFLX10.padTabForMode[control];
+    if (flx && !again) PioneerDDJFLX10.padFxReset(group);
+    PioneerDDJFLX10.padMode[group] = control;
+    if (flx && (tab === 1 || tab === 5)) PioneerDDJFLX10.showPadFx(group, tab === 5);
+    engine.setValue(group, "pad_tab", tab);
+    // KEYBOARD again swaps its tab between keyboard and stems.
+    const slot = "pad_slot_" + (tab + 1);
+    const panel = engine.getValue(group, slot);
+    if (control === 0x69 && again && (panel === 7 || panel === 4)) {
+        engine.setValue(group, slot, panel === 7 ? 4 : 7);
     }
-    // openDJ: only the chosen mode stays lit.
-    if (value) {
-        Object.keys(PioneerDDJFLX10.padModeLights).forEach(function(mode) {
-            midi.sendShortMsg(status, PioneerDDJFLX10.padModeLights[mode], 0x00);
-        });
+    PioneerDDJFLX10.routePads(group);
+    if (flx) {
+        const select = tab === 4 && !PioneerDDJFLX10.keyboardStems[group];
+        engine.setValue(group, "pad_keyboard_select", select ? 1 : 0);
+        if (tab in PioneerDDJFLX10.pageControl) PioneerDDJFLX10.secondaryLights(group, tab);
+        if (tab === 2) PioneerDDJFLX10.jumpLights(group);
     }
-    const light = {
-        0x1B: "hotcueMode", 0x69: "keyboardMode", 0x1E: "padFX1Mode", 0x6B: "padFX2Mode",
-        0x20: "beatJumpMode", 0x6D: "beatLoopMode", 0x22: "samplerMode", 0x6F: "keyShiftMode",
-    }[control];
-    if (light) {
-        midi.sendShortMsg(status, PioneerDDJFLX10.padModeLights[light], 0x7F);
-    }
+    // P9–P12 use the same notes for MIDI-IN and MIDI-OUT on the FLX10.
+    // A delayed release from the previous mode must not relight that key.
+    Object.keys(PioneerDDJFLX10.padModeLights).forEach(function(mode) {
+        midi.sendShortMsg(status, PioneerDDJFLX10.padModeLights[mode], 0);
+    });
+    if (!flx && (control === 0x6B || control === 0x6F)) control ^= 4;
+    midi.sendShortMsg(status, control, 127);
 };
 
 //
@@ -1301,6 +1616,10 @@ PioneerDDJFLX10.keyboardSemitones = [0, 1, 2, 3, -4, -3, -2, -1];
 PioneerDDJFLX10.keyboardPadPressed = function(channel, control, value, status, group) {
     if (PioneerDDJFLX10.keyboardStems[group]) {
         PioneerDDJFLX10.stemMutePadPressed(channel, control, value, status, group);
+        return;
+    }
+    if (typeof PioneerDDJ1000 === "undefined") {
+        if (value && (status & 0xF0) !== 0x80) PioneerDDJFLX10.keyPad(group, control & 7, true);
         return;
     }
     const pad = control - PioneerDDJFLX10.stemMutePadsFirstControl + 1;
@@ -1323,6 +1642,7 @@ PioneerDDJFLX10.keyboardLights = function(group) {
         PioneerDDJFLX10.stemCountChanged(0, group, "keyboard");
         return;
     }
+    if (typeof PioneerDDJ1000 === "undefined") return PioneerDDJFLX10.keyPadLights(group, true);
     const pitch = engine.getValue(group, "pitch_adjust");
     // openDJ: in the colour of the hot cue the keys play, as on screen.
     const focus = engine.getValue(group, "hotcue_focus");
@@ -1340,49 +1660,184 @@ PioneerDDJFLX10.keyboardLights = function(group) {
 // openDJ: PAD FX1 and PAD FX2
 //
 
-// What each pad holds on, as on the deck's screen (deck.slint's pad-fx and
-// pad-fx2): a loaded_effect (1 Echo, 2 Reverb, 3 Filter, 4 Flanger,
-// 5 Bitcrusher, 6 Phaser, 7 Gate, 8 Roll, 9 Echo Out, 10 Brake, 11 Noise,
-// 12 Spiral) and where the meta knob sits.
-PioneerDDJFLX10.padFx = {
-    0x10: [1, 0.6], 0x11: [2, 0.7], 0x12: [3, 0.2], 0x13: [3, 0.8],
-    0x14: [4, 0.7], 0x15: [6, 0.7], 0x16: [5, 0.7], 0x17: [1, 1.0],
-    0x50: [8, 0.5], 0x51: [7, 0.5], 0x52: [9, 0.6], 0x53: [10, 0.5],
-    0x54: [11, 0.7], 0x55: [12, 0.7], 0x56: [7, 0.9], 0x57: [2, 1.0],
+// P9–P14 in the FLX10 MIDI list. The controller has two hardware pages
+// per FX mode. The actual effects are FR-AZ presets, ordered by pad.
+PioneerDDJFLX10.padFxBanks = [
+    [[1, .6], [2, .7], [3, .2], [3, .8], [4, .7], [6, .7], [5, .7], [1, 1]],
+    [[39, .72], [14, .65], [18, .6], [19, .65], [13, .45], [16, .7], [27, .6], [34, .8]],
+    [[8, .5], [7, .5], [9, .6], [10, .5], [11, .7], [12, .7], [7, .9], [2, 1]],
+    [[36, .5], [17, .6], [26, .6], [35, .65], [38, .55], [37, .6], [30, .7], [31, .7]],
+];
+PioneerDDJFLX10.padFxPages = {};
+PioneerDDJFLX10.padFxHolds = {};
+PioneerDDJFLX10.padFxBank = function(group, second) {
+    return (second ? 2 : 0) + (PioneerDDJFLX10.padFxPages[group + (second ? 2 : 1)] || 0);
 };
 
-// Holding a pad puts its effect on the deck through the deck's pad FX unit
-// (units 6 to 9 for decks 1 to 4); letting go turns it off.
-PioneerDDJFLX10.padFxPressed = function(_channel, control, value, status, group) {
-    const fx = PioneerDDJFLX10.padFx[control];
-    if (fx === undefined) {
-        return;
+// Colour both MIDI channels so the lights stay on across SHIFT changes.
+// The host mirrors these notes to their PAGE 2 counterparts via routeNote.
+PioneerDDJFLX10.padFxLights = function(group, bank, mask) {
+    const status = PioneerDDJFLX10.padStatus(group);
+    const start = bank < 2 ? 0x10 : 0x50;
+    const colour = [9, 21, 61, 37][bank];
+    for (let i = 0; i < 8; ++i) {
+        const light = (mask & (1 << i)) ? 127 : colour;
+        midi.sendShortMsg(status, start + i, light);
+        midi.sendShortMsg(status + 1, start + i, light);
     }
+};
+
+PioneerDDJFLX10.padFxReset = function(group) {
+    const holds = PioneerDDJFLX10.padFxHolds[group] || [];
+    PioneerDDJFLX10.padFxHolds[group] = [];
+    holds.forEach(function(hold) {
+        if (hold) engine.setValue(hold.slot, "enabled", 0);
+    });
+    engine.setValue(group, "pad_fx_touch", 0);
+    engine.setValue(group, "pad_fx_held", 0);
+    if (holds.length) {
+        PioneerDDJFLX10.padFxLights(group, engine.getValue(group, "pad_fx_bank"), 0);
+    }
+};
+
+PioneerDDJFLX10.padFxTrackChanged = function(_value, group) {
+    PioneerDDJFLX10.padFxReset(group);
+};
+
+PioneerDDJFLX10.showPadFx = function(group, second) {
+    const bank = PioneerDDJFLX10.padFxBank(group, second);
+    const prev = second ? 0x29 : 0x25;
+    const status = PioneerDDJFLX10.deckStatus(group);
+    if (bank !== engine.getValue(group, "pad_fx_bank")) {
+        PioneerDDJFLX10.padFxReset(group);
+        engine.setValue(group, "pad_fx_bank", bank);
+    }
+    midi.sendShortMsg(status, prev, (bank & 1) ? 127 : 0);
+    midi.sendShortMsg(status, prev + 8, (bank & 1) ? 0 : 127);
+    PioneerDDJFLX10.padFxLights(group, bank, engine.getValue(group, "pad_fx_held"));
+};
+
+PioneerDDJFLX10.padFxPage = function(channel, control, value, status, group) {
+    if (!value || (status & 0xF0) === 0x80) return;
+    const second = control === 0x29 || control === 0x31 || PioneerDDJFLX10.padFallback[group] === 1;
+    PioneerDDJFLX10.padFxPages[group + (second ? 2 : 1)] = control >= 0x2C ? 1 : 0;
+    const mode = second ? 0x6B : 0x1E;
+    if (PioneerDDJFLX10.padMode[group] !== mode) {
+        PioneerDDJFLX10.padModeKeyPressed(channel, mode, value, status, group);
+    } else {
+        PioneerDDJFLX10.showPadFx(group, second);
+        engine.setValue(group, "pad_tab", second ? 5 : 1);
+    }
+};
+
+PioneerDDJFLX10.publishPadFx = function(group) {
+    const holds = PioneerDDJFLX10.padFxHolds[group] || [];
+    let mask = 0;
+    holds.forEach(function(hold, i) { if (hold) mask |= 1 << i; });
+    engine.setValue(group, "pad_fx_held", mask);
+    PioneerDDJFLX10.padFxLights(group, engine.getValue(group, "pad_fx_bank"), mask);
+};
+
+// Loading a new track can disable all slots without changing track_loaded.
+PioneerDDJFLX10.padFxSlotOff = function(group, slot) {
+    const holds = PioneerDDJFLX10.padFxHolds[group] || [];
+    holds.forEach(function(hold, i) {
+        if (!hold || hold.slot !== slot || engine.getValue(slot, "enabled")) return;
+        holds[i] = null;
+        if (hold.touch) engine.setValue(group, "pad_fx_touch", 0);
+        PioneerDDJFLX10.publishPadFx(group);
+    });
+};
+
+// The phone sends one held pad at a time, encoded 1–32, or 0 on release.
+// MIDI and touch share the same effect if both hold one physical pad.
+PioneerDDJFLX10.padFxTouch = function(value, group) {
+    const bank = engine.getValue(group, "pad_fx_bank");
+    const start = bank < 2 ? 0x10 : 0x50;
+    const active = PioneerDDJFLX10.padMode[group] === (bank < 2 ? 0x1E : 0x6B);
+    const code = value - 1;
+    const valid = active && value >= 1 && value <= 32 && (code >> 3) === bank;
+    const holds = PioneerDDJFLX10.padFxHolds[group] || [];
+    holds.forEach(function(hold, pad) {
+        if (hold && hold.touch && (!valid || (code & 7) !== pad)) {
+            PioneerDDJFLX10.padFxPressed(0, start + pad, 0, 0x90, group, true);
+        }
+    });
+    if (valid) {
+        PioneerDDJFLX10.padFxPressed(0, start + (code & 7), 127, 0x90, group, true);
+    } else if (value) {
+        engine.setValue(group, "pad_fx_touch", 0);
+    }
+};
+
+// Each occupied pad owns one of three slots until its last holder lets go,
+// even when SHIFT changes the incoming MIDI channel.
+PioneerDDJFLX10.padFxPressed = function(_channel, control, value, status, group, touch) {
+    const pad = control & 7;
+    const second = control >= 0x50;
+    const bank = PioneerDDJFLX10.padFxBank(group, second);
+    const pressed = value > 0 && (status & 0xF0) !== 0x80;
     const deck = PioneerDDJFLX10.deckIndex(group) + 1;
-    const unit = "[EffectRack1_EffectUnit" + (deck + 5) + "]";
-    const slot = "[EffectRack1_EffectUnit" + (deck + 5) + "_Effect1]";
-    if (value === 0x7F) {
+    const rack = "[EffectRack1_EffectUnit" + (deck + 5);
+    const unit = rack + "]";
+    const ddj1000 = typeof PioneerDDJ1000 !== "undefined";
+    if (!ddj1000 && bank !== engine.getValue(group, "pad_fx_bank")) {
+        if (!pressed) return;
+        PioneerDDJFLX10.showPadFx(group, second);
+        engine.setValue(group, "pad_tab", second ? 5 : 1);
+    }
+    const holds = PioneerDDJFLX10.padFxHolds[group] || [];
+    const owner = touch ? "touch" : "midi";
+    if (pressed) {
+        if (holds[pad]) {
+            holds[pad][owner] = true;
+            return;
+        }
+        let slot;
+        for (let i = 1; i <= 3; ++i) {
+            const candidate = rack + "_Effect" + i + "]";
+            if (!engine.getValue(candidate, "enabled") &&
+                    !holds.some(function(h) { return h && h.slot === candidate; })) {
+                slot = candidate;
+                break;
+            }
+        }
+        if (!slot) return;
+        holds[pad] = {slot: slot, midi: !touch, touch: !!touch};
+        PioneerDDJFLX10.padFxHolds[group] = holds;
+        const fx = PioneerDDJFLX10.padFxBanks[bank][pad];
         engine.setValue(slot, "loaded_effect", fx[0]);
         engine.setValue(slot, "meta", fx[1]);
         engine.setValue(unit, "mix", 1);
         engine.setValue(unit, "enabled", 1);
-        engine.setValue(unit, "group_[Channel" + deck + "]_enable", 1);
+        engine.setValue(unit, "group_" + group + "_enable", 1);
         engine.setValue(slot, "enabled", 1);
     } else {
-        engine.setValue(slot, "enabled", 0);
+        const hold = holds[pad];
+        if (!hold || !hold[owner]) return;
+        hold[owner] = false;
+        if (hold.midi || hold.touch) return;
+        holds[pad] = null;
+        engine.setValue(hold.slot, "enabled", 0);
     }
-    midi.sendShortMsg(status, control, value === 0x7F ? 0x7F : 0x00);
+    if (ddj1000) {
+        midi.sendShortMsg(status, control, pressed ? 127 : 0);
+        return;
+    }
+    PioneerDDJFLX10.publishPadFx(group);
 };
 
 PioneerDDJFLX10.samplerPadPressed = function(_channel, control, value, status, mapped) {
-    const id = (status & 15) + ":" + (control & 7);
     const deck = PioneerDDJFLX10.decks[Math.floor(((status & 15) - 7) / 2)];
+    const id = deck + ":" + (control & 7);
+    if ((status & 0xF0) === 0x80) value = 0;
     if (value) {
+        if (PioneerDDJFLX10.heldSamples[id]) return;
         const group = PioneerDDJFLX10.samplerSlot(mapped, status);
         const loaded = engine.getValue(group, "track_loaded");
         const key = (status & 1)
             ? (loaded ? "cue_gotoandplay" : "LoadSelectedTrack")
-            : (engine.getValue(group, "play") ? "cue_gotoandstop" : loaded ? "eject" : null);
+            : (engine.getValue(group, "play") ? "cue_gotoandstop" : null);
         if (key) PioneerDDJFLX10.heldSamples[id] = {group: group, key: key};
     }
     const held = PioneerDDJFLX10.heldSamples[id];
@@ -1642,6 +2097,7 @@ PioneerDDJFLX10.stemMuteChanged = PioneerDDJFLX10.stemCountChanged;
 PioneerDDJFLX10.pitchAdjusted = function(_value, group, _control) {
     // openDJ: the KEYBOARD pads show the key shift too.
     PioneerDDJFLX10.keyboardLights(group);
+    if (typeof PioneerDDJ1000 === "undefined") return PioneerDDJFLX10.keyPadLights(group, false);
     const pitchAdjust = Math.round(engine.getValue(group, "pitch_adjust"));
     let lights = 0b00000000;
 
@@ -1708,6 +2164,10 @@ PioneerDDJFLX10.pitchAdjusted = function(_value, group, _control) {
 };
 
 PioneerDDJFLX10.pitchPadPressed = function(_channel, control, value, _status, group) {
+    if (typeof PioneerDDJ1000 === "undefined") {
+        if (value && (_status & 0xF0) !== 0x80) PioneerDDJFLX10.keyPad(group, control & 7, false);
+        return;
+    }
     if (value !== 0x7f) {
         return;
     }
@@ -1737,6 +2197,10 @@ PioneerDDJFLX10.pitchPadPressed = function(_channel, control, value, _status, gr
 };
 
 PioneerDDJFLX10.pitchPadShiftPressed = function(_channel, control, value, _status, group) {
+    if (typeof PioneerDDJ1000 === "undefined") {
+        if (value && (_status & 0xF0) !== 0x80) PioneerDDJFLX10.keyPad(group, control & 7, false);
+        return;
+    }
     if (value !== 0x7f) {
         return;
     }
@@ -1775,6 +2239,8 @@ PioneerDDJFLX10.shutdown = function() {
     engine.stopTimer(PioneerDDJFLX10.jogDisplayTimer);
     if (PioneerDDJFLX10.screenKeepalive) {
         engine.stopTimer(PioneerDDJFLX10.screenKeepalive);
+        PioneerDDJFLX10.screenKeepalive = 0;
+        engine.setValue(PioneerDDJFLX10.screens, "gate", 0);
     }
 
     PioneerDDJFLX10.decks.forEach(function(group, i) {
@@ -1782,6 +2248,8 @@ PioneerDDJFLX10.shutdown = function() {
         const pads = PioneerDDJFLX10.padStatus(group);
 
         if (typeof PioneerDDJ1000 === "undefined") {
+            PioneerDDJFLX10.slipReverse(i, 0x15, 0, status, group);
+            PioneerDDJFLX10.padFxReset(group);
             engine.setValue(group, "flx10_part_iso", 0);
             midi.sendShortMsg(status, 0x39, 0);
             midi.sendShortMsg(status, 0x26, 0);

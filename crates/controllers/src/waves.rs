@@ -74,6 +74,36 @@ pub(crate) fn cover_for_group(group: &str, size: f64) -> Vec<u8> {
     source.map_or_else(Vec::new, |s| s(deck - 1, size))
 }
 
+/// Centre-crop a decoded deck cover to the round display's square JPEG.
+/// Never send an oversized or malformed bitmap to a controller.
+pub fn square_cover(rgba: &[u8], width: u32, height: u32, size: u32) -> Vec<u8> {
+    use image::{imageops, ImageBuffer, Rgba};
+    let side = width.min(height);
+    if side == 0 || !(1..=480).contains(&size) {
+        return Vec::new();
+    }
+    let Some(img) = ImageBuffer::<Rgba<u8>, _>::from_raw(width, height, rgba) else {
+        return Vec::new();
+    };
+    let crop = imageops::crop_imm(&img, (width - side) / 2, (height - side) / 2, side, side);
+    let small = imageops::resize(&*crop, size, size, imageops::FilterType::Triangle);
+    let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
+    let mut bytes = Vec::new();
+    // One 119-byte first block and at most 254 continuations. Avoid
+    // truncation or wrapping the one-byte packet count on detailed art.
+    for quality in [75, 55, 35, 20] {
+        bytes.clear();
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality);
+        if rgb.write_with_encoder(encoder).is_err() {
+            return Vec::new();
+        }
+        if bytes.len() <= 119 + 254 * 122 {
+            return bytes;
+        }
+    }
+    Vec::new()
+}
+
 /// A waveform summary's finest level, `rate` bins a second, each the peak of
 /// the low, mid, high bands and whole signal followed by their RMS (the
 /// engine's `WaveformBin`), resampled to `per_second` slices a second, each
@@ -123,6 +153,19 @@ mod tests {
         assert!(for_group("[Channel1]", f64::NAN).is_empty());
         set_source(None);
         assert!(for_group("[Channel1]", 2.0).is_empty());
+    }
+
+    #[test]
+    fn flx10_jog_art_is_a_center_crop_and_invalid_sizes_are_silent() {
+        let pixels = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255];
+        let image = image::load_from_memory(&square_cover(&pixels, 3, 1, 240))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(image.dimensions(), (240, 240));
+        assert!(image.get_pixel(0, 0)[1] > 245);
+        assert!(square_cover(&[], 1, 1, 240).is_empty());
+        assert!(square_cover(&pixels, 3, 1, 0).is_empty());
+        assert!(square_cover(&pixels, 3, 1, u32::MAX).is_empty());
     }
 
     #[test]

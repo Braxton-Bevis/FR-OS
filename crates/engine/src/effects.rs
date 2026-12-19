@@ -834,6 +834,9 @@ fn link_beat_fx(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
     let wet = (2.0 * meta).min(1.0);
     let more = (meta - 0.5).max(0.0);
     match kind {
+        // Beat FX Slip Roll uses the beat switch for slice length and
+        // LEVEL/DEPTH for wet mix, unlike the single-knob deck version.
+        Kind::SlipRoll => [None; MAX_PARAMETERS],
         // Time, Feedback, Ping Pong, Send. Measured against rekordbox's
         // Echo: repeats fall about 3 dB each, a feedback of 0.7.
         Kind::Echo => [None, Some(0.78 + 0.4 * more), None, Some(wet)],
@@ -856,12 +859,15 @@ fn link_beat_fx(kind: Kind, meta: f64) -> [Option<f64>; MAX_PARAMETERS] {
     }
 }
 
-/// How much of the Beat FX is heard for its LEVEL/DEPTH: sweeps (flanger,
-/// phaser, chorus) are dry fully left and fade in over the first eighth of
-/// the knob, as on Pioneer mixers; other effects always play fully.
+/// LEVEL/DEPTH blends the two rolls with dry audio independently of their
+/// slice length. Sweeps and stretch fade in over the first eighth of the
+/// knob. Other effects already control depth through their own parameters.
 fn beat_fx_wet(kind: Option<Kind>, meta: f64) -> f64 {
     match kind {
-        Some(Kind::Flanger | Kind::Phaser | Kind::Chorus) => (meta * 8.0).clamp(0.0, 1.0),
+        Some(Kind::Roll | Kind::SlipRoll) => meta.clamp(0.0, 1.0),
+        Some(Kind::Flanger | Kind::Phaser | Kind::Chorus | Kind::Shepard | Kind::Stretch) => {
+            (meta * 8.0).clamp(0.0, 1.0)
+        }
         _ => 1.0,
     }
 }
@@ -1012,6 +1018,12 @@ impl SlotControls {
         }
 
         let kind = Kind::from_loaded(self.loaded_effect.get());
+        let timing = match kind {
+            // SlipRoll::prepare reads 1 beat down to 1/32. Only the Beat
+            // FX unit has an independent beat switch for this effect.
+            Some(Kind::SlipRoll) if self.beat_fx => Some((0, -5, 0, true)),
+            _ => kind.and_then(time_parameter),
+        };
         let plugin = plugin_index(self.loaded_effect.get()).map(|p| p as u16);
         if plugin != self.plugin {
             // The plugin host sets the knobs to the plugin's own values
@@ -1053,7 +1065,7 @@ impl SlotControls {
                 self.num_parameters.set(defaults.len() as f64);
                 // The beat switch starts at 1/4 beat (or keeps the last
                 // effect's length), or the nearest length the effect allows.
-                if kind.and_then(time_parameter).is_none() {
+                if timing.is_none() {
                     self.beats.set(0.0);
                 } else if !had_length {
                     self.beats.set(DEFAULT_BEATS);
@@ -1108,7 +1120,7 @@ impl SlotControls {
         }
         let wanted = self.beats.get();
         if wanted != self.beats_seen {
-            match kind.and_then(time_parameter) {
+            match timing {
                 Some(_) if beat_echo && wanted == 0.75 => self.params[0].set(DOTTED_ECHO_PARAM),
                 Some((i, lo, hi, inverted)) => {
                     // A sign only for the sweeps; the others take its size.
@@ -5171,6 +5183,33 @@ mod tests {
         // Deck units have no route.
         let _deck = UnitControls::create(&reg, 0);
         assert!(reg.get("[EffectRack1_EffectUnit1]", "route").is_none());
+    }
+
+    #[test]
+    fn beat_fx_rolls_keep_length_separate_from_level() {
+        let reg = ControlRegistry::new();
+        let mut slot = SlotControls::create(&reg, BEAT_FX_UNIT, 0);
+        for kind in [Kind::Roll, Kind::SlipRoll] {
+            slot.loaded_effect.set((kind as usize + 1) as f64);
+            slot.update();
+            slot.beats.set(0.5);
+            slot.update();
+            assert_eq!(slot.beats.get(), 0.5);
+            let time = slot.params[0].get();
+            for level in [0.0, 0.25, 1.0] {
+                slot.meta.set(level);
+                slot.update();
+                assert_eq!(slot.params[0].get(), time);
+                assert_eq!(beat_fx_wet(slot.kind, level), level);
+            }
+            slot.halve.set(1.0);
+            slot.halve.set(0.0);
+            slot.update();
+            assert_eq!(slot.beats.get(), 0.25);
+            assert!(slot.params[0].get() > time);
+        }
+        // Deck and pad FX retain the Slip Roll length knob.
+        assert_eq!(link(Kind::SlipRoll, 0.75)[0], Some(0.75));
     }
 
     #[test]

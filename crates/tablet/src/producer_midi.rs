@@ -40,6 +40,12 @@ fn send(producer: &Producer, action: Action) {
         Action::Level(index, value) => producer.level(index, value),
         Action::Grid(index) => producer.set_grid(index),
         Action::Loop(slot, action) => producer.loop_action(slot, action),
+        Action::Run(slot, play) => {
+            let status = producer.status(slot);
+            if map::needs_toggle(status.state, status.queued, play) {
+                producer.loop_action(slot, 1);
+            }
+        }
     }
 }
 
@@ -124,14 +130,17 @@ impl Keyboard {
                 "Loop 1", "Loop 2", "Loop 3", "Loop 4", "Live", "Tone", "Release", "Master",
                 "Grid", "Mod", "Reverb", "Delay", "Pitch",
             ];
-            let (learning, waiting) = {
+            let (learning, waiting, slot) = {
                 let mut map = mapping.lock().unwrap();
-                (map.learning, map.waiting.take())
+                (map.learning, map.waiting.take(), map.slot_hint.take())
             };
             if let Some(index) = learning {
                 return format!("{} · move knob", NAMES[index]);
             }
             let port = port.clone();
+            if let Some(slot) = slot {
+                state.hint = Some((Instant::now(), format!("Loop {} selected", slot + 1)));
+            }
             if let Some((index, position, target)) = waiting {
                 let direction = if position < target { "↑" } else { "↓" };
                 let percent = (f32::from(target) * 100. / 127.).round();
@@ -235,7 +244,7 @@ impl State {
                 }
                 [mix, Assignments::default()]
             });
-        let mut map = Mapping::new(map::launchkey(&port), mix);
+        let mut map = Mapping::new(&port, mix);
         map.set_bank(true);
         map.assignments = fx;
         map.set_bank(self.fx);

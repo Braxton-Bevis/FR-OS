@@ -232,6 +232,37 @@ pub fn match_mapping<'a>(
         .find(|(_, _, products)| products.iter().any(|p| p.matches(device)))
 }
 
+/// hidapi on Windows defaults to interface 0 if reading the USB parent
+/// failed. A composite HID path may still include an explicit MI_nn token
+/// in its hardware ID. Never guess from a serial number or override a
+/// positive interface returned by hidapi.
+#[cfg(any(windows, test))]
+fn windows_interface(reported: i32, path: &[u8]) -> i32 {
+    if reported > 0 {
+        return reported;
+    }
+    let Some(id) = path.split(|&b| b == b'#').nth(1) else {
+        return reported;
+    };
+    id.split(|&b| b == b'&')
+        .find(|p| p.len() == 5 && p[..3].eq_ignore_ascii_case(b"MI_"))
+        .and_then(|p| std::str::from_utf8(&p[3..]).ok())
+        .and_then(|n| u8::from_str_radix(n, 16).ok())
+        .map_or(reported, i32::from)
+}
+
+/// The optional jog HID mapping disables MIDI jog updates until shutdown.
+/// A read-only handle must fall back, but tolerate a transient USB error.
+#[derive(Default)]
+pub(crate) struct ScreenWrites(u8);
+
+impl ScreenWrites {
+    pub(crate) fn keep_running(&mut self, success: bool) -> bool {
+        self.0 = if success { 0 } else { self.0.saturating_add(1) };
+        self.0 < 3
+    }
+}
+
 /// Finds the HID devices plugged in, and opens them.
 #[cfg(not(target_os = "ios"))]
 pub(crate) struct Hid {
@@ -261,6 +292,9 @@ impl Hid {
                 product_id: d.product_id(),
                 usage_page: d.usage_page(),
                 usage: d.usage(),
+                #[cfg(windows)]
+                interface: windows_interface(d.interface_number(), d.path().to_bytes()),
+                #[cfg(not(windows))]
                 interface: d.interface_number(),
                 product: d.product_string().unwrap_or("").trim().to_string(),
                 serial: d.serial_number().unwrap_or("").to_string(),
@@ -383,6 +417,27 @@ mod tests {
             interface,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn windows_composite_interface_preserves_explicit_numbers() {
+        let path = br"\?\hid#vid_2b73&pid_0041&mi_05&col01#9&abc#guid";
+        assert_eq!(windows_interface(0, path), 5);
+        assert_eq!(windows_interface(-1, path), 5);
+        assert_eq!(windows_interface(4, path), 4);
+        assert_eq!(windows_interface(0, b"HID#VID_2B73&PID_0041&MI_04#id"), 4);
+        assert_eq!(windows_interface(0, b"HID#VID_2B73&PID_0041#MI_05"), 0);
+        assert_eq!(windows_interface(0, b"HID#VID_2B73&PID_0041&MI_051#id"), 0);
+        assert_eq!(windows_interface(-1, b"unknown"), -1);
+    }
+
+    #[test]
+    fn only_repeated_jog_screen_write_failures_stop_hid() {
+        let mut screens = ScreenWrites::default();
+        for good in [false, false, true, false, false] {
+            assert!(screens.keep_running(good));
+        }
+        assert!(!screens.keep_running(false));
     }
 
     #[test]
