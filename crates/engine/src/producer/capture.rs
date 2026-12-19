@@ -10,14 +10,16 @@ use std::sync::atomic::{
 const ARM: u32 = 4;
 const RECORD_Q: u32 = 8;
 const PLAY_Q: u32 = 16;
-const STEP: u32 = 1 << 10;
+const QUICK: u32 = 1 << 10;
+const ARM_BITS: u32 = ARM | QUICK;
+const STEP: u32 = 1 << 11;
 const SETTINGS: u32 = STEP - 1;
 const MAX_FRAMES: usize = 24 * 48000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct SamplerStatus {
     /// 0 idle, 1 waiting for the beat, 2 recording, 3 stopping on the
-    /// next beat, 5 error and 6 captured.
+    /// next beat, 4 awaiting the deck snapshot, 5 error and 6 captured.
     pub state: u8,
     pub armed: bool,
     /// Zero-based, or 255 for no target.
@@ -28,6 +30,17 @@ pub struct SamplerStatus {
     pub playing: u16,
     pub queued: u16,
     pub message: &'static str,
+}
+
+impl SamplerStatus {
+    /// First zero-based factory slot. User sounds are never quick targets.
+    pub fn first_free_pad(&self) -> Option<u8> {
+        first_free_pad(self.loaded)
+    }
+}
+
+fn first_free_pad(loaded: u16) -> Option<u8> {
+    (loaded != u16::MAX).then(|| loaded.trailing_ones() as u8)
 }
 
 #[derive(Default)]
@@ -49,7 +62,7 @@ impl Monitor {
     }
     fn disarm(&self, expected: u32) -> bool {
         self.config
-            .compare_exchange(expected, expected & !ARM, AcqRel, Relaxed)
+            .compare_exchange(expected, expected & !ARM_BITS, AcqRel, Relaxed)
             .is_ok()
     }
     pub(super) fn silence(&self) {
@@ -73,17 +86,41 @@ impl Producer {
             self.cancel_capture();
             return;
         }
-        let m = &self.0.sampler;
-        let old = m.config();
+        let old = self.0.sampler.config();
         let settings = deck as u32
             | ((beats as u32) << 5)
             | if armed && self.enabled() { ARM } else { 0 }
             | if quantize_record { RECORD_Q } else { 0 }
             | if quantize_play { PLAY_Q } else { 0 };
+        self.update_sampler(old, settings);
+    }
+
+    /// UI thread only. Use the selected deck, length and quantization.
+    /// Arming and selecting a free pad form one request, so a concurrent
+    /// hardware strike cannot redirect the take to a custom pad.
+    pub fn record_next_pad(&self) {
+        let old = self.0.sampler.config();
+        if old & ARM == 0 && self.enabled() && self.sampler_status().first_free_pad().is_some() {
+            self.update_sampler(old, (old & SETTINGS) | ARM_BITS);
+        }
+    }
+
+    /// A late Finish tap must never launch a newly recorded sample.
+    pub fn finish_pad_take(&self) {
+        let cfg = self.0.sampler.config();
+        let status = self.sampler_status();
+        if cfg & ARM != 0 && status.state == 2 && status.pad < 16 {
+            self.send(super::Event::Pad(status.pad, 110, cfg));
+        }
+    }
+
+    fn update_sampler(&self, old: u32, settings: u32) {
+        let m = &self.0.sampler;
         if old & SETTINGS == settings {
             return;
         }
         if settings & ARM != 0 {
+            let beats = (settings >> 5) & 31;
             let Some(bus) = self.0.bus.get() else {
                 return;
             };
@@ -98,8 +135,13 @@ impl Producer {
             let _ = bus.blank.force_push(vec![0.; 2 * n].into_boxed_slice());
         }
         m.state.store(0, Release);
-        m.config
-            .store((old.wrapping_add(STEP) & !SETTINGS) | settings, Release);
+        let new = (old.wrapping_add(STEP) & !SETTINGS) | settings;
+        if settings & QUICK == 0 {
+            m.config.store(new, Release);
+        } else {
+            // A MIDI panic during buffer allocation cancels this request.
+            let _ = m.config.compare_exchange(old, new, AcqRel, Relaxed);
+        }
     }
 
     /// Safe on MIDI and app threads, including while a pad is queued.
@@ -108,15 +150,19 @@ impl Producer {
         // Also invalidate pad events sent just before leaving the sampler.
         let _ = m
             .config
-            .try_update(AcqRel, Acquire, |c| Some(c.wrapping_add(STEP) & !ARM));
+            .try_update(AcqRel, Acquire, |c| Some(c.wrapping_add(STEP) & !ARM_BITS));
         m.state.store(0, Release);
     }
 
     pub fn sampler_status(&self) -> SamplerStatus {
         let m = &self.0.sampler;
-        let armed = m.config() & ARM != 0;
+        let cfg = m.config();
+        let armed = cfg & ARM != 0;
         let packed = m.state.load(Acquire);
-        let state = (packed & 7) as u8;
+        let state = match (packed & 7) as u8 {
+            0 if cfg & QUICK != 0 => 4,
+            n => n,
+        };
         let pads = m.pads.load(Acquire);
         SamplerStatus {
             state,
@@ -130,6 +176,7 @@ impl Producer {
                 1 => "Waiting for beat",
                 2 => "Recording",
                 3 => "Stopping on beat",
+                4 => "Waiting for deck",
                 5 => Failure::text((packed >> 8) as u8),
                 6 => "Pad ready",
                 _ if armed => "Tap a pad to record",
@@ -279,7 +326,7 @@ impl Sampler {
             self.state = 0;
             return false;
         }
-        self.config &= !ARM;
+        self.config &= !ARM_BITS;
         self.error = error;
         self.state = if error.is_some() { 5 } else { 6 };
         self.publish(m);
@@ -294,7 +341,7 @@ impl Sampler {
             if self.state == 1 {
                 self.state = 0;
                 m.disarm(self.config);
-                self.config &= !ARM;
+                self.config &= !ARM_BITS;
                 return;
             }
             if self.state == 2 {
@@ -430,6 +477,10 @@ impl Studio {
                 Some(why)
             } else if changed {
                 Some(Failure::Changed)
+            } else if cfg & QUICK != 0 && m.loaded.load(Relaxed) & (1 << cap.pad) != 0 {
+                // The pad was free when we started, but a user sample
+                // arrived during a take or while waiting for the beat.
+                Some(Failure::Busy)
             } else if (cap.target > 0. || cfg & RECORD_Q != 0)
                 && input.and_then(|x| x.clock).is_none()
             {
@@ -452,6 +503,17 @@ impl Studio {
                 }
             }
         }
+        // The audio callback may have taken a deck snapshot just before
+        // the request arrived. Wait for our selected deck, then recheck
+        // occupancy after applying any pending sample imports.
+        if cap.config & QUICK != 0 && !cap.active() && input.is_some() {
+            if let Some(pad) = first_free_pad(m.loaded.load(Relaxed) as u16) {
+                cap.press(s, pad, self.rate);
+            } else {
+                m.disarm(cap.config);
+                cap.config &= !ARM_BITS;
+            }
+        }
     }
     pub(super) fn sampler_status(&self, s: &Control) {
         let m = &s.sampler;
@@ -468,7 +530,9 @@ impl Studio {
             return;
         }
         if cfg & ARM != 0 {
-            self.sampler.press(s, index, self.rate);
+            if cfg & QUICK == 0 || self.sampler.active() {
+                self.sampler.press(s, index, self.rate);
+            }
             return;
         }
         let slot = 128 + index as usize;
@@ -551,7 +615,7 @@ mod tests {
         block(&mut r, 4, 2.25);
         assert_eq!(p.sampler_status().playing, 1 << 15);
         for n in 0..4000 {
-            let ([l, h], tube) = r.frame_stereo([0.; 2]);
+            let ([l, h], tube, _) = r.frame_stereo([0.; 2]);
             assert_eq!(tube, 0.);
             assert!((l + h).abs() < 0.00001);
             if (20..3900).contains(&n) {
@@ -706,6 +770,93 @@ mod tests {
         r.frame_stereo([0.; 2]);
         assert_eq!(p.sampler_status().loaded, 0);
         assert_eq!(p.sampler_status().state, 5);
+    }
+
+    #[test]
+    fn quick_record_uses_the_first_free_pad_and_waits_for_the_selected_deck() {
+        let (mut r, p) = rack();
+        p.0.sampler.mark(1);
+        p.0.sampler.mark(3);
+        p.configure_sampler(1, false, 1, true, false);
+        assert_eq!(p.sampler_status().first_free_pad(), Some(1));
+        p.record_next_pad();
+        p.record_next_pad(); // A double tap must not queue two takes.
+        p.pad(0, 100); // Simultaneous controller press on a custom pad.
+        r.begin(None, RATE); // The deck snapshot can precede the arm request.
+        assert!(p.sampler_status().armed);
+        assert_eq!(p.sampler_status().state, 4);
+        block(&mut r, 7, 0.75);
+        assert_eq!(p.sampler_status().state, 1);
+        assert_eq!(p.sampler_status().pad, 1);
+        for _ in 0..1000 {
+            r.frame_stereo([0.; 2]);
+        }
+        block(&mut r, 7, 1.);
+        assert_eq!(p.sampler_status().state, 2);
+        for _ in 0..4000 {
+            r.frame_stereo([0.3; 2]);
+        }
+        let done = p.sampler_status();
+        assert_eq!(done.state, 6);
+        assert!(!done.armed);
+        assert_eq!(done.loaded, 0b111);
+        assert_eq!(done.first_free_pad(), Some(3));
+    }
+
+    #[test]
+    fn quick_record_rechecks_incoming_samples_and_invalidates_queued_pad_launches() {
+        let (mut r, p) = rack();
+        p.configure_sampler(1, false, 1, true, true);
+        p.pad(2, 100);
+        block(&mut r, 9, 1.25);
+        assert_eq!(p.sampler_status().queued, 4);
+        p.record_next_pad();
+        assert!(p.sample(1, vec![0.25; 400].into(), RATE));
+        block(&mut r, 9, 1.5);
+        let waiting = p.sampler_status();
+        assert_eq!((waiting.state, waiting.pad), (1, 1));
+        assert_eq!(waiting.queued, 0);
+        // An incoming replacement can also land while waiting for the beat.
+        assert!(p.sample(2, vec![0.45; 400].into(), RATE));
+        block(&mut r, 9, 1.75);
+        let aborted = p.sampler_status();
+        assert!(!aborted.armed);
+        assert_eq!(aborted.state, 5);
+        assert_eq!(aborted.loaded, 3);
+    }
+
+    #[test]
+    fn quick_record_handles_cancel_manual_finish_and_a_full_bank() {
+        let (mut r, p) = rack();
+        p.configure_sampler(1, false, 0, false, false);
+        for slot in 1..=15 {
+            p.0.sampler.mark(slot);
+        }
+        p.record_next_pad();
+        p.cancel_capture();
+        block(&mut r, 7, 1.);
+        assert_eq!(p.sampler_status().state, 0);
+        p.record_next_pad();
+        block(&mut r, 7, 1.);
+        assert_eq!(p.sampler_status().pad, 15);
+        for _ in 0..200 {
+            r.frame_stereo([0.2; 2]);
+        }
+        p.finish_pad_take();
+        block(&mut r, 7, 1.);
+        r.frame_stereo([0.; 2]);
+        assert_eq!(p.sampler_status().first_free_pad(), None);
+        p.finish_pad_take();
+        p.record_next_pad();
+        block(&mut r, 7, 2.);
+        assert_eq!(p.sampler_status().playing, 0);
+        assert!(!p.sampler_status().armed);
+        assert_eq!(p.sampler_status().loaded, u16::MAX);
+        p.configure_sampler(1, true, 0, false, false);
+        p.pad(2, 100);
+        block(&mut r, 7, 2.);
+        assert_eq!(p.sampler_status().state, 2);
+        assert_eq!(p.sampler_status().pad, 2);
     }
 
     #[test]

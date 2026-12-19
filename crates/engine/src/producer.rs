@@ -21,6 +21,8 @@ use voices::Voices;
 pub use voices::PRESETS;
 
 const LIVE: u8 = 4;
+const CLICK_ON: u32 = 1;
+const CLICK_CUE: u32 = 2;
 const LEVELS: [f32; 8] = [0.76, 0.76, 0.76, 0.76, 0.8, 0.65, 0.38, 0.7];
 
 #[derive(Clone, Copy)]
@@ -57,12 +59,13 @@ struct Control {
     bars: AtomicU32,
     grid: AtomicU32,
     live_grid: AtomicBool,
+    fixed_velocity: AtomicBool,
     scale: AtomicU32,
     source: AtomicU32,
     detected: AtomicU32,
     tempo: AtomicU32,
     following: AtomicBool,
-    click: AtomicBool,
+    click: AtomicU32,
     clock: AtomicU32,
     route: AtomicU32,
     reserved: AtomicBool,
@@ -80,6 +83,8 @@ pub struct LoopStatus {
     pub bars: u8,
     pub queued: u8,
     pub full: bool,
+    /// Four full beats counting down to punch-in, or zero outside the count.
+    pub count_in: u8,
 }
 
 impl Producer {
@@ -98,12 +103,13 @@ impl Producer {
             bars: 4.into(),
             grid: 0.into(),
             live_grid: false.into(),
+            fixed_velocity: false.into(),
             scale: 24.into(),
             source: 0.into(),
             detected: 0.into(),
             tempo: 120.into(),
             following: true.into(),
-            click: false.into(),
+            click: 0.into(),
             clock: 0.into(),
             route: 0.into(),
             reserved: false.into(),
@@ -133,7 +139,9 @@ impl Producer {
             self.0.active.store(false, Release);
             self.set_route(0);
             self.set_source(0);
-            self.0.click.store(false, Release);
+            // Preserve the destination so a previously private click cannot
+            // come back on the master after returning to Producer Mode.
+            self.0.click.fetch_and(!CLICK_ON, Release);
             self.panic();
         } else {
             self.0.active.store(true, Release);
@@ -172,7 +180,15 @@ impl Producer {
             if instrument == 4 && (36..=51).contains(&key) && velocity != 0 {
                 self.pad(key - 36, velocity);
             } else {
-                self.send(Event::Note(instrument, key, velocity.min(127)));
+                // Resolve once at the strike so the monitor, live grid and
+                // recorded note use exactly the same velocity. Keep releases.
+                let velocity =
+                    if velocity != 0 && instrument != voices::PADS && self.fixed_velocity() {
+                        100
+                    } else {
+                        velocity.min(127)
+                    };
+                self.send(Event::Note(instrument, key, velocity));
             }
         }
     }
@@ -226,6 +242,13 @@ impl Producer {
     pub fn set_live_grid(&self, on: bool) {
         self.0.live_grid.store(on, Relaxed);
     }
+    /// Equalize new keyboard attacks without flattening pad or follower dynamics.
+    pub fn set_fixed_velocity(&self, on: bool) {
+        self.0.fixed_velocity.store(on, Relaxed);
+    }
+    pub fn fixed_velocity(&self) -> bool {
+        self.0.fixed_velocity.load(Relaxed)
+    }
     pub fn grid(&self) -> u8 {
         self.0.grid.load(Relaxed) as u8
     }
@@ -265,13 +288,30 @@ impl Producer {
             bars: ((v >> 3) & 15) as u8,
             queued: ((v >> 7) & 3) as u8,
             full: v & 512 != 0,
-            progress: (v >> 10) as f32 / 65535.,
+            progress: ((v >> 10) & 0xffff) as f32 / 65535.,
+            count_in: ((v >> 26) & 7) as u8,
         }
     }
     pub fn set_clock(&self, tempo: u32, follow: bool, click: bool) {
         self.0.tempo.store(tempo.clamp(45, 240), Relaxed);
         self.0.following.store(follow, Relaxed);
-        self.0.click.store(click, Relaxed);
+        if click {
+            self.0.click.fetch_or(CLICK_ON, Relaxed);
+        } else {
+            self.0.click.fetch_and(!CLICK_ON, Relaxed);
+        }
+    }
+    /// Route the metronome exclusively to the cue bus. Without a headphone
+    /// route it stays silent. The render thread reads both flags together.
+    pub fn set_click_cue(&self, on: bool) {
+        if on {
+            self.0.click.fetch_or(CLICK_CUE, Relaxed);
+        } else {
+            self.0.click.fetch_and(!CLICK_CUE, Relaxed);
+        }
+    }
+    pub fn click_cue(&self) -> bool {
+        self.0.click.load(Relaxed) & CLICK_CUE != 0
     }
     /// Current BPM, beat in the bar (1..4), and whether a deck leads.
     pub fn clock(&self) -> (f32, u8, bool) {
@@ -346,9 +386,10 @@ struct Studio {
     listening: bool,
     gain: [f32; 8],
     target: [f32; 8],
-    click: bool,
+    click: u32,
     beat: i64,
     tick: f32,
+    click_hz: f32,
     route: u32,
     pending: Option<Box<[f32]>>,
 }
@@ -372,9 +413,10 @@ impl Studio {
             listening: false,
             gain: LEVELS,
             target: LEVELS,
-            click: false,
+            click: 0,
             beat: -1,
             tick: 0.,
+            click_hz: 0.,
             route: 0,
             pending: None,
         }
@@ -396,6 +438,7 @@ impl Studio {
             h.store(0, Relaxed);
         }
         self.tick = 0.;
+        self.beat = -1;
     }
     fn melody_off(&mut self) {
         if let Some(note) = self.playing.take() {
@@ -561,13 +604,39 @@ impl Studio {
             Event::Loop(k, a, b) => self.looper.command(k, a, b, &mut self.voices),
         }
     }
-    fn frame(&mut self, s: &Control, deck: [f32; 2]) -> ([f32; 2], f32) {
+    fn click_sample(&mut self) -> f32 {
+        if self.click & CLICK_ON == 0 {
+            return 0.;
+        }
+        let beat = self.looper.whole_beat();
+        if self.beat != beat {
+            // Enabling halfway through a beat must not sound a partial count.
+            if self.beat >= 0 || (self.looper.beat() - beat as f64).abs() < 1e-8 {
+                self.looper.beat_if_due();
+                self.click_hz = if self.looper.beat_in_bar() == 1 {
+                    1450.
+                } else {
+                    920.
+                };
+                self.tick = 0.018;
+            }
+            self.beat = beat;
+        }
+        if self.tick <= 0. {
+            return 0.;
+        }
+        let x = (self.tick * std::f32::consts::TAU * self.click_hz).sin() * self.tick * 5.;
+        self.tick -= 1. / self.rate;
+        x
+    }
+    fn frame(&mut self, s: &Control, deck: [f32; 2]) -> ([f32; 2], f32, f32) {
         self.sampler
             .record(deck, &mut self.voices, self.rate, &s.sampler);
         if self.sample_clock >= self.due {
             self.fire(s);
         }
         self.sample_clock += 1;
+        let click = self.click_sample();
         self.looper.tick(&mut self.voices);
         let audio = self.voices.frame();
         let tube = self.voices.carrier();
@@ -583,24 +652,19 @@ impl Studio {
                 carrier += tube[i] * self.gain[i];
             }
         }
-        if self.click {
-            let beat = self.looper.beat().floor() as i64;
-            if beat != self.beat {
-                self.beat = beat;
-                self.tick = 0.018;
-            }
-            if self.tick > 0. {
-                let hz = if beat.rem_euclid(4) == 0 { 1450. } else { 920. };
-                music += (self.tick * std::f32::consts::TAU * hz).sin() * self.tick * 5.;
-                self.tick -= 1. / self.rate;
-            }
-        }
+        let cue = if self.click & CLICK_CUE != 0 {
+            click
+        } else {
+            music += click;
+            0.
+        };
         let carrier = (carrier * self.gain[7]).clamp(-0.3, 0.3);
         let mid = music * self.gain[7] + if self.route == 1 { carrier } else { 0. };
         let side = side * self.gain[7];
         (
             [mid + side, mid - side],
             if self.route >= 2 { carrier } else { 0. },
+            cue,
         )
     }
 }
@@ -708,7 +772,12 @@ impl Rack {
         );
         st.sampler_begin(s, input, rate_changed);
         st.route = self.handle.route();
-        st.click = s.click.load(Relaxed);
+        let click = s.click.load(Relaxed);
+        if st.click != click {
+            st.click = click;
+            st.tick = 0.;
+            st.beat = -1;
+        }
         for _ in 0..512 {
             let Ok((g, event)) = bus.events.pop() else {
                 break;
@@ -718,7 +787,8 @@ impl Rack {
             }
         }
         st.sampler_status(s);
-        let beat = st.looper.beat().floor().rem_euclid(4.) as u32 + 1;
+        st.looper.beat_if_due();
+        let beat = st.looper.beat_in_bar() as u32;
         s.clock.store(
             (((tempo * 10.).round() as u32) << 4) | (beat << 1) | leader.is_some() as u32,
             Relaxed,
@@ -728,7 +798,8 @@ impl Rack {
                 | ((st.looper.bars(k) as u32) << 3)
                 | ((st.looper.queued(k) as u32) << 7)
                 | ((st.looper.full(k) as u32) << 9)
-                | (((st.looper.progress(k).clamp(0., 1.) * 65535.) as u32) << 10);
+                | (((st.looper.progress(k).clamp(0., 1.) * 65535.) as u32) << 10)
+                | ((st.looper.count_in(k) as u32) << 26);
             memory.store(info, Relaxed);
         }
         true
@@ -743,14 +814,14 @@ impl Rack {
         }
     }
     #[inline]
-    pub(crate) fn frame_stereo(&mut self, deck: [f32; 2]) -> ([f32; 2], f32) {
+    pub(crate) fn frame_stereo(&mut self, deck: [f32; 2]) -> ([f32; 2], f32, f32) {
         self.studio
             .as_mut()
-            .map_or(([0.; 2], 0.), |st| st.frame(&self.handle.0, deck))
+            .map_or(([0.; 2], 0., 0.), |st| st.frame(&self.handle.0, deck))
     }
     #[cfg(test)]
     fn frame(&mut self) -> (f32, f32) {
-        let (music, carrier) = self.frame_stereo([0.; 2]);
+        let (music, carrier, _) = self.frame_stereo([0.; 2]);
         (music[0], carrier)
     }
 }
@@ -764,6 +835,117 @@ mod tests {
         let p = r.handle.clone();
         p.set_enabled(true);
         (r, p)
+    }
+
+    #[test]
+    fn cue_click_counts_four_full_pulses_then_records_and_never_reaches_the_send() {
+        let (mut r, p) = rack();
+        p.set_click_cue(true);
+        p.set_clock(120, true, true);
+        p.set_route(3);
+        p.loop_action(2, 0);
+        r.begin(Some((120., 2.75)), RATE);
+        assert_eq!(p.status(2).count_in, 0);
+        for _ in 0..6000 {
+            assert_eq!(r.frame_stereo([0.; 2]), ([0.; 2], 0., 0.));
+        }
+        for count in (1..=4).rev() {
+            r.begin(None, RATE);
+            let status = p.status(2);
+            assert_eq!(status.count_in, count);
+            assert!((status.progress - (4 - count) as f32 * 0.25).abs() < 0.0001);
+            assert_eq!(p.clock().1, 5 - count);
+            let mut peak = 0f32;
+            for i in 0..24000 {
+                let (main, tube, click) = r.frame_stereo([0.; 2]);
+                assert_eq!((main, tube), ([0.; 2], 0.));
+                peak = peak.max(click.abs());
+                if i >= 900 {
+                    assert_eq!(click, 0.);
+                }
+            }
+            assert!(peak > 0.01);
+        }
+        r.begin(None, RATE);
+        assert_eq!(p.status(2).state, 2);
+        assert_eq!(p.status(2).count_in, 0);
+        assert_eq!(p.clock().1, 1);
+        p.set_click_cue(false);
+        r.begin(None, RATE);
+        let (music, tube, click) = r.frame_stereo([0.; 2]);
+        assert!(music[0].abs() > 0.001);
+        assert_eq!((tube, click), (0., 0.));
+        p.set_click_cue(true);
+        p.set_enabled(false);
+        p.set_enabled(true);
+        assert!(p.click_cue());
+        r.begin(None, RATE);
+        assert_eq!(r.frame_stereo([0.; 2]), ([0.; 2], 0., 0.));
+    }
+
+    #[test]
+    fn free_count_restarts_the_click_even_during_the_first_live_beat() {
+        let (mut r, p) = rack();
+        p.set_clock(120, false, true);
+        p.set_click_cue(true);
+        r.begin(None, RATE);
+        for _ in 0..6000 {
+            r.frame();
+        }
+        p.loop_action(0, 0);
+        for count in (1..=4).rev() {
+            r.begin(None, RATE);
+            assert_eq!(p.status(0).count_in, count);
+            assert!(r.frame_stereo([0.; 2]).2.abs() > 0.01);
+            for _ in 1..24000 {
+                r.frame();
+            }
+        }
+        r.begin(None, RATE);
+        assert_eq!(p.status(0).state, 2);
+    }
+
+    #[test]
+    fn fixed_keyboard_velocity_is_recorded_but_pads_and_releases_stay_intact() {
+        let take = |velocity, fixed| {
+            let (mut r, p) = rack();
+            p.set_clock(240, false, false);
+            p.set_bars(1);
+            p.set_fixed_velocity(fixed);
+            p.loop_action(0, 0);
+            r.begin(None, RATE);
+            for _ in 0..48000 {
+                r.frame();
+            }
+            p.note_on(64, velocity);
+            r.begin(None, RATE);
+            assert!(p.held(64));
+            let live: Vec<_> = (0..512).map(|_| r.frame().0).collect();
+            p.note_off(64);
+            p.set_fixed_velocity(false);
+            r.begin(None, RATE);
+            assert!(!p.held(64));
+            for _ in 512..48000 {
+                r.frame();
+            }
+            r.begin(None, RATE);
+            assert_eq!(p.status(0).state, 3);
+            let repeat: Vec<_> = (0..512).map(|_| r.frame().0).collect();
+            assert!(repeat.iter().any(|x| x.abs() > 0.0001));
+            (live, repeat)
+        };
+        let normal = take(100, false);
+        assert_eq!(take(8, true), normal);
+        assert_eq!(take(127, true), normal);
+        assert_ne!(take(8, false), normal);
+        let (_r, p) = rack();
+        p.set_fixed_velocity(true);
+        p.set_instrument(voices::PADS);
+        p.note_on(36, 19);
+        assert!(matches!(
+            p.0.bus.get().unwrap().events.pop(),
+            Ok((_, Event::Pad(0, 19, _)))
+        ));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import { KnobArc } from "../../app/ui/controls.slint";
 // Producer Mode is isolated from the DJ panel. Only instantiate the rack
 // when the user explicitly enables it and is looking at the player.
-export struct LoopView { state: int, bars: int, progress: float, queued: int, full: bool }
+export struct LoopView { state: int, bars: int, progress: float, queued: int, full: bool, count-in: int }
 export global Studio {
     in-out property <bool> enabled: false;
     in-out property <[LoopView]> loops;
@@ -18,6 +18,11 @@ export global Studio {
     in-out property <bool> follow: true;
     in-out property <bool> linked;
     in-out property <bool> click;
+    in-out property <bool> click-cue: true;
+    in-out property <bool> cue-available;
+    in-out property <bool> fixed-velocity;
+    callback click-output(bool);
+    callback velocity(bool);
     in-out property <int> key-mode;
     in-out property <string> scale: "Free";
     in-out property <string> midi: "Touch keys";
@@ -45,6 +50,7 @@ export global Studio {
     in-out property <bool> armed;
     in-out property <int> take;
     in-out property <int> pad: -1;
+    in-out property <int> free-pad: -1;
     in-out property <float> progress;
     in-out property <string> message;
     in-out property <[int]> pads;
@@ -57,6 +63,7 @@ export global Studio {
     callback reset-bank();
     callback manage(int,int);
     callback sampler(int,bool,int,bool,bool);
+    callback quick-record(bool);
     in-out property <int> octave: 4;
     in-out property <int> tempo: 120;
     out property <[string]> grids: ["Off","1/4","1/8","1/16","1/32","1/8T"];
@@ -100,48 +107,85 @@ component Button inherits Rectangle {
     Label { x: 2px; width: parent.width - 4px; text: root.label; color: root.lit ? root.accent : #e7edf6; font-size: root.size; }
     tap := TouchArea { enabled: root.available; clicked => { root.hit(); } }
 }
-component Slider inherits Rectangle {
+component Dial inherits Rectangle {
     in property <int> index;
-    in property <color> accent: #4ae6cf;
-    property <float> level: Studio.levels[index];
+    in property <color> accent;
+    in property <bool> volume;
+    property <length> caption: volume && self.height < 54px ? 0px : 18px;
+    property <float> amount: Studio.levels[index];
+    property <string> title: Studio.params[index < 8 ? index : index + 1];
+    property <float> origin;
+    property <float> neutral: [0.76,0.76,0.76,0.76,0.8,0.65,0.38,0.7,0,0,0,0.5][index];
+    property <bool> compact: self.height < 84px;
     horizontal-stretch: 1; vertical-stretch: 1;
-    accessible-role: slider; accessible-label: Studio.params[index]; accessible-value: round(level*100) + "%";
+    accessible-role: slider; accessible-label: volume ? title + " volume" : title; accessible-value: value.text;
     Rectangle {
-        x: 6px; width: parent.width - 12px; height: 5px; background: #39404c; border-radius: 2px;
-        Rectangle { x: 0px; width: parent.width * root.level; background: root.accent; border-radius: 2px; }
-        Rectangle { x: parent.width * root.level - 5px; width: 10px; height: min(24px,root.height - 1px); background: #eaf2fa; border-radius: 3px; }
+        width: min(96px,parent.width - 4px,max(18px,parent.height - root.caption - 3px)); height: self.width;
+        y: (root.height - self.height - root.caption)/2;
+        property <angle> angle: -140deg + 280deg * root.amount;
+        KnobArc { width: 100%; height: 100%; r: 44; from: -140deg; to: 140deg; stroke: #333e4f; stroke-width: 4px; }
+        if abs(root.amount - (root.index == 11 ? 0.5 : 0)) > 0.002: KnobArc {
+            width: 100%; height: 100%; r: 44; from: root.index == 11 ? 0deg : -140deg;
+            to: parent.angle; stroke: root.accent; stroke-width: 4px;
+        }
+        Rectangle {
+            x: (parent.width - self.width)/2 + parent.width * 0.44 * sin(parent.angle);
+            y: (parent.height - self.height)/2 - parent.height * 0.44 * cos(parent.angle);
+            width: 6px; height: 6px; border-radius: 3px; background: #fff;
+        }
+        value := Label {
+            text: round(root.amount * (root.index == 11 ? 200 : 100)) - (root.index == 11 ? 100 : 0);
+            font-size: clamp(parent.width * 0.27,10px,23px); color: tap.pressed ? #fff : root.accent;
+        }
     }
-    TouchArea {
-        function adjust() { Studio.set-level(root.index,clamp((self.mouse-x - 6px) / max(1px,self.width - 12px),0,1)); }
-        pointer-event(e) => { if e.kind == PointerEventKind.down { self.adjust(); } }
-        moved => { if self.pressed { self.adjust(); } }
+    if root.caption > 0px: Label { text: root.volume ? "VOL" : root.title; y: parent.height - root.caption; height: root.caption; font-size: root.compact || root.volume ? 11px : 14px; }
+    tap := TouchArea {
+        pointer-event(e) => { if e.kind == PointerEventKind.down { root.origin = root.amount; } }
+        moved => { if self.pressed { Studio.set-level(root.index,clamp(root.origin + (self.pressed-y - self.mouse-y)/128px,0,1)); } }
+        double-clicked => { Studio.set-level(root.index,root.neutral); }
     }
 }
 component LoopCell inherits Rectangle {
+    in property <length> dial-width;
     in property <int> index;
     property <LoopView> info: Studio.loops[index];
     in property <bool> small;
     property <bool> recording: info.state == 2 || info.state == 4;
-    property <bool> pending: info.queued != 0 || info.state == 1;
+    property <bool> pending: info.queued != 0 || info.state == 1 || info.count-in > 0;
     property <bool> empty: info.state == 0;
     property <bool> stopped: info.state == 5;
     property <bool> confirm;
     property <color> ink: recording ? #ff6476 : pending ? #ffbf5b : [#49dfbc,#65b5ff,#ba93ff,#ffbb67][index];
-    property <string> status: info.queued == 2 ? "Stopping" : info.queued == 1 ? "Queued" : ["Record","Armed","Recording","Overdub +","Dubbing","Play"][info.state];
+    property <string> status: info.count-in > 0 ? "In " + info.count-in
+        : info.queued == 2 ? "Stopping" : info.queued == 1 ? "Queued" : ["Record","Armed","Recording","Overdub +","Dubbing","Play"][info.state];
     background: #141923; border-radius: 7px; border-width: 1px; border-color: ink.with-alpha(0.38);
     horizontal-stretch: 1; vertical-stretch: 1;
     Timer { running: root.confirm; interval: 2000ms; triggered => { root.confirm = false; } }
     VerticalLayout {
         padding: root.small ? 4px : 8px; spacing: root.small ? 2px : 5px;
-        Rectangle {
-            background: if-tap.pressed ? #495364 : root.ink.with-alpha(root.empty ? 0.055 : 0.15);
-            border-radius: 4px; vertical-stretch: 2;
-            Label { x: 6px; width: 20px; text: root.index + 1; color: root.ink; font-size: root.small ? 14px : 18px; }
-            Label { x: 29px; width: parent.width - 67px; text: root.info.full ? "Full" : root.status;
-                color: root.ink; font-size: root.small || parent.width < 206px ? 12px : 16px; }
-            Label { x: parent.width - 36px; width: 34px; color: #c6cfda; text: (root.empty ? Studio.bars : root.info.bars) + " B"; font-size: 11px; }
-            Rectangle { x: 0px; y: parent.height - 3px; height: 3px; width: parent.width * root.info.progress; background: root.ink; }
-            if-tap := TouchArea { clicked => { Studio.action(root.index,root.stopped ? 1 : 0); } }
+        HorizontalLayout {
+            vertical-stretch: 2; spacing: root.small ? 2px : 6px;
+            pad := Rectangle {
+                background: if-tap.pressed ? #495364 : root.ink.with-alpha(root.empty ? 0.055 : 0.15);
+                border-radius: 4px; horizontal-stretch: 1;
+                accessible-role: button; accessible-label: "Loop " + (root.index+1) + " " + root.status;
+                property <bool> short: self.height < 48px;
+                Label { x: 3px; y: 0; width: 18px; height: pad.short ? parent.height : 20px;
+                    text: root.index+1; color: root.ink; font-size: root.small ? 12px : 14px; }
+                Label { x: pad.short ? 20px : 2px; width: parent.width - self.x - 2px;
+                    y: pad.short ? 0 : 14px; height: parent.height - self.y - 3px;
+                    text: root.info.full && root.info.count-in == 0 ? "Full" : root.status;
+                    color: root.ink; font-size: root.info.count-in > 0 ? clamp(parent.height * 0.36,15px,31px) : root.small || parent.width < 120px ? 12px : 16px; }
+                if !pad.short: Label { x: parent.width - 40px; y: 0; height: 20px; width: 38px;
+                    color: #c6cfda; text: (root.empty ? Studio.bars : root.info.bars) + " B"; font-size: 11px; }
+                if root.info.count-in == 0: Rectangle { x: 0px; y: parent.height - 3px; height: 3px; width: parent.width * root.info.progress; background: root.ink; }
+                for i in (root.info.count-in > 0 ? 4 : 0): Rectangle {
+                    x: parent.width * i / 4; y: parent.height - 4px; height: 4px; width: parent.width / 4 - 2px;
+                    background: i < root.info.count-in ? root.ink : #39404d;
+                }
+                if-tap := TouchArea { clicked => { Studio.action(root.index,root.stopped ? 1 : 0); } }
+            }
+            Dial { index: root.index; accent: root.ink; volume: true; width: root.dial-width; }
         }
         HorizontalLayout {
             vertical-stretch: 1; spacing: 3px;
@@ -150,7 +194,6 @@ component LoopCell inherits Rectangle {
             Button { label: root.confirm ? "Sure?" : "Clear"; available: !root.empty; lit: root.confirm; accent: #ff7272;
                 hit => { if root.confirm { Studio.action(root.index,3); } root.confirm = !root.confirm; } }
         }
-        Slider { index: root.index; accent: root.ink; height: root.small ? 19px : 26px; }
     }
 }
 component Key inherits Rectangle {
@@ -190,6 +233,7 @@ component Keys inherits Rectangle {
 component Timing inherits HorizontalLayout {
     spacing: 4px;
     in property <bool> narrow;
+    callback setup();
     Button { label: Studio.follow ? (Studio.linked ? (root.narrow ? "Link" : "Synced") : (root.narrow ? "Wait" : "Sync wait")) : "Sync"; lit: Studio.follow;
         hit => { Studio.clock(Studio.tempo,!Studio.follow,Studio.click); } }
     Button { label: "−"; width: 34px; hit => { Studio.clock(Studio.tempo - 1,false,Studio.click); } }
@@ -199,48 +243,22 @@ component Timing inherits HorizontalLayout {
         for i in 4: Rectangle { x: i*parent.width/4; y: parent.height - 5px; width: parent.width/4 - 3px; height: 4px; background: Studio.beat == i+1 ? #56e9c5 : #39404d; }
     }
     Button { label: "+"; width: 34px; hit => { Studio.clock(Studio.tempo + 1,false,Studio.click); } }
-    Button { label: "Click"; lit: Studio.click; hit => { Studio.clock(Studio.tempo,Studio.follow,!Studio.click); } }
+    Button {
+        property <bool> unavailable: Studio.click-cue && !Studio.cue-available;
+        width: root.narrow ? 72px : 112px;
+        label: self.unavailable ? (Studio.click ? "No cue" : "Set click")
+            : Studio.click-cue ? (root.narrow ? "Cue click" : "Click · Cue") : (root.narrow ? "Main click" : "Click · Master");
+        lit: Studio.click; accent: self.unavailable || !Studio.click-cue ? #ffc46d : #66bcff;
+        hit => {
+            if self.unavailable && !Studio.click { Studio.option-tab = 3; root.setup(); }
+            else { Studio.clock(Studio.tempo,Studio.follow,!Studio.click); }
+        }
+    }
     Label { text: "BARS"; color: #a3aebb; font-size: 11px; width: root.narrow ? 36px : 58px; }
     for b in [1,2,4,8]: Button { label: b; lit: Studio.bars == b; hit => { Studio.length(b); } }
     Button { label: "Grid  " + Studio.grids[Studio.grid]; width: root.narrow ? 79px : 110px; lit: Studio.grid != 0; accent: #ffc46d; hit => { Studio.snap(mod(Studio.grid+1,6)); } }
     Button { label: (Studio.key-mode == 0 ? "Key  " : Studio.key-mode == 2 || Studio.key-mode == 4 ? "Lock  " : "D" + Studio.key-deck + "  ") + Studio.scale;
         width: root.narrow ? 83px : 118px; lit: Studio.key-mode != 0; accent: #bb9aff; hit => { Studio.match-key(mod(Studio.key-mode+1,5)); } }
-}
-component Dial inherits Rectangle {
-    in property <int> index;
-    in property <color> accent;
-    property <float> amount: Studio.levels[index];
-    property <string> title: Studio.params[index < 8 ? index : index + 1];
-    property <float> origin;
-    property <float> neutral: [0.76,0.76,0.76,0.76,0.8,0.65,0.38,0.7,0,0,0,0.5][index];
-    property <bool> compact: self.height < 84px;
-    horizontal-stretch: 1; vertical-stretch: 1;
-    accessible-role: slider; accessible-label: title; accessible-value: value.text;
-    Rectangle {
-        width: min(96px,parent.width - 4px,max(18px,parent.height - 21px)); height: self.width;
-        y: (root.height - self.height - 18px)/2;
-        property <angle> angle: -140deg + 280deg * root.amount;
-        KnobArc { width: 100%; height: 100%; r: 44; from: -140deg; to: 140deg; stroke: #333e4f; stroke-width: 4px; }
-        if abs(root.amount - (root.index == 11 ? 0.5 : 0)) > 0.002: KnobArc {
-            width: 100%; height: 100%; r: 44; from: root.index == 11 ? 0deg : -140deg;
-            to: parent.angle; stroke: root.accent; stroke-width: 4px;
-        }
-        Rectangle {
-            x: (parent.width - self.width)/2 + parent.width * 0.44 * sin(parent.angle);
-            y: (parent.height - self.height)/2 - parent.height * 0.44 * cos(parent.angle);
-            width: 6px; height: 6px; border-radius: 3px; background: #fff;
-        }
-        value := Label {
-            text: round(root.amount * (root.index == 11 ? 200 : 100)) - (root.index == 11 ? 100 : 0);
-            font-size: clamp(parent.width * 0.27,10px,23px); color: tap.pressed ? #fff : root.accent;
-        }
-    }
-    Label { text: root.title; y: parent.height - 19px; height: 19px; font-size: root.compact ? 11px : 14px; }
-    tap := TouchArea {
-        pointer-event(e) => { if e.kind == PointerEventKind.down { root.origin = root.amount; } }
-        moved => { if self.pressed { Studio.set-level(root.index,clamp(root.origin + (self.pressed-y - self.mouse-y)/128px,0,1)); } }
-        double-clicked => { Studio.set-level(root.index,root.neutral); }
-    }
 }
 component SoundShelf inherits Rectangle {
     in property <bool> small;
@@ -345,17 +363,26 @@ component Sampler inherits Rectangle {
     in property <int> left;
     in property <int> right;
     in property <bool> small;
+    property <bool> compact: small || self.width < 830px;
+    property <color> sample-color: #cba1ff;
     property <color> ink: Studio.armed || Studio.take == 5 ? #ff727f : #4ae6cf;
     VerticalLayout {
         spacing: root.small ? 3px : 7px;
         HorizontalLayout {
             height: root.small ? 31px : 42px; spacing: 4px;
             for d in [root.left,root.right]: Button {
-                label: (root.small ? "D" : "Deck ") + (d+1); lit: Studio.record-deck == d; accent: #74bbff; available: !Studio.taking;
+                label: (root.compact ? "D" : "Deck ") + (d+1); lit: Studio.record-deck == d; accent: #74bbff; available: !Studio.taking;
                 hit => { Studio.sampler(d,Studio.armed,Studio.record-index,Studio.record-q,Studio.play-q); }
             }
             Button {
-                label: Studio.taking ? "Cancel" : Studio.armed ? "●  Armed" : "●  Record"; accent: #ff6372; lit: Studio.armed;
+                label: Studio.take == 2 ? "Finish" : Studio.take == 3 ? "Ending" : Studio.taking ? "Waiting"
+                    : Studio.free-pad < 0 ? "Full" : (root.compact ? "Rec → " : "Quick rec → ") + (Studio.free-pad + 1);
+                available: Studio.take == 2 || (!Studio.taking && !Studio.armed && Studio.free-pad >= 0);
+                accent: Studio.take == 2 ? #55ebbd : #ff727f; lit: true;
+                hit => { Studio.quick-record(Studio.take == 2); }
+            }
+            Button {
+                label: Studio.armed ? "Cancel" : "Pick pad"; accent: #ff727f; lit: Studio.armed;
                 hit => { Studio.sampler(Studio.record-deck,!Studio.armed,Studio.record-index,Studio.record-q,Studio.play-q); }
             }
             Button {
@@ -363,11 +390,11 @@ component Sampler inherits Rectangle {
                 hit => { Studio.sampler(Studio.record-deck,Studio.armed,mod(Studio.record-index+1,6),Studio.record-q,Studio.play-q); }
             }
             Button {
-                label: root.small ? "Rec Q" : "Quantize rec"; lit: Studio.record-q; accent: #ffc46d; available: !Studio.taking;
+                label: root.compact ? "Rec Q" : "Quantize rec"; lit: Studio.record-q; accent: #ffc46d; available: !Studio.taking;
                 hit => { Studio.sampler(Studio.record-deck,Studio.armed,Studio.record-index,!Studio.record-q,Studio.play-q); }
             }
             Button {
-                label: root.small ? "Play Q" : "Quantize play"; lit: Studio.play-q; accent: #ffc46d; available: !Studio.taking;
+                label: root.compact ? "Play Q" : "Quantize play"; lit: Studio.play-q; accent: #ffc46d; available: !Studio.taking;
                 hit => { Studio.sampler(Studio.record-deck,Studio.armed,Studio.record-index,Studio.record-q,!Studio.play-q); }
             }
         }
@@ -377,15 +404,29 @@ component Sampler inherits Rectangle {
             for i in 16: Rectangle {
                 property <bool> active: Studio.pad == i && Studio.taking;
                 property <int> state: Studio.pads[i];
-                property <color> tint: active ? #ff727f : state == 3 ? #ffc46d : state == 2 ? #55ebbd : state == 1 ? #6cb9ff : #6c7a8f;
+                property <bool> custom: mod(state,2) == 1;
+                property <bool> queued: state >= 4;
+                property <bool> playing: state >= 2 && !queued;
+                property <string> kind: active ? (Studio.take == 1 ? "Waiting" : "REC") : custom ? "Sample" : "Kit";
+                property <bool> roomy: self.height >= 46px;
+                property <color> tint: active ? #ff727f : queued ? #ffc46d : playing ? #55ebbd : custom ? root.sample-color : #6c7a8f;
                 x: (mod(i,4) + floor(i/8)*4)*parent.width/8; y: (1 - mod(floor(i/4),2))*parent.height/2;
                 width: parent.width/8 - 4px; height: parent.height/2 - 4px;
                 border-radius: 5px; border-width: 1px;
                 border-color: tint.with-alpha(state == 0 && !active ? 0.4 : 1);
-                background: tap.pressed ? #48617b : tint.with-alpha(active || state > 1 ? 0.32 : state == 1 ? 0.16 : 0.08);
-                accessible-role: button; accessible-label: "Pad " + (i+1);
-                Label { text: (parent.active ? "● " : parent.state == 2 ? "▶ " : parent.state == 3 ? "Q " : "") + (i+1);
+                background: tap.pressed ? #48617b : tint.with-alpha(active || state > 1 ? 0.30 : custom ? 0.19 : 0.08);
+                accessible-role: button; accessible-label: "Pad " + (i+1) + ", " + kind;
+                Rectangle {
+                    visible: parent.custom; x: 4px; y: 5px; height: max(0px,parent.height - 10px);
+                    width: 3px; border-radius: 1px; background: root.sample-color;
+                }
+                Label { text: (parent.active ? "● " : parent.playing ? "▶ " : parent.queued ? "Q " : "") + (i+1);
+                    y: 0px; height: parent.height - (parent.roomy ? 14px : 0px);
                     font-size: root.small ? 14px : 20px; color: parent.state == 0 && !parent.active ? #b0bbce : parent.tint; }
+                Label {
+                    visible: parent.roomy; text: parent.kind; y: parent.height - 19px; height: 14px;
+                    font-size: 11px; color: parent.custom ? root.sample-color : #98a7bd;
+                }
                 Rectangle { height: 3px; y: parent.height - 4px; width: parent.active ? parent.width * Studio.progress : 0px; background: parent.tint; }
                 tap := TouchArea { pointer-event(e) => { if e.kind == PointerEventKind.down { Studio.hit(i); } } }
             }
@@ -393,7 +434,11 @@ component Sampler inherits Rectangle {
         Label {
             height: root.small ? 18px : 24px; font-size: root.small ? 12px : 14px;
             text: (Studio.pad >= 0 ? "Pad " + (Studio.pad + 1) + "   ·   " : "") + Studio.message
-              + (Studio.take == 2 ? "    " + round(Studio.progress*100) + "%    ·    Tap pad to finish" : Studio.armed && !Studio.taking ? "    ·    Replaces the pad on success" : !Studio.taking && Studio.take != 5 ? "    ·    Blue = sampled" : "");
+              + (Studio.take == 2 ? "    " + round(Studio.progress*100) + "%    ·    Tap Finish or the pad"
+                  : Studio.armed && !Studio.taking ? "    ·    Replaces the pad on success"
+                  : Studio.taking || Studio.take == 5 ? ""
+                  : Studio.free-pad < 0 ? "    ·    All pads sampled. Use Pick pad to replace one."
+                  : "    ·    Purple = sample    ·    Pick pad to replace one");
             color: root.ink;
         }
     }
@@ -455,8 +500,8 @@ export component ProducerDeck inherits Rectangle {
             if Studio.page == 1: Sampler { left: root.left; right: root.right; small: root.small; }
             if Studio.page == 2: VerticalLayout {
                 spacing: 4px;
-                Timing { narrow: root.width < 900px; height: root.small ? 29px : 41px; }
-                HorizontalLayout { spacing: 5px; for k in 4: LoopCell { index: k; small: root.small; } }
+                Timing { narrow: root.width < 900px; height: root.small ? 29px : 41px; setup => { root.setup(); } }
+                HorizontalLayout { spacing: 5px; for k in 4: LoopCell { index: k; small: root.small; dial-width: clamp(root.width * 0.075,42px,92px); } }
             }
             if Studio.page == 3: Talkbox { left: root.left; right: root.right; small: root.small; setup => { root.setup(); } }
         }
@@ -496,9 +541,12 @@ export component ProducerOptions inherits Rectangle {
             spacing: root.compact ? 4px : 8px;
             HorizontalLayout {
                 height: root.line; spacing: 4px;
-                for title[i] in ["Playing","MIDI Learn","Talkbox output"]: Button { label: title; lit: Studio.option-tab == i; accent: #6cb9ff; hit => { Studio.option-tab = i; } }
+                for tab in [0,3,1,2]: Button {
+                    label: ["Playing","MIDI Learn","Talkbox output","Timing"][tab];
+                    lit: Studio.option-tab == tab; accent: #6cb9ff; hit => { Studio.option-tab = tab; }
+                }
             }
-            if Studio.option-tab != 2: HorizontalLayout {
+            if Studio.option-tab < 2: HorizontalLayout {
                 spacing: 5px; height: root.line;
                 Label { text: Studio.midi; font-size: root.font; horizontal-alignment: left; horizontal-stretch: 3; }
                 Button { label: "Next input"; width: 108px; hit => { Studio.next-port(); } }
@@ -513,6 +561,28 @@ export component ProducerOptions inherits Rectangle {
                 }
                 HorizontalLayout {
                     height: root.line; spacing: 4px;
+                    Label { text: "Key velocity"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
+                    Button { label: "Dynamic"; lit: !Studio.fixed-velocity; hit => { Studio.velocity(false); } }
+                    Button { label: "Fixed · 100"; lit: Studio.fixed-velocity; hit => { Studio.velocity(true); } }
+                }
+                Help { text: "Fixed gives soft and hard key presses the same velocity. Sampler pads keep their touch response."; font-size: root.font; }
+                if !root.compact: Help { text: "The piano appears in Sounds, Loops and Talkbox. Open Timing for the metronome and note grid."; font-size: root.font; }
+            }
+            if Studio.option-tab == 3: VerticalLayout {
+                spacing: root.compact ? 4px : 9px;
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
+                    Label { text: "Metronome"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
+                    Button { label: "Off"; lit: !Studio.click; hit => { Studio.clock(Studio.tempo,Studio.follow,false); } }
+                    Button { label: "Headphones"; lit: Studio.click && Studio.click-cue; accent: #66bcff;
+                        hit => { Studio.click-output(true); Studio.clock(Studio.tempo,Studio.follow,true); } }
+                    Button { label: "Master"; lit: Studio.click && !Studio.click-cue; accent: #ffc46d;
+                        hit => { Studio.click-output(false); Studio.clock(Studio.tempo,Studio.follow,true); } }
+                }
+                Help { font-size: root.font; text: Studio.click && !Studio.click-cue ? "Master sends the click to the audience."
+                    : !Studio.cue-available ? "For a private click, assign a separate headphone output in Audio." : "Use Headphones to hear the click only in your cue mix."; }
+                HorizontalLayout {
+                    height: root.line; spacing: 4px;
                     Label { text: "Key timing"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
                     Button { label: "Record only"; lit: !Studio.live-grid; hit => { Studio.snap-live(false); } }
                     Button { label: "Live + record"; lit: Studio.live-grid; hit => { Studio.snap-live(true); } }
@@ -522,7 +592,7 @@ export component ProducerOptions inherits Rectangle {
                     Label { text: "Note grid"; font-size: root.font; width: root.width * 0.3; horizontal-alignment: left; }
                     for title[i] in Studio.grids: Button { label: title; lit: Studio.grid == i; hit => { Studio.snap(i); } }
                 }
-                if !root.compact: Help { text: "The piano appears in Sounds, Loops and Talkbox. Sampler pads have their own record and playback timing."; font-size: root.font; }
+                Help { text: "Loops count in four full beats. Sampler recording and playback use their own timing."; font-size: root.font; }
             }
             if Studio.option-tab == 1: VerticalLayout {
                 spacing: root.compact ? 3px : 8px;

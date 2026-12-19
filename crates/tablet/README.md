@@ -184,23 +184,33 @@ effects and restores each level to unity on that deck. Tap **SLIP** to prepare a
 
 As you mute, isolate or change the level of a part, the scrolling waveform
 and deck overview redraw for the selected mix, including while paused.
-The waveform draws the area near the playhead first once HQ audio is ready. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
+The waveform draws the area near the playhead first once stem audio is ready. Muting all parts gives a flat display. When ready, drums are blue, bass magenta, instruments red and vocals green. Use the per-deck view switch to see the original waveform without changing audio. Library previews
 represent the track, independent of the deck’s stem mix.
 
-On iPhone and iPad, press **SLIP** on the NS6II or open **STATUS → STEMS**
-to request HQ separation. An unprepared deck’s stem buttons also start HQ.
-When prompted, choose **DOWNLOAD + HQ** on Wi-Fi. The vocal model uses
-456 MB and the backing model uses 84 MB. Existing downloads are reused.
-Cancel leaves the song untouched. Tap the waiting area to request HQ again.
+On iPhone, iPad and Windows, press **SLIP** on the NS6II, open **STATUS →
+STEMS** or select a deck's **Vox** or **Mids** in Talkbox. Choose
+**DOWNLOAD** on Wi-Fi if prompted. Cancel leaves the song untouched.
+Tap the waiting area to try again.
 
-Open **MENU → Stems** to choose a profile. **Auto** selects **Studio**
+**Fast** is the default, including after upgrading from an HQ-only build.
+It uses Spleeter to separate drums, bass, instruments and vocals locally,
+starting near the playhead. Windows downloads the CPU model (79 MB).
+iPhone and iPad use Core ML (73 MB) and may need the CPU model as a
+fallback. The model stays on the device. Each newly loaded track gets
+fresh Fast stems when requested. Seeking beyond the prepared section
+can bring back the full mix while preparation catches up.
+
+To try **HQ**, open **MENU → Stems**, change the profile and reload the
+track. Select **DOWNLOAD + HQ** on first use. Both players use HTDemucs
+(84 MB). iOS also uses a separate vocal model (456 MB). On iOS, **Auto** selects **Studio**
 on devices with at least 10 GiB of physical memory and **HQ** elsewhere.
 Studio adds vocal cleanup while preserving the two rhythm estimates.
 Select **CPU** for the backing if you want to compare a problematic song
 with the automatic Metal result. Changes apply on the next track load.
-Older stem caches are prepared again on request. Model downloads are reused.
+Each deck keeps the method it loaded with. Fast bypasses saved HQ audio
+without deleting it.
 
-Select **Whole track** to wait until the entire song is ready before the
+In HQ, select **Whole track** to wait until the entire song is ready before the
 stem buttons light. In the default **Cue first** mode, keep the app open
 and leave the deck paused at the cue while FR-AZ prepares
 that section first. As soon as the controls light, use the stem buttons to
@@ -213,10 +223,10 @@ doesn't schedule a delayed mute.
 Wait for **READY** on the player before relying on isolation throughout a set.
 Short clips and songs with limited memory can still require full-track prep.
 **SLIP** toggles the display while preserving the mix. A new track starts unmuted.
-Completed separations load from the cache. NI STEM files keep their
+Completed HQ separations load from the cache. NI STEM files keep their
 embedded parts. A failed job offers a retry and leaves the mix intact.
 
-The app downloads Kim Vocal 2 from Hugging Face, and HTDemucs and optional
+The app downloads Kim Vocal 2 from Hugging Face, and Spleeter, HTDemucs and optional
 Beat This! analysis models from openDJ releases on GitHub. Downloads are
 checked against pinned SHA-256 digests. Music stays on device during
 analysis. Ordinary local playback works without these models.

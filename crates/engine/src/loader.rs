@@ -1235,9 +1235,19 @@ mod tests {
             .unwrap();
         }
         stems::mark_aligned(&output);
+        // On the same file another deck may explicitly request Fast.
+        // Ignore the cached HQ bank for that load without deleting it.
+        let mut fast = decode(&path).unwrap();
+        fast.fast_stems_only = true;
+        assert!(stems::find_for_audio(&path, &fast).is_none());
+        let native = dir.join("native.stem.mp4");
+        assert_eq!(
+            stems::find_for_audio(&native, &fast),
+            Some(StemSource::NiStem(native))
+        );
         for _ in 0..2 {
             let audio = Arc::new(decode(&path).unwrap());
-            let source = stems::find(&path).unwrap();
+            let source = stems::find_for_audio(&path, &audio).unwrap();
             assert!(audio.stems().is_none());
             load_cached_hq(&audio, &source, || true).unwrap();
             assert!(has_complete_hq(&audio));

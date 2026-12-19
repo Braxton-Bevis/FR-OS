@@ -1811,11 +1811,13 @@ export component AppWindow inherits Window {
         Controls.value(Controls.resolve("[Channel" + (d + 1) + "]", "stem_revision"), Controls.tick)
     }
     property <bool> confirming-hq;
-    public function confirm-hq(d: int) {
+    property <bool> confirming-fast;
+    public function confirm-stems(d: int, fast: bool) {
         // Opening the pad surface and pressing SLIP can arrive a frame
         // apart. Keep consent tied to the original deck and track.
         if !root.confirming-hq {
             root.confirming-hq = true;
+            root.confirming-fast = fast;
             root.hq-deck = d;
             root.hq-revision = root.stem-revision(d);
             hq-prompt.show();
@@ -1823,7 +1825,7 @@ export component AppWindow inherits Window {
     }
     public function request-hq(d: int) {
         if root.hq-needs-download || root.decks[d].info.stem-status != "" {
-            root.confirm-hq(d);
+            root.confirm-stems(d, false);
         } else {
             root.make-hq(d);
         }
@@ -1917,7 +1919,9 @@ export component AppWindow inherits Window {
         "D"+(d+1)+"   " + (!root.decks[d].loaded ? "No track" :
             root.decks[d].info.stem-status != "" ? root.decks[d].info.stem-status :
             root.decks[d].info.stem-preparing ? ("Separating  "+clamp(round(root.decks[d].info.stem-progress * 100),1,99)+"%") :
-            root.decks[d].info.stem-hq ? "HQ ready" : "Not prepared")
+            root.decks[d].info.stem-hq ? "HQ ready" :
+            StemUi.ready("[Channel" + (d+1) + "]") ? "Fast ready" :
+            StemUi.progress("[Channel" + (d+1) + "]") != "" ? StemUi.progress("[Channel" + (d+1) + "]") : "Not prepared")
     }
     function producer-settings() { root.settings-page = root.mobile-stems ? 4 : 3; settings-popup.show(); }
     public function open-settings() { root.settings-page = 0; settings-popup.show(); }
@@ -2371,11 +2375,14 @@ export component AppWindow inherits Window {
                 padding: 16px; spacing: 8px;
                 RxLabel {
                     height: 24px; font-size: 18px; font-weight: 700; color: #ccadff;
-                    text: "DECK " + (root.hq-deck + 1) + "    /    HQ STEMS";
+                    text: "DECK " + (root.hq-deck + 1) + (root.confirming-fast ? "    /    FAST STEMS" : "    /    HQ STEMS");
                 }
                 Text {
                     color: #e5ebf4; font-size: 15px; wrap: word-wrap; vertical-alignment: center;
-                    text: hq-body.changed-track ? "Track changed. Choose HQ again on the new track."
+                    text: hq-body.changed-track ? "Track changed. Choose stems again on the new track."
+                        : root.confirming-fast ? (SourceUi.windows
+                            ? "Download Spleeter once (79 MB). FR-AZ separates four parts locally, starting at the playhead."
+                            : "Download Spleeter (73 MB, plus 79 MB if the CPU fallback is needed). FR-AZ separates four parts on this device, starting at the playhead.")
                         : (hq-body.problem != "" ? hq-body.problem + " " : "")
                         + (root.hq-needs-download
                         ? (SourceUi.windows
@@ -2387,10 +2394,14 @@ export component AppWindow inherits Window {
                     height: 44px; spacing: 10px;
                     RxKey { label: "CANCEL"; hit => { root.confirming-hq = false; hq-prompt.close(); } }
                     if !hq-body.changed-track: RxKey {
-                        label: root.hq-needs-download ? "DOWNLOAD + HQ" : "RETRY HQ"; on: true;
+                        label: root.confirming-fast ? "DOWNLOAD" : root.hq-needs-download ? "DOWNLOAD + HQ" : "RETRY HQ"; on: true;
                         hit => {
                             if root.stem-revision(root.hq-deck) == root.hq-revision {
-                                root.make-hq(root.hq-deck);
+                                if root.confirming-fast {
+                                    Controls.set-value(Controls.resolve("[Channel" + (root.hq-deck+1) + "]", "stem_fast_approved"), 1);
+                                } else {
+                                    root.make-hq(root.hq-deck);
+                                }
                             }
                             root.confirming-hq = false;
                             hq-prompt.close();

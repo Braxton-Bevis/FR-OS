@@ -15,6 +15,14 @@ export global StemUi {
         Controls.value(Controls.resolve(group, "stem_ready"), Controls.tick) > 0
             && Controls.value(Controls.resolve(group, "stem_count"), Controls.tick) >= 4
     }
+    public pure function progress(group: string) -> string {
+        if Controls.value(Controls.resolve(group, "stem_busy"), Controls.tick) <= 0 { return ""; }
+        if Controls.value(Controls.resolve(group, "stem_download"), Controls.tick) == 0 { return "Connecting…"; }
+        if Controls.value(Controls.resolve(group, "stem_download"), Controls.tick) > 0 {
+            return "Downloading  " + round(Controls.value(Controls.resolve(group, "stem_download"), Controls.tick)) + "%";
+        }
+        return "Preparing stems…";
+    }
     public function prepare(group: string) {
         Controls.set-value(Controls.resolve(group, "prepare_stems"), 1);
     }
@@ -72,8 +80,7 @@ export component StemWaiting inherits Rectangle {
                     : (root.progress >= 0.97 ? "Saving HQ stems" : root.info.stem-hq ? "Preparing next section" : "Preparing HQ stems")
                         + "  " + min(99, round(root.progress * 100)) + "%")
                 : root.retry ? "Tap to retry HQ"
-                : root.fetching ? "Downloading stem model    " + round(root.download) + "%"
-                : root.busy ? "Preparing stems…" : "Tap to prepare stems";
+                : root.busy ? StemUi.progress(root.group) : "Tap to prepare stems";
         }
         if root.loaded: Text {
             color: #bcc8d3; font-size: 12px; horizontal-alignment: center;

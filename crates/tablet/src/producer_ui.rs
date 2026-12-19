@@ -23,6 +23,7 @@ struct Panel {
     output: Rc<RefCell<session::Output>>,
     keyboard: RefCell<Keyboard>,
     keys: [Option<ControlHandle>; DECKS],
+    prepare: [ControlHandle; DECKS],
     held: Rc<VecModel<bool>>,
     loops: Rc<VecModel<LoopView>>,
     levels: Rc<VecModel<f32>>,
@@ -171,6 +172,7 @@ impl Panel {
             let info = p.status(k);
             let view = LoopView {
                 state: info.state.into(),
+                count_in: info.count_in.into(),
                 bars: info.bars.into(),
                 progress: info.progress,
                 queued: info.queued.into(),
@@ -197,6 +199,7 @@ impl Panel {
             }
         }
         let (bpm, beat, linked) = p.clock();
+        s.set_cue_available(w.get_phones());
         if beat > 0 {
             s.set_beat(beat.into());
         }
@@ -281,6 +284,7 @@ impl Panel {
         }
         let sampler = p.sampler_status();
         s.set_take(sampler.state.into());
+        s.set_free_pad(sampler.first_free_pad().map_or(-1, i32::from));
         s.set_pad(if sampler.pad < 16 {
             sampler.pad.into()
         } else {
@@ -293,13 +297,16 @@ impl Panel {
         }
         for i in 0..16 {
             let bit = 1u16 << i;
-            let state = if sampler.queued & bit != 0 {
-                3
+            // Keep the custom-sample bit independent of playing/queued
+            // so it remains visible while the pad is performing.
+            let activity = if sampler.queued & bit != 0 {
+                4
             } else if sampler.playing & bit != 0 {
                 2
             } else {
-                i32::from(sampler.loaded & bit != 0)
+                0
             };
+            let state = activity | i32::from(sampler.loaded & bit != 0);
             if self.pads.row_data(i) != Some(state) {
                 self.pads.set_row_data(i, state);
             }
@@ -368,6 +375,7 @@ pub fn bind(
         output,
         keyboard: RefCell::new(Keyboard::new(p.clone(), controllers)),
         keys: std::array::from_fn(|i| registry.get(&deck_group(i), "key")),
+        prepare: std::array::from_fn(|i| registry.free(&deck_group(i), "prepare_stems")),
         held: Rc::new(VecModel::from(vec![false; 128])),
         loops: Rc::new(VecModel::from(vec![LoopView::default(); 4])),
         levels: Rc::new(VecModel::from(vec![0.; 12])),
@@ -505,6 +513,17 @@ pub fn bind(
         }
         s.set_busy(bank.busy());
     });
+    connect!(on_quick_record, |state, s, p, finish| {
+        if s.get_page() != 1 {
+            return;
+        }
+        if finish {
+            p.finish_pad_take();
+        } else {
+            p.record_next_pad();
+            state.refresh();
+        }
+    });
     connect!(on_sampler, |state, s, p, deck, armed, index, rec, play| {
         let Some(&beats) = [0, 1, 2, 4, 8, 16].get(index as usize) else {
             return;
@@ -548,6 +567,17 @@ pub fn bind(
         s.set_click(click);
         p.set_clock(tempo as u32, follow, click);
     });
+    connect!(on_click_output, |state, s, p, cue| {
+        // Changing the destination is explicit. Losing a headphone route
+        // never sends the click to the audience.
+        p.set_click_cue(cue);
+        s.set_click_cue(cue);
+    });
+    connect!(on_velocity, |state, s, p, fixed| {
+        p.set_fixed_velocity(fixed);
+        s.set_fixed_velocity(fixed);
+        settings::save(|v| v["producer_fixed_velocity"] = serde_json::json!(fixed));
+    });
     connect!(on_match_key, |state, s, p, k| {
         s.set_key_mode(if p.scale() >= 24 && (k == 2 || k == 4) {
             (k + 1) % 5
@@ -583,28 +613,15 @@ pub fn bind(
         state.route(k);
         state.refresh();
     });
-    let weak = w.as_weak();
     connect!(on_stem, |state, _s, p, k| {
+        if !(0..=2 * DECKS as i32).contains(&k) {
+            return;
+        }
         p.set_source(k as u8);
         if k > 0 {
-            let deck = (k - 1) / 2;
-            let needs = state
-                .engine
-                .loaded_tracks()
-                .try_read()
-                .ok()
-                .is_some_and(|tracks| {
-                    tracks
-                        .get(deck as usize)
-                        .and_then(Option::as_ref)
-                        .is_some_and(|t| {
-                            t.audio.as_ref().is_some_and(|a| a.stems().is_none())
-                                && crate::stem_info(t, 0.).can_prepare_hq
-                        })
-                });
-            if let Some(w) = weak.upgrade().filter(|_| needs) {
-                w.invoke_request_hq(deck);
-            }
+            // Use the same per-track mode, readiness and download handling
+            // as touch and MIDI requests, including the default Fast path.
+            state.prepare[(k as usize - 1) / 2].set_bool(true);
         }
         state.refresh();
     });
@@ -622,6 +639,11 @@ pub fn bind(
         }
     });
     let saved = settings::load();
+    let fixed = saved["producer_fixed_velocity"].as_bool().unwrap_or(false);
+    p.set_fixed_velocity(fixed);
+    s.set_fixed_velocity(fixed);
+    p.set_click_cue(true);
+    s.set_click_cue(true);
     s.set_show_keys(saved["producer_keys"].as_bool().unwrap_or(false));
     s.set_fx(saved["producer_fx"].as_bool().unwrap_or(true));
     s.set_record_index(

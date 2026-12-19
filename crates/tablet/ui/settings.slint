@@ -2,6 +2,7 @@
 import { Theme } from "../../app/ui/theme.slint";
 import { Controls } from "../../app/ui/controls.slint";
 import { ProducerOptions } from "producer.slint";
+import { StemUi } from "stems.slint";
 import { Segments } from "panels.slint";
 
 component Label inherits Text {
@@ -214,45 +215,15 @@ export component Settings inherits Rectangle {
         if root.page == 2 && root.mobile-stems: VerticalLayout {
             vertical-stretch: 1;
             spacing: root.compact ? 4px : 13px;
-            if root.windows-stems: VerticalLayout {
-                spacing: root.compact ? 3px : 9px;
-                Label { compact: root.compact; text: "HQ STEMS    /    HTDEMUCS"; }
-                Text {
-                    text: "Drums, bass, instruments and vocals. Request stems from a deck or controller to start separation.";
-                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
-                }
-                Label { compact: root.compact; text: "ENABLE STEM BUTTONS"; }
-                Segments {
-                    height: root.compact ? 33px : 42px;
-                    choices: ["Cue first", "Whole track"];
-                    chosen: root.whole-stems ? 1 : 0;
-                    picked(n) => { root.pick-stems(0, n == 1, root.cpu-stems); }
-                }
-                Text {
-                    text: root.whole-stems ? "Wait for the complete song so you can jump to any cue."
-                        : "Use stems as sections finish. Seeking ahead can bring back the full mix.";
-                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
-                }
-                Label { compact: root.compact; text: "PROCESSOR"; }
-                Segments {
-                    height: root.compact ? 33px : 42px;
-                    choices: ["Auto", "CPU"];
-                    chosen: root.cpu-stems ? 1 : 0;
-                    picked(n) => { root.pick-stems(0, root.whole-stems, n == 1); }
-                }
-                Text {
-                    text: root.cpu-stems ? "CPU separation can take longer. Use it if the display stalls."
-                        : "Use a compatible dedicated graphics card when available. Fall back to the CPU automatically.";
-                    color: #adbac6; font-size: root.compact ? 11px : 15px; wrap: word-wrap;
-                }
-            }
-            for option[i] in (root.windows-stems ? [] : ["SEPARATION QUALITY", "ENABLE STEM BUTTONS", "DRUMS & BASS PROCESSING"]): VerticalLayout {
+            for option[i] in (root.stem-quality == 0 ? ["SEPARATION"] :
+                    ["SEPARATION", "ENABLE STEM BUTTONS", root.windows-stems ? "PROCESSOR" : "DRUMS & BASS PROCESSING"]): VerticalLayout {
                 spacing: root.compact ? 3px : 9px;
                 Label { compact: root.compact; text: option; }
                 Segments {
                     height: root.compact ? 33px : 42px;
-                    choices: i == 0 ? [root.auto-studio ? "Auto · Studio" : "Auto · HQ", "HQ", "Studio"]
-                        : i == 1 ? ["Cue first", "Whole track"] : ["Auto · Metal", "CPU"];
+                    choices: i == 0 ? (root.windows-stems ? ["Fast", "HQ"] :
+                            ["Fast", "HQ", "Studio", root.auto-studio ? "Auto · Studio" : "Auto · HQ"])
+                        : i == 1 ? ["Cue first", "Whole track"] : [root.windows-stems ? "Auto" : "Auto · Metal", "CPU"];
                     chosen: i == 0 ? root.stem-quality : i == 1 ? (root.whole-stems ? 1 : 0) : (root.cpu-stems ? 1 : 0);
                     picked(n) => {
                         root.pick-stems(i == 0 ? n : root.stem-quality,
@@ -261,14 +232,35 @@ export component Settings inherits Rectangle {
                 }
                 Text {
                     wrap: word-wrap; color: #c1d1df; font-size: root.compact ? 12px : 15px;
-                    text: i == 0 ? (root.stem-quality == 2 || (root.stem-quality == 0 && root.auto-studio)
-                        ? "Studio reduces vocal bleed without changing the drum or bass tracks."
-                        : "HQ separates vocals, instruments, bass and drums with less processing.")
+                    text: i == 0 ? (root.stem-quality == 0
+                        ? "Spleeter starts at the playhead. The original mix plays in sections that are still processing."
+                        : root.windows-stems ? "HTDemucs separates all four parts. HQ uses more processing and saves finished tracks."
+                        : root.stem-quality == 2 || (root.stem-quality == 3 && root.auto-studio)
+                        ? "Studio adds a second vocal pass and uses more memory."
+                        : "HQ uses separate vocal and backing models.")
                         : i == 1 ? (root.whole-stems
                             ? "Wait for the entire track so you can jump to any cue."
                             : "Use stems as sections finish. Seeking ahead can bring back the full mix.")
+                        : root.windows-stems ? "Auto uses a compatible graphics card if available. Choose CPU if the display stalls."
                         : root.cpu-stems ? "Uses CPU for drums and bass. Vocals still use Metal."
                             : "Use CPU here if Auto stalls or the screen flashes.";
+                }
+            }
+            if root.stem-quality == 0: VerticalLayout {
+                spacing: root.compact ? 6px : 14px;
+                Label { compact: root.compact; text: "STEM WAVEFORM"; }
+                HorizontalLayout {
+                    height: root.compact ? 32px : 44px; spacing: 6px;
+                    for part[i] in StemUi.names: Rectangle {
+                        horizontal-stretch: 1; background: #0a1018;
+                        Rectangle { y: 0; height: 3px; background: StemUi.colors[i]; }
+                        Text { text: part; color: StemUi.colors[i]; font-size: root.compact ? 13px : 16px;
+                            horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+                Text {
+                    wrap: word-wrap; color: #c1d1df; font-size: root.compact ? 12px : 15px;
+                    text: "Open STEMS on a deck or choose Vox or Mids in Talkbox. When the controls light up, mute or solo a part to see the waveform change.";
                 }
             }
             Rectangle { vertical-stretch: 1; }
@@ -281,8 +273,7 @@ export component Settings inherits Rectangle {
                 }
             }
             Text {
-                text: root.windows-stems ? "Applies to the next separation. Finished stems stay in the cache."
-                    : "Load or reload a track to apply these settings.";
+                text: "Load or reload a track to apply these settings.";
                 color: #71c7ff; font-size: root.compact ? 12px : 15px; wrap: word-wrap;
             }
         }

@@ -21,13 +21,16 @@ play a local track, choose its deck, arm recording, then hit a pad. In
 free length mode hit the same pad again to finish. Playback and recording
 can each wait for the beat independently. Live takes last for this session.
 
-Request stems from the deck or controller to start local HTDemucs
-separation. Approve the one-time 84 MB model download. Menu > Stems
-shows each deck's progress. Cue first starts near the playhead. Whole
-track waits for a full separation. Auto selects a compatible GPU or
-falls back to the CPU. You can also choose CPU for the next job.
-The Windows build uses HTDemucs for all four parts. The separate
-Metal vocal model and Studio profile are specific to Apple hardware.
+Request stems from a deck, your controller or a Talkbox source.
+Fast is the default. Approve the Spleeter download (79 MB) the first
+time. FR-AZ separates drums, bass, instruments and vocals on the CPU,
+starting at the playhead. Seeking ahead can bring back the original mix.
+
+Menu > Stems shows each deck's progress. To try HQ, choose it there and
+reload the track. HQ uses HTDemucs (84 MB), saves completed separations
+and can use a compatible GPU or the CPU. Cue first starts near the
+playhead. Whole track waits for full separation. Switching back to Fast
+and reloading leaves any saved HQ stems available for later.
 
 This preview is unsigned. If Windows requires a trusted signature, use
 a signed release or ask your administrator. Keep security controls enabled.

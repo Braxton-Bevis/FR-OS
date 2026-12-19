@@ -12,6 +12,7 @@ struct Side {
     controller: ControlHandle,
     original: ControlHandle,
     prepare: ControlHandle,
+    approve_fast: ControlHandle,
     slip: ControlHandle,
     panel: ControlHandle,
     usable: ControlHandle,
@@ -44,7 +45,7 @@ impl Job {
                     .any(|t| t.audio.as_ref().is_some_and(|a| Arc::ptr_eq(a, &audio)))
             })
         };
-        if current() && audio.stems().is_none() {
+        if current() && audio.stems().is_none() && !audio.is_protected() {
             // Keep the UI and renderer free. Spleeter starts at the current
             // play position and supplies the remaining chunks progressively.
             let from =
@@ -68,24 +69,22 @@ impl Bank {
         reg.free("[Master]", "tablet_stems").set_bool(true);
         let (jobs, rx) = mpsc::sync_channel::<Job>(DECKS);
         let (tx, errors) = mpsc::channel();
-        // On Windows and iOS the engine owns HQ requests. Never start
-        // a second worker that could replace or race the selected stems.
-        if !crate::models::DIRECT_HQ {
-            let _ = std::thread::Builder::new()
-                .name("tablet-stems".into())
-                .stack_size(8 << 20)
-                .spawn(move || {
-                    while let Ok(job) = rx.recv() {
-                        let result =
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
-                                .unwrap_or_else(|_| Err("Stem prediction failed".to_string()));
-                        if let Err(e) = result {
-                            eprintln!("Stem preparation failed: {e}");
-                            let _ = tx.send(job.audio);
-                        }
+        // One background worker handles Fast jobs across all decks. HQ
+        // decks use the engine queue exclusively and never get sent here.
+        let _ = std::thread::Builder::new()
+            .name("tablet-stems".into())
+            .stack_size(8 << 20)
+            .spawn(move || {
+                while let Ok(job) = rx.recv() {
+                    let result =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run()))
+                            .unwrap_or_else(|_| Err("Stem prediction failed".to_string()));
+                    if let Err(e) = result {
+                        eprintln!("Stem preparation failed: {e}");
+                        let _ = tx.send(job.audio);
                     }
-                });
-        }
+                }
+            });
         Self {
             waves: crate::stem_wave::Waves::new(reg),
             sides: std::array::from_fn(|deck| {
@@ -94,6 +93,7 @@ impl Bank {
                     original: reg.free(&g, "stem_original"),
                     controller: reg.free(&g, "stem_controller"),
                     prepare: reg.free(&g, "prepare_stems"),
+                    approve_fast: reg.free(&g, "stem_fast_approved"),
                     slip: reg.free(&g, "stem_slip"),
                     panel: reg.free(&g, "stem_panel"),
                     usable: reg.free(&g, "stem_ready"),
@@ -139,12 +139,7 @@ impl Bank {
         };
         self.waves.update(&tracks);
         for (i, side) in self.sides.iter_mut().enumerate() {
-            side.download
-                .set(if !crate::models::DIRECT_HQ && side.queued {
-                    f64::from(crate::models::fast_download())
-                } else {
-                    -1.
-                });
+            let approved = crate::take(&side.approve_fast) > 0.;
             let original = side.original.get_bool();
             let changed = original != side.last_original;
             side.last_original = original;
@@ -161,6 +156,7 @@ impl Bank {
                 side.queued = false;
                 side.busy.set_bool(false);
                 side.usable.set_bool(false);
+                side.download.set(-1.);
                 if press {
                     notice = Some(format!("DECK {deck}    STEMS · Load a track"));
                 }
@@ -173,19 +169,26 @@ impl Bank {
                 side.requested = weak.clone();
                 side.pending = false;
                 side.queued = false;
+                side.busy.set_bool(false);
                 side.usable.set_bool(false);
             }
-            let requested = press || (panel && switched) || (slip && !original);
+            let direct_hq = crate::models::ON_DEMAND && !audio.fast_stems_only();
+            side.download.set(if !direct_hq && side.queued {
+                f64::from(crate::models::fast_download())
+            } else {
+                -1.
+            });
+            let approved = approved && !switched && !direct_hq;
+            let requested = press || approved || (panel && switched) || (slip && !original);
             let frame =
                 (side.position.get().clamp(0., 1.) * audio.len().saturating_sub(1) as f64) as usize;
             let ready = audio.stems().is_some_and(|s| {
                 s.ready_at(frame)
-                    && (!crate::models::DIRECT_HQ
-                        || s.playing_quality() == opendj_engine::stems::Quality::High)
+                    && (!direct_hq || s.playing_quality() == opendj_engine::stems::Quality::High)
             });
             let was_ready = side.usable.get_bool();
             side.usable.set_bool(ready);
-            if !switched && was_ready && !ready && crate::models::DIRECT_HQ {
+            if !switched && was_ready && !ready && direct_hq {
                 notice = Some(format!(
                     "DECK {deck}   Outside prepared HQ audio · Original mix"
                 ));
@@ -204,7 +207,7 @@ impl Bank {
                 if requested || (!was_ready && (panel || side.queued)) {
                     notice = Some(if side.controller.get_bool() {
                         format!("DECK {deck}   FX1 Bass + Drums    FX2 Instruments    FX3 Vocals    TAP All")
-                    } else if crate::models::DIRECT_HQ {
+                    } else if direct_hq {
                         if audio.stems().is_some_and(|s| s.current().is_complete()) {
                             format!("DECK {deck}   Full track ready")
                         } else {
@@ -219,7 +222,7 @@ impl Bank {
                 side.queued = false;
                 continue;
             }
-            if crate::models::DIRECT_HQ {
+            if direct_hq {
                 // SLIP, the NS6II stem keys and touch pads all request the
                 // same bank. Never expose Fast between request and completion.
                 let track = tracks[i].as_ref().expect("loaded audio");
@@ -243,7 +246,7 @@ impl Bank {
                     failed,
                 );
                 match action {
-                    hq::Action::Confirm => w.invoke_confirm_hq(i as i32),
+                    hq::Action::Confirm => w.invoke_confirm_stems(i as i32, false),
                     hq::Action::Prepare => {
                         w.invoke_make_hq(i as i32);
                         notice = Some(format!("DECK {deck}   Preparing HQ stems…"));
@@ -262,10 +265,25 @@ impl Bank {
                 continue;
             }
             if requested || (was_ready && panel) {
-                notice = Some(format!("DECK {deck}    Preparing stems at the playhead…"));
-                if !side.queued && audio.stems().is_none() {
+                if !side.pending && !side.queued && audio.stems().is_none() {
+                    let path = tracks[i].as_deref().and_then(crate::path_of);
+                    if path.is_some_and(opendj_engine::stems::is_ni_stem) {
+                        notice = Some(format!("DECK {deck}    Loading original STEM file"));
+                        continue;
+                    }
+                    if audio.is_protected() {
+                        notice = Some(format!("DECK {deck}    Stems unavailable for this source"));
+                        continue;
+                    }
+                    if !approved && crate::models::fast_needs_download() {
+                        w.invoke_confirm_stems(i as i32, true);
+                        continue;
+                    }
                     side.pending = true;
                 }
+                notice = Some(format!(
+                    "DECK {deck}    Preparing Fast stems at the playhead…"
+                ));
             }
             if side.pending && audio.is_complete() && !audio.is_empty() && audio.stems().is_none() {
                 let job = Job {

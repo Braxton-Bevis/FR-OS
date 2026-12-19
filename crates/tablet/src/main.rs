@@ -54,7 +54,6 @@ mod session;
 mod settings;
 mod shared;
 mod stem_bank;
-#[cfg(any(target_os = "ios", windows))]
 mod stem_settings;
 mod stem_wave;
 mod thumbnails;
@@ -778,6 +777,7 @@ fn hq_progress(value: Option<f32>) -> (String, f32) {
 /// playing, whether high-quality ones are being made, and how far along.
 fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
     use opendj_engine::stems::{self, Quality, Separation};
+    let fast_only = track.audio.as_ref().is_some_and(|a| a.fast_stems_only());
     let stems = track.audio.as_ref().and_then(|a| a.stems());
     let hq =
         stems.is_some_and(|s| s.playing_quality() == Quality::High && s.current().decoded() > 0);
@@ -787,7 +787,11 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
             .ready_seconds((seconds * f64::from(s.sample_rate)) as usize)
     });
     let path = path_of(track);
-    let separation = path.filter(|_| !complete).and_then(stems::separation);
+    // Another deck can run HQ for the same path. That job has no bearing
+    // on this deck's Spleeter bank, even if the earlier HQ attempt failed.
+    let separation = path
+        .filter(|_| !fast_only && !complete)
+        .and_then(stems::separation);
     // Done describes a previous job, not necessarily this playback. Its
     // cache could have been evicted since the last time we played the file.
     let busy = matches!(separation, Some(Separation::Waiting | Separation::Running));
@@ -801,7 +805,7 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
             )
         }),
         Some(Separation::Failed(e)) => (hq_problem(&e).into(), -1.),
-        _ if models::DIRECT_HQ && hq && !complete => ("Partial".into(), -1.),
+        _ if models::ON_DEMAND && hq && !complete => ("Partial".into(), -1.),
         _ => (String::new(), -1.),
     };
     DeckInfo {
@@ -823,12 +827,13 @@ fn stem_info(track: &Track, seconds: f64) -> DeckInfo {
         stem_ahead: ahead.map_or(-1, |n| n as i32),
         stem_preparing: busy && !complete,
         stem_progress: progress,
-        // iOS and Windows start directly from the source file. A native
-        // STEM file is already mastered and loads through the decoder.
-        can_prepare_hq: path.is_some()
+        // The selected engine stays fixed until the next load.
+        can_prepare_hq: track.audio.is_some()
+            && !fast_only
+            && path.is_some()
             && !complete
             && !busy
-            && if models::DIRECT_HQ {
+            && if models::ON_DEMAND {
                 !path.is_some_and(stems::is_ni_stem)
             } else {
                 stems.is_some_and(|s| s.decoded() > 0)
@@ -1360,7 +1365,7 @@ fn main() -> Result<(), slint::PlatformError> {
         opendj_engine::separation::set_on_load(false);
     }
     // Loading a track never starts stem separation by default. Use a stem control to request separation.
-    if models::DIRECT_HQ {
+    if models::ON_DEMAND {
         opendj_engine::separation::set_on_load(false);
     }
     // Processing starts on a stem request. Merely loading a track should
@@ -1443,8 +1448,9 @@ fn main() -> Result<(), slint::PlatformError> {
 
     full_screen()?;
     let window = AppWindow::new()?;
-    #[cfg(any(target_os = "ios", windows))]
-    stem_settings::bind(&window);
+    if models::ON_DEMAND {
+        stem_settings::bind(&window);
+    }
     window.set_hq_needs_download(models::hq_needs_download());
     window.set_show_set_timer(
         settings::load()["show_set_timer"]

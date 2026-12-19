@@ -43,7 +43,20 @@ jobs:
           --no-default-features --features opendj-engine/producer
           --lib --bin opendj-tablet -- producer:: producer_ folder::tests
           folder::windows::tests windows_assets::tests bundled_mapping supported_controllers
-          stem_bank::hq::tests windows_hq_only_requires_htdemucs
+          stem_bank:: stem_settings::tests models::tests windows_hq_only_requires_htdemucs
+          direct_hq_attaches_without_fast_and_reloads_the_same_cache
+      - name: Check Fast stems on 44.1 and 48 kHz generated tracks
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $env:OPENDJ_MODELS = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'fast-test')).FullName
+          $name = 'spleeter-4stems.safetensors'
+          $path = Join-Path $env:OPENDJ_MODELS $name
+          Invoke-WebRequest "https://github.com/openwave-studio/opendj/releases/download/stem-models/$name" -OutFile $path -MaximumRetryCount 2
+          if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne '4f3c1011feda8f2cccaef9735fad04f272c87bd5ad0a93dd53a3d622c4ed31c5') {
+            throw 'Unexpected Spleeter model'
+          }
+          cargo test --release --locked -p opendj-engine -p opendj-tablet --no-default-features --features opendj-engine/producer --lib --bin opendj-tablet -- --ignored --test-threads=1 --nocapture spleeter_on_load_
       - name: Stage the portable player
         shell: pwsh
         run: scripts/bundle-fr-az-windows.ps1

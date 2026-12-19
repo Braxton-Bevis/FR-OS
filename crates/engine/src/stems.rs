@@ -712,11 +712,14 @@ pub fn find(path: &Path) -> Option<StemSource> {
     )
 }
 
-pub(crate) fn find_for_audio(path: &Path, _audio: &crate::track::Audio) -> Option<StemSource> {
+pub(crate) fn find_for_audio(path: &Path, audio: &crate::track::Audio) -> Option<StemSource> {
+    if audio.fast_stems_only() && !is_ni_stem(path) {
+        return None;
+    }
     find_cached(
         path,
         #[cfg(target_os = "ios")]
-        _audio.stem_options,
+        audio.stem_options,
     )
 }
 

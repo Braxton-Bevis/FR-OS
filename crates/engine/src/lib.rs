@@ -1070,6 +1070,9 @@ impl AudioEngine {
     }
 
     fn prepare_hq(&self, track: &Track, first: bool) {
+        if track.audio.as_ref().is_some_and(|a| a.fast_stems_only()) {
+            return;
+        }
         let Source::File(path) = &track.source else {
             return;
         };
@@ -1105,6 +1108,9 @@ impl AudioEngine {
                             return None;
                         }
                         let audio = t.audio.clone()?;
+                        if audio.fast_stems_only() {
+                            return None;
+                        }
                         #[cfg(target_os = "ios")]
                         if profile.is_some_and(|p| audio.stem_options.marker() != p) {
                             return None;
@@ -1142,6 +1148,9 @@ impl AudioEngine {
             for t in decks {
                 let here = matches!(&t.source, Source::File(p) if *p == file);
                 if let (true, Some(audio)) = (here, &t.audio) {
+                    if audio.fast_stems_only() {
+                        continue;
+                    }
                     #[cfg(target_os = "ios")]
                     if profile.is_some_and(|p| audio.stem_options.marker() != p) {
                         continue;

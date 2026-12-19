@@ -1,5 +1,5 @@
 //! Four independent MIDI loops. A take is a single pass, including an overdub.
-//! Transport changes snap to bar lines. Note starts have an optional grid.
+//! Each take has a full four-beat count-in. Note starts have an optional grid.
 //! Storage is reserved at construction and retained across clears and resets.
 
 use super::voices::{Voices, INSTRUMENTS, PADS};
@@ -202,6 +202,7 @@ struct Slot {
     bars: u8,
     state: u8,
     pending: Pending,
+    capture_at: f64,
     origin: f64,
     next_event: f64,
     overflow: bool,
@@ -218,6 +219,7 @@ impl Slot {
             bars: 0,
             state: EMPTY,
             pending: Pending::None,
+            capture_at: 0.,
             origin: 0.,
             next_event: f64::INFINITY,
             overflow: false,
@@ -272,14 +274,29 @@ impl Slot {
         self.next_event = beat;
     }
 
-    fn on_bar(&mut self, beat: f64, live: &Live, handoff: bool, grid: f64, gates: &mut Gates) {
+    fn on_beat(&mut self, beat: f64, live: &Live, handoff: bool, grid: f64, gates: &mut Gates) {
+        if self.pending == Pending::Capture {
+            if beat < self.capture_at {
+                return;
+            }
+        } else if self.capturing() {
+            // The new take's bar one can be on any deck beat. Count whole
+            // bars from punch-in, even when finishing a long pass early.
+            let elapsed = beat - self.takes[self.count].origin;
+            if !handoff
+                && elapsed < self.span()
+                && (self.pending == Pending::None || elapsed.rem_euclid(BAR) != 0.)
+            {
+                return;
+            }
+        } else if beat.rem_euclid(BAR) != 0. {
+            // Stop and relaunch still use the shared transport's bar line.
+            return;
+        }
         let pending = std::mem::take(&mut self.pending);
         if self.capturing() {
             let span = self.span();
             let take = &mut self.takes[self.count];
-            if !handoff && pending == Pending::None && beat < take.origin + span {
-                return;
-            }
             take.close(beat, span, live, gates);
             self.overflow = take.overflow;
             if take.has_notes && !take.overflow {
@@ -350,7 +367,8 @@ pub struct Looper {
     live: Live,
     gates: Box<Gates>,
     now: f64,
-    bar: f64,
+    next_beat: f64,
+    following: bool,
     step: f64,
     tempo: f64,
     grid: f64,
@@ -364,7 +382,8 @@ impl Looper {
             live: Live::new(),
             gates: vec![[(0., 0., 0); 128]; INSTRUMENTS].into_boxed_slice(),
             now: 0.,
-            bar: 0.,
+            next_beat: 0.,
+            following: false,
             step: 2. / 48_000.,
             tempo: 120.,
             grid: 0.,
@@ -383,6 +402,12 @@ impl Looper {
         };
     }
 
+    fn idle(&self) -> bool {
+        self.slots
+            .iter()
+            .all(|s| matches!(s.state, EMPTY | STOPPED) && s.pending == Pending::None)
+    }
+
     pub fn begin_block(&mut self, beat: Option<f64>, bpm: f64, rate: f32) {
         if bpm.is_finite() && bpm > 0. {
             self.tempo = bpm.clamp(20., 400.);
@@ -393,14 +418,12 @@ impl Looper {
             48_000.
         };
         self.step = self.tempo / 60. / rate as f64;
-        if let Some(target) = beat.filter(|b| b.is_finite()) {
-            if self
-                .slots
-                .iter()
-                .all(|s| matches!(s.state, EMPTY | STOPPED) && s.pending == Pending::None)
-            {
+        let beat = beat.filter(|b| b.is_finite());
+        self.following = beat.is_some();
+        if let Some(target) = beat {
+            if self.idle() {
                 self.now = target.rem_euclid(BAR);
-                self.bar = ((self.now - EPS) / BAR).ceil() * BAR;
+                self.next_beat = (self.now - EPS).ceil();
             } else {
                 // Keep the clock monotonic over seeks, jogs, leader changes
                 // and DJ beat loops. Follow the pulse without dropping notes
@@ -411,20 +434,29 @@ impl Looper {
         }
     }
 
-    fn bar_if_due(&mut self) {
-        if self.now + EPS < self.bar {
+    pub(super) fn beat_if_due(&mut self) {
+        if self.now + EPS < self.next_beat {
             return;
         }
-        let handoff = self.slots.iter().any(|s| s.pending == Pending::Capture);
+        let handoff = self
+            .slots
+            .iter()
+            .any(|s| s.pending == Pending::Capture && self.next_beat >= s.capture_at);
         for slot in &mut self.slots {
-            slot.on_bar(self.bar, &self.live, handoff, self.grid, &mut self.gates);
+            slot.on_beat(
+                self.next_beat,
+                &self.live,
+                handoff,
+                self.grid,
+                &mut self.gates,
+            );
         }
-        self.bar += BAR;
+        self.next_beat += 1.;
     }
 
     /// Tick once before generating the sample on all four loop lanes.
     pub fn tick(&mut self, voices: &mut Voices) {
-        self.bar_if_due();
+        self.beat_if_due();
         for (lane, slot) in self.slots.iter_mut().enumerate() {
             slot.play(self.now, lane as u8, voices);
         }
@@ -443,7 +475,7 @@ impl Looper {
         if instrument as usize >= INSTRUMENTS || key > 127 {
             return;
         }
-        self.bar_if_due();
+        self.beat_if_due();
         if instrument == PADS {
             if velocity > 0 {
                 self.write(Event::Key(PADS, key, velocity));
@@ -461,7 +493,7 @@ impl Looper {
 
     pub fn input_sustain(&mut self, on: bool) {
         if self.live.pedal != on {
-            self.bar_if_due();
+            self.beat_if_due();
             self.live.pedal = on;
             self.write(Event::Sustain(on));
         }
@@ -469,7 +501,7 @@ impl Looper {
 
     pub fn input_bend(&mut self, semitones: f32) {
         if semitones.is_finite() && self.live.bend != semitones {
-            self.bar_if_due();
+            self.beat_if_due();
             self.live.bend = semitones;
             self.write(Event::Bend(semitones));
         }
@@ -477,6 +509,7 @@ impl Looper {
 
     /// 0 arm / overdub / resume, 1 start or stop, 2 undo, 3 clear.
     pub fn command(&mut self, slot: usize, action: u8, bars: u8, voices: &mut Voices) {
+        let free_start = !self.following && self.idle();
         let Some(s) = self.slots.get_mut(slot) else {
             return;
         };
@@ -532,8 +565,15 @@ impl Looper {
         }
         s.pending = next;
         if next == Pending::Capture {
-            // One live keyboard has one record destination. Allow a handoff
-            // on the same downbeat as the previous phrase finishes.
+            // Free first take starts counting immediately. Otherwise stay
+            // on the live pulse but never borrow a partial bar for count-in.
+            if free_start {
+                self.now = ((self.now - EPS) / BAR).ceil() * BAR;
+                self.next_beat = self.now;
+            }
+            s.capture_at = (self.now - EPS).ceil() + BAR;
+            // A replacement arm gets its own count-in. The previous take
+            // keeps recording until its natural end or the new punch-in.
             for (i, other) in self.slots.iter_mut().enumerate() {
                 if i != slot && other.pending == Pending::Capture {
                     other.cancel();
@@ -544,6 +584,39 @@ impl Looper {
 
     pub fn state(&self, slot: usize) -> u8 {
         self.slots.get(slot).map_or(EMPTY, |s| s.state)
+    }
+
+    /// Zero while waiting for the first whole pulse, then 4, 3, 2, 1.
+    pub fn count_in(&self, slot: usize) -> u8 {
+        self.slots.get(slot).map_or(0, |s| {
+            let remaining = (s.capture_at - self.now - EPS).ceil();
+            if s.pending == Pending::Capture && (1.0..=BAR).contains(&remaining) {
+                remaining as u8
+            } else {
+                0
+            }
+        })
+    }
+
+    pub fn whole_beat(&self) -> i64 {
+        (self.now + EPS).floor() as i64
+    }
+
+    /// Keep the click accent and on-screen beat lights together from the
+    /// first count-in pulse through the last recorded bar.
+    pub fn beat_in_bar(&self) -> u8 {
+        for k in 0..SLOTS {
+            let left = self.count_in(k);
+            if left > 0 {
+                return 5 - left;
+            }
+        }
+        let origin = self
+            .slots
+            .iter()
+            .find(|s| s.capturing())
+            .map_or(0, |s| s.takes[s.count].origin as i64);
+        (self.whole_beat() - origin).rem_euclid(4) as u8 + 1
     }
 
     pub fn queued(&self, slot: usize) -> u8 {
@@ -564,8 +637,10 @@ impl Looper {
         let Some(s) = self.slots.get(slot) else {
             return 0.;
         };
+        if s.pending == Pending::Capture {
+            return (1. - (s.capture_at - self.now) / BAR).clamp(0., 1.) as f32;
+        }
         match s.state {
-            ARMED => (self.now.rem_euclid(BAR) / BAR) as f32,
             // A new layer can start halfway through an existing phrase.
             // Show how much of the recording window the performer has used.
             RECORDING | OVERDUB => {
@@ -600,7 +675,8 @@ impl Looper {
     pub fn reset(&mut self) {
         self.live.clear();
         self.now = 0.;
-        self.bar = 0.;
+        self.next_beat = 0.;
+        self.following = false;
         for slot in &mut self.slots {
             slot.count = 0;
             slot.overflow = false;
@@ -630,6 +706,58 @@ mod tests {
     }
 
     #[test]
+    fn every_deck_phase_gets_four_complete_beats_before_the_first_recorded_pad() {
+        for beat in [0., 0.5, 1., 2.5, 3., 3.98] {
+            let (mut l, mut v) = pair();
+            l.begin_block(Some(beat), 120., 100.);
+            l.command(0, 0, 1, &mut v);
+            frames(
+                &mut l,
+                &mut v,
+                ((beat.ceil() - beat) * 50.).round() as usize,
+            );
+            for count in (1..=4).rev() {
+                l.input(PADS, 37, 90);
+                assert_eq!(l.state(0), ARMED, "armed at {beat}");
+                assert_eq!(l.count_in(0), count);
+                assert_eq!(l.beat_in_bar(), 5 - count);
+                frames(&mut l, &mut v, 50);
+            }
+            l.input(PADS, 36, 88);
+            assert_eq!(l.state(0), RECORDING);
+            assert_eq!(l.count_in(0), 0);
+            assert_eq!(l.beat_in_bar(), 1);
+            frames(&mut l, &mut v, FRAME_BAR + 1);
+            assert_eq!(l.state(0), PLAYING);
+            let recorded = &l.slots[0].takes[0].events;
+            assert_eq!(recorded.len(), 1);
+            assert!(matches!(recorded[0].event, Event::Key(PADS, 36, 88)));
+            assert!(recorded[0].at < EPS);
+        }
+    }
+
+    #[test]
+    fn free_count_starts_now_and_rearming_after_cancel_always_gets_four_beats() {
+        let (mut l, mut v) = pair();
+        frames(&mut l, &mut v, 137);
+        l.command(3, 0, 1, &mut v);
+        assert_eq!(l.count_in(3), 4);
+        frames(&mut l, &mut v, 153);
+        assert_eq!(l.count_in(3), 1);
+        l.command(3, 2, 1, &mut v);
+        assert_eq!(l.count_in(3), 0);
+        l.command(3, 0, 1, &mut v);
+        assert_eq!(l.count_in(3), 4);
+        frames(&mut l, &mut v, 100);
+        assert_eq!(l.count_in(3), 2);
+        l.begin_block(None, 60., 100.);
+        frames(&mut l, &mut v, 200);
+        assert_eq!(l.state(3), ARMED);
+        l.tick(&mut v);
+        assert_eq!(l.state(3), RECORDING);
+    }
+
+    #[test]
     fn arm_and_record_exact_lengths_even_if_tempo_changes() {
         let (mut l, mut v) = pair();
         for bars in [1, 2, 4, 8] {
@@ -637,7 +765,7 @@ mod tests {
             l.begin_block(Some(-0.5), 120., 100.);
             l.command(0, 0, bars, &mut v);
             assert_eq!((l.state(0), l.bars(0), l.queued(0)), (ARMED, bars, 1));
-            frames(&mut l, &mut v, 25);
+            frames(&mut l, &mut v, 25 + FRAME_BAR);
             assert_eq!(l.state(0), ARMED);
             l.input(0, 60, 100);
             assert_eq!(l.state(0), RECORDING);
@@ -666,7 +794,7 @@ mod tests {
         l.command(2, 0, 1, &mut v);
         l.input_bend(1.);
         l.input_sustain(true);
-        frames(&mut l, &mut v, FRAME_BAR + 1);
+        frames(&mut l, &mut v, 2 * FRAME_BAR + 1);
         assert_eq!(l.state(2), EMPTY);
         assert_eq!(l.bars(2), 0);
     }
@@ -675,11 +803,17 @@ mod tests {
     fn stop_relaunch_and_undo_keep_overdub_on_its_original_bar() {
         let (mut l, mut v) = pair();
         l.command(2, 0, 2, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         l.input(PADS, 36, 100);
-        frames(&mut l, &mut v, 2 * FRAME_BAR + 1);
+        frames(&mut l, &mut v, 2 * FRAME_BAR);
+        l.beat_if_due();
         l.command(2, 0, 1, &mut v);
         assert_eq!(l.queued(2), 1);
-        frames(&mut l, &mut v, FRAME_BAR - 1);
+        for count in (1..=4).rev() {
+            assert_eq!(l.count_in(2), count);
+            l.input(PADS, 37, 90);
+            frames(&mut l, &mut v, 50);
+        }
         l.input(1, 61, 80);
         assert_eq!(l.state(2), OVERDUB);
         assert!(l.progress(2) < 0.001);
@@ -687,6 +821,7 @@ mod tests {
         l.input(1, 61, 0);
         frames(&mut l, &mut v, 2 * FRAME_BAR - 40 + 1);
         assert_eq!(l.slots[2].count, 2);
+        assert_eq!(l.slots[2].takes[1].events.len(), 2);
         assert_eq!(l.slots[2].owner[1][61], 1);
         l.command(2, 1, 1, &mut v);
         assert_eq!(l.queued(2), 2);
@@ -716,7 +851,7 @@ mod tests {
         l.input(2, 73, 70);
         l.input_sustain(true);
         l.input_bend(-2.);
-        frames(&mut l, &mut v, 50 + FRAME_BAR + 1);
+        frames(&mut l, &mut v, 2 * FRAME_BAR + 1);
         let take = &l.slots[0].takes[0];
         assert_eq!(take.events.len(), 6);
         assert!(matches!(take.events[0].event, Event::Bend(-2.)));
@@ -732,11 +867,16 @@ mod tests {
     #[test]
     fn handoff_and_panic_keep_only_completed_passes() {
         let (mut l, mut v) = pair();
-        l.command(0, 0, 1, &mut v);
+        l.command(0, 0, 2, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         l.input(PADS, 36, 90);
         l.tick(&mut v);
         l.command(1, 0, 1, &mut v);
         frames(&mut l, &mut v, FRAME_BAR - 1);
+        l.beat_if_due();
+        assert_eq!(l.state(0), RECORDING);
+        assert_eq!(l.count_in(1), 1);
+        frames(&mut l, &mut v, 50);
         l.input(2, 48, 96);
         assert_eq!(l.state(0), PLAYING);
         assert_eq!(l.state(1), RECORDING);
@@ -752,6 +892,7 @@ mod tests {
         let (mut l, mut v) = pair();
         let base = l.slots[1].takes[0].events.as_ptr();
         l.command(1, 0, 1, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         for _ in 0..=EVENTS {
             l.input(1, 50, 127);
         }
@@ -768,11 +909,12 @@ mod tests {
     fn capacity_is_finite_and_undo_allows_a_new_overdub() {
         let (mut l, mut v) = pair();
         l.command(0, 0, 1, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         l.input(PADS, 36, 80);
         frames(&mut l, &mut v, FRAME_BAR + 1);
         for _ in 1..TAKES {
             l.command(0, 0, 1, &mut v);
-            frames(&mut l, &mut v, FRAME_BAR);
+            frames(&mut l, &mut v, FRAME_BAR + 50);
             l.input(PADS, 36, 80);
             frames(&mut l, &mut v, FRAME_BAR);
         }
@@ -790,6 +932,7 @@ mod tests {
         let (mut l, mut v) = pair();
         l.begin_block(Some(16.), 120., 100.);
         l.command(3, 0, 1, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         l.input(3, 62, 70);
         frames(&mut l, &mut v, 50);
         let before = l.beat();
@@ -823,7 +966,7 @@ mod tests {
             l.reset();
             l.set_grid(grid);
             l.command(2, 0, 1, &mut v);
-            frames(&mut l, &mut v, 31);
+            frames(&mut l, &mut v, FRAME_BAR + 31);
             l.set_grid(0);
             l.input(0, 61, 127);
             l.input(PADS, 37, 96);
@@ -854,7 +997,7 @@ mod tests {
         let (mut l, mut v) = pair();
         l.command(0, 0, 1, &mut v);
         l.set_grid(3);
-        frames(&mut l, &mut v, FRAME_BAR - 4);
+        frames(&mut l, &mut v, 2 * FRAME_BAR - 4);
         l.input(0, 60, 100);
         frames(&mut l, &mut v, 5);
         assert_eq!(l.state(0), PLAYING);
@@ -872,6 +1015,7 @@ mod tests {
         let (mut l, mut v) = pair();
         l.set_grid(1);
         l.command(0, 0, 1, &mut v);
+        frames(&mut l, &mut v, FRAME_BAR);
         l.input(0, 61, 88);
         frames(&mut l, &mut v, 4);
         l.input(0, 61, 110);
@@ -891,7 +1035,7 @@ mod tests {
         l.command(0, 0, 1, &mut v);
         l.input(2, 60, 70);
         l.input(0, 60, 90);
-        frames(&mut l, &mut v, 25 + 10);
+        frames(&mut l, &mut v, 25 + FRAME_BAR + 10);
         l.input(0, 60, 0);
         frames(&mut l, &mut v, 20);
         l.input(2, 60, 0);
@@ -913,7 +1057,7 @@ mod tests {
         l.input(a, 60, 96);
         l.input(b, 60, 112);
         l.input(b + 1, 60, 127);
-        frames(&mut l, &mut v, 25 + 10);
+        frames(&mut l, &mut v, 25 + FRAME_BAR + 10);
         l.input(a, 60, 0);
         frames(&mut l, &mut v, 20);
         l.input(b, 60, 0);
@@ -935,6 +1079,7 @@ mod tests {
         let (mut l, mut v) = pair();
         for i in 0..SLOTS {
             l.command(i, 0, 1, &mut v);
+            frames(&mut l, &mut v, FRAME_BAR);
             l.input(0, 60, 100);
             frames(&mut l, &mut v, 20);
             l.input(0, 60, 0);
@@ -967,6 +1112,7 @@ mod tests {
             let mut v = Voices::new(rate as f32);
             l.begin_block(None, 120., rate as f32);
             l.command(3, 0, 1, &mut v);
+            frames(&mut l, &mut v, rate * 2);
             l.input(PADS, 36, 118);
             frames(&mut l, &mut v, rate * 2);
             assert_eq!(v.frame(), [0.; 5]);

@@ -109,10 +109,12 @@ pub fn models_dir() -> Option<PathBuf> {
     }
 }
 
-/// Byte counts of the two pinned iOS HQ tensors, also used when a download
+/// Byte counts of the pinned player models, also used when a download
 /// response has no Content-Length. The SHA-256 check still applies.
 pub fn model_size(name: &str) -> Option<u64> {
     match name {
+        SPLEETER => Some(78_607_352),
+        SPLEETER_COREML => Some(72_631_683),
         MEL_ROFORMER => Some(456_483_463),
         HTDEMUCS => Some(84_030_696),
         _ => None,
@@ -134,6 +136,19 @@ pub fn model(name: &str) -> Option<PathBuf> {
 /// Whether loaded tracks are separated with Spleeter (Settings › Analysis ›
 /// Stems on load); on unless the app turns it off.
 static ON_LOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The standalone player can opt into the original Spleeter-only path.
+/// Other clients keep cached HQ playback and upgrades enabled.
+static FAST_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// Only future loads pick up this change. A playing deck keeps its bank.
+pub fn set_fast_only(on: bool) {
+    FAST_ONLY.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn fast_only() -> bool {
+    FAST_ONLY.load(Ordering::Relaxed)
+}
 
 /// The most bytes of high-quality stems kept in the cache; 0 keeps all.
 static CACHE_LIMIT: std::sync::atomic::AtomicU64 =
@@ -249,8 +264,13 @@ pub(crate) fn spleeter_net() -> Result<Arc<SpleeterNet>, String> {
     if let Some(n) = net.as_ref() {
         return Ok(n.clone());
     }
+    // A player that already downloaded the CPU fallback can use it
+    // offline even if the Core ML bundle is missing or truncated.
     #[cfg(target_vendor = "apple")]
-    if std::env::var_os("OPENDJ_SPLEETER_CPU").is_none() {
+    let cached_cpu_only =
+        cfg!(target_os = "ios") && model(SPLEETER_COREML).is_none() && model(SPLEETER).is_some();
+    #[cfg(target_vendor = "apple")]
+    if !cached_cpu_only && std::env::var_os("OPENDJ_SPLEETER_CPU").is_none() {
         match coreml_net() {
             Ok(n) => {
                 let n = Arc::new(SpleeterNet::CoreMl(n));
@@ -372,6 +392,10 @@ pub fn separate_fast(
         return Ok(());
     }
     let net = spleeter_net()?;
+    // The first model download may outlast the track on this deck.
+    if !keep_going() {
+        return Ok(());
+    }
     let rate = audio.sample_rate;
     let mut info = default_info();
     split_drums(&mut info);

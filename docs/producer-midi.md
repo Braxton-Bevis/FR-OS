@@ -5,8 +5,8 @@
 1. Connect the Launchkey by USB and turn **Producer Mode** on in Settings. The app selects the first available Launchkey performance input. Tap **Next input** to cycle through other keyboards or MIDI sources. A generic keyboard requires an explicit selection.
 2. Select **Piano** and play. The keys play the selected sound, with note velocity, a two-semitone pitch bend in either direction and sustain on CC64. The pedal engages at 64 and releases below it.
 3. Set the Launchkey pads to **Drum** and use the bank beginning at MIDI note 36 on channel 10. You can play these one-shots while the keys still play the piano. The app treats note numbers 36 through 51 as pads 1 through 16. Novation's [MK4 pad diagram](https://userguides.novationmusic.com/hc/article_attachments/41118569982994) places pads 1–4 and 9–12 along the bottom, with 5–8 and 13–16 on top.
-4. Pick a length, grid and empty loop. Arm it and play the first bar. See [Live loops](producer-looper.md) for overdubs, quantization and stopping.
-5. In **Sampler**, choose a playing local deck, arm **Record**, then strike a pad. Use Manual to stop with a second strike. **Quantize rec** and **Quantize play** are independent. For a pitched sample use **Sounds → Sample → Dry D1**. See [the recording guide](producer-mode.md#record-a-live-pad) for signal routing and limits.
+4. Pick a length, grid and empty loop. Arm it and wait through the full four-beat countdown. For an even keyboard attack, choose **Setup → Playing → Fixed · 100**. See [Live loops](producer-looper.md) for overdubs, quantization and stopping.
+5. In **Sampler**, choose a playing local deck. Tap **Quick rec** for the first free pad or **Pick pad** and strike the target pad. In Manual, strike it again to finish. **Quantize rec** and **Quantize play** are independent. For a pitched sample use **Sounds → Sample → Dry D1**. See [the recording guide](producer-mode.md#record-a-live-pad) for signal routing and limits.
 
 ## Launchkey modes
 

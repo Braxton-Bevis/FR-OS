@@ -1,10 +1,10 @@
 //! Downloads the stem separation models the first time a deck needs them,
-//! checked against the engine's SHA-256 pins. Windows requests HTDemucs
-//! directly. iOS also uses Mel-RoFormer for the vocal part.
+//! checked against the engine's SHA-256 pins. Both players default to
+//! Spleeter. Only explicit HQ uses HTDemucs and the iOS vocal model.
 
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicI32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -25,7 +25,8 @@ fn model_url(name: &str) -> String {
 }
 
 // Never probe the filesystem from the frame loop or a controller callback.
-pub(crate) const DIRECT_HQ: bool = cfg!(any(target_os = "ios", windows));
+pub(crate) const ON_DEMAND: bool = cfg!(any(target_os = "ios", windows));
+static FAST_INSTALLED: AtomicBool = AtomicBool::new(false);
 const HQ_FILES: [&str; 2] = [MEL_ROFORMER, HTDEMUCS];
 const WINDOWS_HQ: u8 = 1 << 1;
 const IOS_HQ: u8 = WINDOWS_HQ | 1;
@@ -42,9 +43,16 @@ fn required_models() -> u8 {
 static HQ_INSTALLED: AtomicU8 = AtomicU8::new(0);
 
 fn installed(name: &str) {
+    if matches!(name, SPLEETER | SPLEETER_COREML) {
+        FAST_INSTALLED.store(true, Ordering::Relaxed);
+    }
     if let Some(index) = HQ_FILES.iter().position(|&n| n == name) {
         HQ_INSTALLED.fetch_or(1 << index, Ordering::Relaxed);
     }
+}
+
+pub fn fast_needs_download() -> bool {
+    ON_DEMAND && !FAST_INSTALLED.load(Ordering::Relaxed)
 }
 
 pub fn hq_needs_download() -> bool {
@@ -126,6 +134,15 @@ impl Drop for DownloadProgress<'_> {
 
 /// Lets the engine download a model when it first needs one.
 pub fn install() {
+    if ON_DEMAND {
+        for name in [SPLEETER, SPLEETER_COREML] {
+            if (name == SPLEETER || cfg!(target_vendor = "apple"))
+                && separation::model(name).is_some()
+            {
+                installed(name);
+            }
+        }
+    }
     for (index, name) in HQ_FILES.iter().enumerate() {
         if required_models() & (1 << index) != 0 && separation::model(name).is_some() {
             installed(name);
@@ -250,6 +267,12 @@ mod tests {
         assert!(fail().is_err());
         assert_eq!(hq_download(), None);
         assert_eq!(display(2, Phase::Receiving(77)).0, "↓2/2 77%");
+    }
+
+    #[test]
+    fn fast_downloads_have_exact_lengths_even_without_response_headers() {
+        assert_eq!(separation::model_size(SPLEETER), Some(78_607_352));
+        assert_eq!(separation::model_size(SPLEETER_COREML), Some(72_631_683));
     }
 
     #[test]

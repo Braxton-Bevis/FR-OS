@@ -4529,6 +4529,27 @@ fn level_at(interleaved: &[f32], hz: f64) -> f64 {
 }
 
 #[test]
+#[cfg(feature = "producer")]
+fn producer_cue_click_stays_out_of_master_and_booth_when_headphones_disconnect() {
+    let (_reg, mut engine, _input) = setup();
+    let producer = engine.producer.handle.clone();
+    producer.set_enabled(true);
+    producer.set_click_cue(true);
+    producer.set_clock(120, false, true);
+    let mut six = vec![0.; 512 * 6];
+    engine.process(&mut six, 6);
+    assert!(six
+        .chunks_exact(6)
+        .any(|f| f[2].abs() > 0.01 && f[2] == f[3]));
+    for f in six.chunks_exact(6) {
+        assert_eq!([f[0], f[1], f[4], f[5]], [0.; 4]);
+    }
+    // Switching to stereo mid-click and passing the next beat must both
+    // leave the main pair silent, without requiring an output on the OS.
+    assert_eq!(run(&mut engine, 0.55), 0.);
+}
+
+#[test]
 fn the_test_tone_beeps_in_the_master_or_the_headphones() {
     let (reg, mut engine, _input) = setup();
     let tone = reg.get("[Master]", "test_tone").unwrap();

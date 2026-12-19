@@ -3703,9 +3703,13 @@ impl Engine {
                         self.producer.sampler_stopped();
                     }
                     let deck = sampler_deck.map_or([0.; 2], |i| deck_buf[i][f]);
-                    let (music, carrier) = self.producer.frame_stereo(deck);
+                    let (music, carrier, click) = self.producer.frame_stereo(deck);
                     main[0] += music[0];
                     main[1] += music[1];
+                    // Never fold the metronome back into master, booth or a
+                    // sample when a device has no dedicated headphone pair.
+                    cue[0] += click;
+                    cue[1] += click;
                     carrier
                 } else {
                     0.

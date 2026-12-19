@@ -178,6 +178,7 @@ type Chunk = OnceLock<Box<[[f32; 2]]>>;
 /// than playback, so in practice only a seek far ahead in the first second
 /// after loading can land on them.
 pub struct Audio {
+    pub(crate) fast_stems_only: bool,
     #[cfg(target_os = "ios")]
     pub(crate) stem_options: crate::separation::mobile::StemOptions,
     pub sample_rate: u32,
@@ -208,6 +209,12 @@ pub struct Protection {
 }
 
 impl Audio {
+    /// This load uses Spleeter alone for generated stems. Native STEM
+    /// files still play their own separate streams.
+    pub fn fast_stems_only(&self) -> bool {
+        self.fast_stems_only
+    }
+
     /// Audio that is already fully decoded.
     pub fn from_frames(sample_rate: u32, frames: Vec<[f32; 2]>) -> Self {
         let (audio, mut writer) = Audio::writer(sample_rate, frames.len());
@@ -223,6 +230,7 @@ impl Audio {
             .map(|_| OnceLock::new())
             .collect();
         let audio = Arc::new(Audio {
+            fast_stems_only: crate::separation::fast_only(),
             #[cfg(target_os = "ios")]
             stem_options: crate::separation::mobile::StemOptions::current(),
             sample_rate,
