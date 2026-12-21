@@ -54,10 +54,12 @@ mod producer_ui;
 mod session;
 mod settings;
 mod shared;
+mod smart_pads;
 mod stem_bank;
 mod stem_settings;
 mod stem_wave;
 mod thumbnails;
+mod usb_cues;
 mod usb_wave;
 mod wave;
 #[cfg(windows)]
@@ -326,6 +328,8 @@ struct DeckControls {
     loop_start: ControlHandle,
     loop_end: ControlHandle,
     hotcues: [(ControlHandle, ControlHandle); 16],
+    hotcue_page: ControlHandle,
+    session_hotcues: ControlHandle,
     /// A controller's LOAD button for this deck.
     load: ControlHandle,
 }
@@ -353,6 +357,8 @@ impl DeckControls {
             loop_pending: get("loop_in_pending"),
             loop_start: get("loop_start_position"),
             loop_end: get("loop_end_position"),
+            hotcue_page: reg.free(&g, "hotcue_page"),
+            session_hotcues: get("session_hotcues"),
             hotcues: std::array::from_fn(|i| {
                 let n = i + 1;
                 (
@@ -729,6 +735,10 @@ fn with_cues(track: &Arc<Track>, store: &cues::CueStore) -> Arc<Track> {
     match saved {
         Some(hotcues) => {
             let mut t = (**track).clone();
+            // Even an explicitly empty local list may hide original USB pads.
+            if t.info.hotcues.iter().any(|c| !c.is_memory()) {
+                t.info.cue_source = opendj_engine::track::CueSource::Protected;
+            }
             t.info.hotcues = hotcues;
             Arc::new(t)
         }
@@ -1107,6 +1117,17 @@ fn scan(
                     _ => {
                         let mut t = opendj_engine::scan::read_track(i, p);
                         if let Some(tags) = source.tags.remove(&i) {
+                            // Follow this export even if the browser later switches drives.
+                            use opendj_engine::track::CueSource;
+                            t.info.cue_source = if tags.has_hot_cues {
+                                CueSource::Protected
+                            } else {
+                                source
+                                    .analysis
+                                    .get(p)
+                                    .cloned()
+                                    .map_or(CueSource::Unverified, CueSource::Analysis)
+                            };
                             if !tags.title.is_empty() {
                                 t.title = tags.title;
                             }
@@ -1312,7 +1333,10 @@ fn arrived(w: &AppWindow, s: &mut State) {
         let from_mac = path_of(t).is_some_and(|p| s.from_mac.contains(p));
         if !from_mac && path_of(t).is_some_and(|p| here.iter().any(|h| h == p)) {
             let path = path_of(t).map(|p| p.to_path_buf()).unwrap_or_default();
-            *t = Arc::new(opendj_engine::scan::read_track(t.id, &path));
+            let mut fresh = opendj_engine::scan::read_track(t.id, &path);
+            fresh.info.cue_source = t.info.cue_source.clone();
+            fresh.info.hotcues.clone_from(&t.info.hotcues);
+            *t = Arc::new(fresh);
         }
     }
     for p in &here {
@@ -1667,6 +1691,15 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     let mut cue_keeper = cues::CueKeeper::new(&registry, DECKS);
+    let smart_banks: Rc<RefCell<[smart_pads::Bank; DECKS]>> = Default::default();
+    {
+        let banks = smart_banks.clone();
+        window.on_smart_cues(move |d| {
+            if let Some(bank) = banks.borrow_mut().get_mut(d as usize) {
+                bank.tap();
+            }
+        });
+    }
 
     // Return to Waveform only when the asynchronous replacement succeeds.
     // An inaccessible file or a newly raised fader leaves the browser open.
@@ -2029,14 +2062,16 @@ fn main() -> Result<(), slint::PlatformError> {
                     let tracks = loaded.read().map(|t| t.clone()).unwrap_or_default();
                     let mut store = cue_store.borrow_mut();
                     for (d, t) in tracks.iter().enumerate().take(DECKS) {
-                        cue_keeper.keep(
-                            &mut store,
-                            d,
-                            t.as_deref().and_then(path_of),
-                            t.as_deref()
-                                .map(|t| t.info.hotcues.as_slice())
-                                .unwrap_or_default(),
-                        );
+                        cue_keeper.follow(&mut store, d, t.as_deref(), &engine);
+                    }
+                    let context = smart_pads::Context {
+                        tracks: &tracks,
+                        decks: &decks[..],
+                        engine: &engine,
+                        store: &store,
+                    };
+                    for (d, bank) in smart_banks.borrow_mut().iter_mut().enumerate() {
+                        bank.update(d, &context);
                     }
                 }
                 if w.get_clock_running() {
@@ -2451,6 +2486,8 @@ fn main() -> Result<(), slint::PlatformError> {
                             format!("{:02}", (track.id & 0xffff_ffff).saturating_add(1)).into()
                         },
                         bars: c.bars(track, seconds).into(),
+                        smart_label: smart_banks.borrow()[d].label().into(),
+                        smart_names: smart_banks.borrow()[d].names(),
                         title: track.title.clone().into(),
                         artist: track.artist.clone().into(),
                         bpm_whole: bpm_text[..decimals].into(),

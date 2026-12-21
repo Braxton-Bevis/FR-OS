@@ -30,6 +30,8 @@ export struct DeckView {
     source-name: string,
     number: string,
     bars: string,
+    smart-label: string,
+    smart-names: [string],
     wave-ready: bool,
     time-ms: string,
     remain-ms: string,
@@ -1360,15 +1362,35 @@ component LiveWave inherits Rectangle {
 }
 component RxPads inherits Rectangle {
     in property <int> channel;
+    in property <DeckView> deck;
+    callback smart();
+    property <length> header-h: root.narrow ? 25px : 23px;
+    property <length> smart-w: root.deck.loaded ? min(124px,root.width * 0.49) : 0px;
     property <string> group: "[Channel" + (channel + 1) + "]";
     property <int> page: Controls.resolve(group,"hotcue_page");
     property <bool> narrow: root.width < 422px;
     property <int> bank: Controls.value(page,Controls.tick) > 0 ? 8 : 0;
     background: black;
     Rectangle {
-        y: 0; height: 20px;
-        RxLabel { text: root.bank == 0 ? "HOT CUE" : "HOT CUE    I – P"; color: #adadad; font-size: 12px; }
+        x: 0; y: 0; width: root.width - root.smart-w; height: root.header-h;
+        RxLabel { text: root.bank == 0 ? "HOT CUE" : "HOT CUE   I – P"; color: #adadad; font-size: 12px; }
         TouchArea { clicked => { Controls.set-value(root.page,root.bank == 0 ? 1 : 0); } }
+    }
+    if root.deck.loaded: Rectangle {
+        x: root.width - root.smart-w; y: 0px; width: root.smart-w - 3px; height: root.header-h - 2px;
+        property <color> ink: root.deck.smart-label == "CLEAR SMART" ? #ffad42 : #53c5ff;
+        background: action.pressed ? self.ink : self.ink.with-alpha(0.12);
+        border-width: 1px;
+        border-color: self.ink.with-alpha(0.5);
+        accessible-role: button;
+        accessible-label: "Deck " + (root.channel + 1) + " " + root.deck.smart-label;
+        accessible-action-default => { root.smart(); }
+        RxLabel {
+            text: root.deck.smart-label; font-weight: 600;
+            font-size: root.smart-w < 102px ? 10px : 12px;
+            color: action.pressed ? black : parent.ink;
+        }
+        action := TouchArea { clicked => { root.smart(); } }
     }
     for i in 8: Rectangle {
         property <int> n: root.bank + i;
@@ -1376,19 +1398,28 @@ component RxPads inherits Rectangle {
         property <bool> enabled-cue: Controls.value(Controls.resolve(root.group,key + "_enabled"),Controls.tick) > 0;
         property <color> tint: CueInk.swatches[self.n];
         property <bool> active-loop: enabled-cue && CueInk.playing-loop(root.group, n + 1);
+        property <bool> named: !root.narrow && root.bank == 0 && enabled-cue
+            && root.deck.smart-names.length > i && root.deck.smart-names[i] != "";
         x: root.narrow ? i * root.width / 8 + 1px : mod(i,4) * root.width / 4 + 3px;
         width: root.narrow ? root.width / 8 - 2px : root.width / 4 - 6px;
-        height: root.narrow ? root.height - 22px : (root.height - 20px) / 2 - 4px;
-        y: root.narrow ? 20px : 20px + floor(i / 4) * (self.height + 4px);
+        height: root.narrow ? root.height - root.header-h - 2px : (root.height - root.header-h) / 2 - 4px;
+        y: root.narrow ? root.header-h : root.header-h + floor(i / 4) * (self.height + 4px);
         background: active-loop ? #ff7900 : enabled-cue ? tint.with-alpha(0.35) : #262626;
         Rectangle {
             property <color> ink: parent.tint;
             property <bool> bright: !root.narrow || parent.enabled-cue;
+            x: parent.named ? 0px : (parent.width - self.width) / 2;
             width: root.narrow ? parent.width : 19px;
             height: root.narrow ? parent.height : min(parent.height, 21px);
             background: root.narrow && parent.active-loop ? #ff7900 : bright ? ink : transparent;
             if !bright: Rectangle { y: 0; height: 3px; background: parent.ink; }
             RxLabel { text: ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P"][root.bank + i]; font-weight: 700; font-size: 13px; color: parent.bright ? #090909 : parent.ink; }
+        }
+        if named: RxLabel {
+            x: 24px; width: parent.width - 26px;
+            horizontal-alignment: left;
+            font-size: min(12px,parent.height * 0.68);
+            text: root.deck.smart-names[i];
         }
         StepperPart { index: Controls.resolve(root.group,parent.key + "_activate"); text: ""; background: transparent; font-size: 1px; }
     }
@@ -1735,6 +1766,7 @@ export component AppWindow inherits Window {
     in property <int> left-deck: 0;
     in property <int> right-deck: 1;
     callback select-layer(int);
+    callback smart-cues(int);
     in-out property <bool> four-channels: false;
     in-out property <int> zoom-index: 2;
     in-out property <int> head-position: 1;
@@ -2117,7 +2149,10 @@ export component AppWindow inherits Window {
             x: mod(d, 2) * (root.half + root.gap); width: root.half; height: parent.height;
             channel: d; loaded: root.decks[d].loaded; info: root.decks[d].info;
             make-hq => { root.request-hq(d); }
-            RxPads { channel: d; visible: root.pad-modes[d] == 0; }
+            RxPads {
+                channel: d; deck: root.decks[d]; visible: root.pad-modes[d] == 0;
+                smart => { root.smart-cues(d); }
+            }
             ControllerPads {
                 deck: d; mode: root.pad-modes[d];
                 displayed: root.panel == 3 && !root.producing && !root.show-beat-fx && !StemUi.player[d]

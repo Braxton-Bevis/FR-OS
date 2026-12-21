@@ -22,6 +22,9 @@ pub type WaveformBin = [u8; 8];
 /// A track's waveform summary at several resolutions.
 #[derive(Clone, Debug, Default)]
 pub struct Waveform {
+    /// The loader preallocates a full-length display before decoding. Its
+    /// zero-filled tail cannot be used to infer breaks or the outro.
+    pub partial: bool,
     /// Slices per second in `levels[0]`.
     pub bins_per_second: f64,
     /// `levels[0]` is the full resolution; each further level merges pairs of
@@ -84,6 +87,7 @@ impl Waveform {
             levels.push(next);
         }
         Waveform {
+            partial: false,
             bins_per_second,
             levels,
             chroma: Chroma::default(),
@@ -414,6 +418,17 @@ pub struct Track {
     pub info: LibraryInfo,
 }
 
+/// Origin of hot cues which may not appear in the current local pad list.
+/// Carried with this scan through loading, analysis and browser changes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum CueSource {
+    #[default]
+    Inline,
+    Analysis(PathBuf),
+    Unverified,
+    Protected,
+}
+
 /// A track's details from the library: what the DJ set, or brought in.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LibraryInfo {
@@ -432,6 +447,7 @@ pub struct LibraryInfo {
     pub color: Option<u32>,
     pub play_count: u32,
     pub hotcues: Vec<Hotcue>,
+    pub cue_source: CueSource,
     /// The tempo and first beat came from the library and are kept, rather
     /// than replaced by this app's analysis.
     pub fixed_grid: bool,

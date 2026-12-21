@@ -364,7 +364,10 @@ impl Analyser {
 
     /// The waveform so far, scaled to the loudest peak so far.
     pub fn waveform(&self) -> Waveform {
-        summarise(&self.slices)
+        Waveform {
+            partial: true,
+            ..summarise(&self.slices)
+        }
     }
 
     /// Finishes the analysis: the final waveform, tempo and first beat.

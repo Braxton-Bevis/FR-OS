@@ -264,6 +264,23 @@ pub(super) fn read(path: &Path, engine: bool) -> Result<Device> {
                 Ok(())
             },
         )?;
+        // OneLibrary can carry pad cues in the database independently of
+        // its DAT/EXT files. Kind zero is a memory cue, all others protect
+        // the track. A malformed optional table must not break browsing.
+        if each(&["cue"], &mut |r| {
+            let id = r.number(&["contentid"]);
+            if id == 0 {
+                return Err("invalid cue owner");
+            }
+            if !matches!(r.value(&["kind"]), Some(ValueRef::Integer(0))) {
+                device.hot_cues.insert(id);
+            }
+            Ok(())
+        })
+        .is_err()
+        {
+            device.hot_cues.extend(device.tracks.keys().copied());
+        }
     }
     Ok(device)
 }
@@ -300,6 +317,8 @@ mod tests {
             CREATE TABLE content(content_id INTEGER PRIMARY KEY, title TEXT, artist_id_artist INTEGER, album_id INTEGER, genre_id INTEGER, key_id INTEGER, bpmx100 INTEGER, path TEXT, analysisDataFilePath TEXT);
             INSERT INTO content VALUES (17, 'First',1,2,3,4,12950,'/Contents/a.mp3','/PIONEER/USBANLZ/000/ANLZ0000.DAT');
             INSERT INTO content VALUES (21, 'Last',1,2,3,4,12300,'/Contents/b.mp3','../../forbidden.DAT');
+            CREATE TABLE cue(cue_id INTEGER PRIMARY KEY, content_id INTEGER, kind INTEGER);
+            INSERT INTO cue VALUES (1,17,0),(2,17,8),(3,21,0);
             CREATE TABLE playlist(playlist_id INTEGER PRIMARY KEY, name TEXT, playlist_id_parent INTEGER, attribute INTEGER);
             INSERT INTO playlist VALUES (8,'Live',0,1),(9,'Show',8,0);
             CREATE TABLE playlist_content(playlist_id INTEGER,content_id INTEGER, sequenceNo INTEGER);
@@ -323,6 +342,8 @@ mod tests {
         let index = read(&root, &files, &candidates);
         let usb = super::super::usb(&root, &files, &candidates);
         assert_eq!(usb.tags.len(), 2);
+        assert!(usb.tags[&0].has_hot_cues);
+        assert!(!usb.tags[&1].has_hot_cues);
         assert_eq!(usb.analysis.get(&files[0]), Some(&dat));
         assert!(!super::super::usb_visible(&usb, 2, &files[2], false));
         assert!(super::super::usb_visible(&usb, 2, &files[2], true));

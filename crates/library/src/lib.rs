@@ -855,6 +855,7 @@ impl Library {
                         imported_tags: Vec::new(),
                         play_count: r.get::<_, i64>(14)?.max(0) as u32,
                         hotcues: Vec::new(),
+                        cue_source: Default::default(),
                         fixed_grid: false,
                         grid_analysed: grid_source.as_deref() == Some(ANALYSIS),
                         grid_from: grid_source.unwrap_or_default(),

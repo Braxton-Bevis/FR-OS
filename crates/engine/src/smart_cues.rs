@@ -28,6 +28,13 @@ use crate::track::{Hotcue, Track};
 /// Slots in the Phrases set (and pads in a bank).
 pub const SLOTS: usize = 8;
 
+/// A bounded edit for a specific load. The deck keeps its original track metadata.
+pub(crate) struct Edit {
+    pub deck: usize,
+    pub track: std::sync::Arc<Track>,
+    pub positions: Option<[f64; SLOTS]>,
+}
+
 /// Beats in a bar; the grid's bars start on every fourth beat from beat 0.
 const BAR: f64 = 4.0;
 /// How far before the music's end the Outro cue goes without an Outro.

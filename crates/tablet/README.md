@@ -135,7 +135,21 @@ when the replacement reaches the deck.
 - **MIXER** opens the faders, EQ, pads and crossfader. **FX** opens the
   per-deck effect controls. Automix uses decks 1 and 2.
 
-Hot cues persist between launches in the config folder’s `tablet-cues.json`.
+On **Waveform → Status**, show the deck’s **Hot Cue** pads and tap **Smart Cues**.
+You can tap as soon as a file loads. The button waits for waveform analysis.
+Tap again during analysis to cancel. Suggestions snap to bars and use A for
+the start, B for the end of the intro, C for the first full section, D for
+the build, E for the drop, F for the break, G for a second drop and H for
+the outro. Missing or duplicate sections can leave pads empty. Placement
+depends on the beat grid and the structure the app can detect.
+
+**Cues Exist** means the entire track was skipped. A single hot cue or saved
+pad loop in either bank protects it. Memory points stay intact. **Check USB**
+means the exported cue data could not be verified. **Clear Smart** removes
+only the suggestions. Unloading the track also clears them. Smart Cues never
+writes to the drive, changes the export, or saves suggestions to the app.
+
+Manual hot cues persist between launches in the config folder’s `tablet-cues.json`.
 The app keeps beat grids with the analysis. Both the touch controls and
 MIDI mappings use the same transport, headphone cue, beat jump, loop and
 key lock controls. The mixer shows all four channel

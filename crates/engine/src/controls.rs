@@ -216,6 +216,8 @@ pub(crate) struct DeckControls {
     pub(crate) hotcues: Vec<Hotcue>,
     /// Mixxx's hotcue_focus: the last hot cue pressed (1-based), -1 for none.
     pub(crate) hotcue_focus: ControlHandle,
+    /// Bit n marks a temporary Smart Cue on pad n. Never saved with the track.
+    pub(crate) session_hotcues: ControlHandle,
     /// Speed while scratch2_enable is on, in multiples of normal speed.
     pub(crate) scratch2: ControlHandle,
     pub(crate) scratch2_enable: ControlHandle,
@@ -585,6 +587,7 @@ impl DeckControls {
             cfx_prev,
             cfx_edges: [Edge::default(); 2],
             hotcues,
+            session_hotcues: reg.indicator(g, "session_hotcues", 255.),
             hotcue_focus: reg.create(
                 g,
                 "hotcue_focus",

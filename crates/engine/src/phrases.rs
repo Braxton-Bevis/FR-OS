@@ -131,7 +131,8 @@ const VERSE_LEVEL_SHARE: f32 = 0.45;
 /// found (while it is still being analysed they can't).
 pub fn waveform_ready(track: &Track) -> bool {
     let wave = &track.waveform;
-    wave.bins_per_second > 0.0
+    !wave.partial
+        && wave.bins_per_second > 0.0
         && track.duration > 0.0
         && wave
             .levels

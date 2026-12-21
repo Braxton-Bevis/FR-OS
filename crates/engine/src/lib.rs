@@ -182,6 +182,8 @@ pub struct AudioEngine {
     registry: Arc<ControlRegistry>,
     alerts: Alerts,
     requests: Sender<loader::LoadRequest>,
+    cue_edits: RefCell<rtrb::Producer<smart_cues::Edit>>,
+    cue_owners: [Arc<std::sync::atomic::AtomicPtr<Audio>>; NUM_DECKS],
     loaded: LoadedTracks,
     visual: Arc<VisualPositions>,
     output: RefCell<output::Outputs>,
@@ -287,6 +289,9 @@ impl AudioEngine {
     pub fn start(registry: Arc<ControlRegistry>, setup: &AudioSetup) -> Self {
         let rate = output::sample_rate(setup);
         let (mut engine, input) = engine::Engine::new(&registry, rate);
+        let (cue_edits, receiver) = rtrb::RingBuffer::new(NUM_DECKS);
+        engine.cue_edits = Some(receiver);
+        let cue_owners = engine.cue_owners();
         #[cfg(feature = "producer")]
         let producer = engine.producer.handle.clone();
         let feed = engine.take_record_feed().expect("record feed");
@@ -357,6 +362,8 @@ impl AudioEngine {
             registry,
             alerts,
             requests,
+            cue_edits: RefCell::new(cue_edits),
+            cue_owners,
             loaded,
             visual,
             output: RefCell::new(output),
@@ -1002,6 +1009,43 @@ impl AudioEngine {
                 }));
             }
         }
+    }
+
+    /// Are the physical pads still associated with this snapshot? Compare
+    /// identity only. The caller holds the audio alive throughout the read.
+    pub fn cues_match(&self, deck: usize, audio: &Arc<Audio>) -> bool {
+        self.cue_owners
+            .get(deck)
+            .is_some_and(|owner| std::ptr::eq(owner.load(Ordering::Acquire), Arc::as_ptr(audio)))
+    }
+
+    /// Queue temporary A–H positions in seconds. Negative entries are empty.
+    /// None removes only the temporary cues still owned by this load.
+    pub fn session_cues(
+        &self,
+        deck: usize,
+        track: Arc<Track>,
+        positions: Option<[f64; smart_cues::SLOTS]>,
+    ) -> bool {
+        if positions.is_some()
+            && (track.info.hotcues.iter().any(|c| !c.is_memory())
+                || matches!(
+                    track.info.cue_source,
+                    track::CueSource::Unverified | track::CueSource::Protected
+                ))
+        {
+            return false;
+        }
+        deck < NUM_DECKS
+            && self
+                .cue_edits
+                .borrow_mut()
+                .push(smart_cues::Edit {
+                    deck,
+                    track,
+                    positions,
+                })
+                .is_ok()
     }
 
     pub fn loaded_tracks(&self) -> LoadedTracks {

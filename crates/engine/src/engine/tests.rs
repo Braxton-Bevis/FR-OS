@@ -6151,3 +6151,73 @@ fn paused_hot_cues_tap_to_play_by_default() {
     run(&mut engine, 0.5);
     assert!(ctl("play").get_bool());
 }
+
+#[test]
+fn session_cues_respect_live_pads_clear_only_their_own_and_ignore_old_audio() {
+    let reg = ControlRegistry::new();
+    let (mut e, mut input) = Engine::new(&reg, SR);
+    let (mut tx, rx) = rtrb::RingBuffer::new(4);
+    e.cue_edits = Some(rx);
+    let owners = e.cue_owners();
+    let song = short_track(120., 10.);
+    let load = |input: &mut EngineInput, track| {
+        assert!(input.send(Command::Load { deck: 0, track }).is_ok());
+    };
+    load(&mut input, song.clone());
+    run(&mut e, 0.02);
+    let cue = |key: &str| reg.get("[Channel1]", key).unwrap();
+    let matches_song = || {
+        std::ptr::eq(
+            owners[0].load(std::sync::atomic::Ordering::Acquire),
+            Arc::as_ptr(song.audio.as_ref().unwrap()),
+        )
+    };
+    assert!(matches_song());
+    let mut send = |clear: bool| {
+        let mut positions = [-1.; 8];
+        positions[0] = 1.;
+        positions[4] = 6.;
+        assert!(tx
+            .push(crate::smart_cues::Edit {
+                deck: 0,
+                track: song.clone(),
+                positions: (!clear).then_some(positions)
+            })
+            .is_ok());
+    };
+    // A controller press in the same buffer wins, even on bank two.
+    send(false);
+    cue("hotcue_16_activate").set_bool(true);
+    run(&mut e, 0.02);
+    assert!(cue("hotcue_16_enabled").get_bool());
+    assert!(!cue("hotcue_1_enabled").get_bool());
+    cue("hotcue_16_activate").set_bool(false);
+    cue("hotcue_16_clear").set_bool(true);
+    run(&mut e, 0.02);
+    send(false);
+    run(&mut e, 0.02);
+    assert_eq!(cue("session_hotcues").get(), 17.);
+    assert_eq!(cue("hotcue_5_position").get(), 6.);
+    assert!(!cue("play").get_bool());
+    cue("hotcue_1_clear").set_bool(true);
+    run(&mut e, 0.02);
+    cue("hotcue_1_clear").set_bool(false);
+    cue("hotcue_1_activate").set_bool(true);
+    run(&mut e, 0.02);
+    send(true);
+    run(&mut e, 0.02);
+    assert!(cue("hotcue_1_enabled").get_bool());
+    assert!(!cue("hotcue_5_enabled").get_bool());
+    assert_eq!(cue("session_hotcues").get(), 0.);
+    load(&mut input, short_track(120., 10.));
+    send(false);
+    run(&mut e, 0.02);
+    assert!(!cue("hotcue_1_enabled").get_bool());
+    assert_eq!(cue("session_hotcues").get(), 0.);
+    assert!(!matches_song());
+    cue("eject").set_bool(true);
+    run(&mut e, 0.02);
+    assert!(owners[0]
+        .load(std::sync::atomic::Ordering::Acquire)
+        .is_null());
+}

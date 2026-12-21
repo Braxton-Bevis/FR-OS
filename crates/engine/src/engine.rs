@@ -230,6 +230,7 @@ pub(crate) fn xfader_gains(x: f32, shape: u8, cut_in: f32) -> [f32; 2] {
 }
 
 mod deck;
+mod session_cues;
 use deck::{Deck, JOIN_SECONDS};
 
 /// What a deck plays from: a track's audio, or the mix of its stems.
@@ -709,6 +710,7 @@ pub struct Engine {
     last_main_len: usize,
     looper_supply: Option<crate::looper::LooperSupply>,
     commands: rtrb::Consumer<Command>,
+    pub(crate) cue_edits: Option<rtrb::Consumer<crate::smart_cues::Edit>>,
     returned: rtrb::Producer<Returned>,
     master_vu: [f32; 2],
     master_peak_hold: [f32; 2],
@@ -909,6 +911,7 @@ impl Engine {
             .set(sample_rate);
         let decks = std::array::from_fn(|d| Deck {
             c: DeckControls::create(registry, d),
+            cue_owner: Default::default(),
             vinyl: Vinyl::new(registry, d, BLOCK),
             track: None,
             audio: None,
@@ -1107,6 +1110,7 @@ impl Engine {
                 last_main_len: 0,
                 looper_supply: Some(looper_supply),
                 commands,
+                cue_edits: None,
                 returned,
                 master_vu: [0.0; 2],
                 master_peak_hold: [0.0; 2],
@@ -1252,6 +1256,8 @@ impl Engine {
                     // Discard a pending seek on the preceding track.
                     d.last_written_position = d.c.playposition.get();
                     d.c.duration.set(track.duration);
+                    d.cue_owner
+                        .swap(std::ptr::null_mut(), std::sync::atomic::Ordering::AcqRel);
                     d.c.track_loaded.set_bool(true);
                     d.show_grid_lock(track.info.grid_locked);
                     d.show_grid_mode(&track);
@@ -1266,6 +1272,7 @@ impl Engine {
                         h.kind.set(0.0);
                         h.end_position.set(-1.0);
                     }
+                    d.c.session_hotcues.force(0.);
                     d.c.hotcue_focus.set(-1.0);
                     let [reset_fx, reset_eq, reset_gain, reset_tempo] =
                         self.master.auto_reset.each_ref().map(|c| c.get_bool());
@@ -1343,6 +1350,12 @@ impl Engine {
                         }
                     }
                     d.audio = track.audio.clone();
+                    if let Some(audio) = &d.audio {
+                        d.cue_owner.store(
+                            Arc::as_ptr(audio).cast_mut(),
+                            std::sync::atomic::Ordering::Release,
+                        );
+                    }
                     // A drag that never saw its release (the Player bar
                     // moving to the other deck mid-drag) would hold this
                     // deck still for good; a new track starts free.
@@ -2528,6 +2541,8 @@ impl Engine {
                 });
             }
         }
+        // A manual pad press in this buffer always takes precedence.
+        self.apply_session_cues();
         self.resolve_hotcue_launches();
         let moved = std::array::from_fn(|deck| {
             let d = &self.decks[deck];

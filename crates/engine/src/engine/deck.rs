@@ -9,6 +9,8 @@ pub(super) struct Deck {
     pub(super) vinyl: Vinyl,
     pub(super) track: Option<Arc<Track>>,
     pub(super) audio: Option<Arc<Audio>>,
+    // The loader can publish a new Track before this callback installs its pads.
+    pub(super) cue_owner: Arc<std::sync::atomic::AtomicPtr<Audio>>,
     /// Play position in source frames.
     pub(super) pos: f64,
     pub(super) last_written_position: f64,
@@ -529,6 +531,8 @@ impl Deck {
 
     pub(super) fn unload(&mut self) -> Option<Arc<Track>> {
         let track = self.track.take()?;
+        self.cue_owner
+            .swap(std::ptr::null_mut(), std::sync::atomic::Ordering::AcqRel);
         self.audio = None;
         self.pos = 0.0;
         self.velocity = 0.0;
@@ -562,6 +566,7 @@ impl Deck {
             h.kind.set(0.0);
             h.end_position.set(-1.0);
         }
+        self.c.session_hotcues.force(0.);
         self.c.hotcue_focus.set(-1.0);
         Some(track)
     }
@@ -819,6 +824,12 @@ impl Deck {
                 hc.enabled.set_bool(false);
                 hc.kind.set(0.0);
                 hc.end_position.set(-1.0);
+                // Recreating the cue, even at the same time, is a manual edit.
+                let mask = self.c.session_hotcues.get() as u32;
+                if mask & (1 << h) != 0 {
+                    std::sync::atomic::fence(std::sync::atomic::Ordering::Release);
+                    self.c.session_hotcues.force((mask & !(1 << h)) as f64);
+                }
             }
             if self.slip_cue == Some(h) && !hc.activate.get_bool() {
                 self.slip_cue = None;

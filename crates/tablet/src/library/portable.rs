@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct Tags {
+    pub has_hot_cues: bool,
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -381,7 +382,11 @@ pub fn read(root: &Path, audio: &[PathBuf], sidecars: &[PathBuf]) -> Sources {
         target.extend(index.rekordbox);
         result.analysis.extend(index.analysis);
         for (id, tags) in index.tags {
-            result.tags.entry(id).or_insert(tags);
+            result
+                .tags
+                .entry(id)
+                .and_modify(|existing| existing.has_hot_cues |= tags.has_hot_cues)
+                .or_insert(tags);
         }
     }
     if count > 16 {
@@ -531,6 +536,7 @@ struct Song {
 
 #[derive(Default)]
 struct Device {
+    hot_cues: HashSet<u32>,
     tracks: HashMap<u32, Song>,
     direct: HashMap<u32, [String; 4]>,
     artists: HashMap<u32, String>,
@@ -690,9 +696,12 @@ impl Device {
                 }
             }
             let [artist, album, genre, key] = self.direct.remove(&id).unwrap_or_default();
+            let has_hot_cues = self.hot_cues.contains(&id)
+                || result.tags.get(&file).is_some_and(|t| t.has_hot_cues);
             result.tags.insert(
                 file,
                 Tags {
+                    has_hot_cues,
                     title: song.title,
                     artist: self.artists.get(&song.artist).cloned().unwrap_or(artist),
                     album: self.albums.get(&song.album).cloned().unwrap_or(album),
